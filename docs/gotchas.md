@@ -50,6 +50,18 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `triggerAppBackup` ainda monta `<prefix>/<app>/<timestamp>.tar.gz`, sem servidor nem registro. A #28 cobriu só volume.
 **Correção:** usar prefixo ou apps distintos por servidor até uma issue própria corrigir a chave de app; não presuma que o registro de app isola os objetos.
 
+## Backup agendado sem registro quando a policy ou o servidor sumiu
+
+**Sintoma:** o scheduler loga `trigger failed` com `record` vazio, ou o registro `failed` não aparece mesmo com a policy habilitada.
+**Causa:** `backup_records.policy` e `backup_records.server` são relações obrigatórias; o PocketBase 0.39 rejeita o registro no save quando um dos dois não existe. `TriggerBackup` só cria o registro depois de ler a policy, então uma policy excluída não tem onde registrar a falha. S3 quebrado e servidor offline continuam gerando o registro `failed`.
+**Correção:** verifique a policy e o servidor antes de esperar um registro; o scheduler loga o erro com `record` vazio. A exclusão em cascata da policy remove os registros junto.
+
+## Registros de backup `failed` não são podados
+
+**Sintoma:** uma policy diária com o S3 quebrado acumula um registro `failed` por dia.
+**Causa:** `GetExpiredRecords` e `CleanupExpiredBackups` filtram `status = 'success'`; a retenção não toca em `failed` nem em `running`.
+**Correção:** a acumulação é conhecida e ficou fora da #29; limpe manualmente ou trate na issue de retenção antes de confiar no espaço do PocketBase.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.

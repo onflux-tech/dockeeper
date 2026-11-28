@@ -14,6 +14,12 @@ export const changelog: ChangelogEntry[] = [
 					"Scoped volume backup S3 keys to the server and backup record so two servers with the same volume no longer overwrite each other's backups.",
 			},
 			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Record scheduled backups that fail before the upload, publish backup.failed, and persist the last backup and restore progress on the record.",
+			},
+			{
 				type: "feat",
 				area: "agent",
 				description:
