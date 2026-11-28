@@ -1277,7 +1277,7 @@ const volumes: ApiGroup = {
 			title: "Inspect Volume",
 			description: "Retrieve detailed information about a volume including mount point and usage.",
 			auth: "required",
-			capability: "containers.view",
+			capability: "volumes.view",
 			parameters: [
 				{ name: "id", type: "string", required: true, description: "Volume record ID." },
 			],
