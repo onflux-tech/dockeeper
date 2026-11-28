@@ -56,6 +56,8 @@ type Container struct {
 	ContainerCreatedAt types.DateTime `json:"container_created_at"`
 	StartedAt          types.DateTime `json:"started_at"`
 	ComposeStack       string         `json:"compose_stack"`
+	RunningDigest      string         `json:"running_digest"`
+	UpdateAvailable    bool           `json:"update_available"`
 	CurrentCPU         float64        `json:"current_cpu"`
 	CurrentRAM         float64        `json:"current_ram"`
 	CurrentRAMLimit    float64        `json:"current_ram_limit"`

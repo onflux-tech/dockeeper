@@ -73,6 +73,8 @@ export interface ContainerRecord extends BaseRecord {
 	compose_project: string;
 	compose_service: string;
 	update_digest: string;
+	running_digest: string;
+	update_available: boolean;
 	last_update_check: string;
 	current_cpu: number;
 	current_ram: number;
