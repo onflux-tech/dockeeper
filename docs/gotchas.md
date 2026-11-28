@@ -38,6 +38,18 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o arquivo `dk_data/.encryption_key` não está no backup.
 **Correção:** inclua `dk_data/` inteiro no backup. Sem a chave, as credenciais salvas são inacessíveis.
 
+## Chave de backup de volume inclui servidor e registro
+
+**Sintoma:** regras de lifecycle ou replicação do bucket escopadas em `<prefix>/<volume>/` deixam de valer para os backups novos; restore ou retenção de um registro antigo falha se a chave for recalculada.
+**Causa:** a chave de volume é `<prefix>/<server_id>/<volume>/<timestamp>-<record_id>.tar.gz`. Objetos antigos não são renomeados, e restore e retenção usam `backup_records.s3_key`, não uma chave recalculada.
+**Correção:** escopar regras externas em `<prefix>/` ou migrá-las; nunca reconstruir a chave a partir de policy e volume para restore ou retenção.
+
+## Backup de host app ainda colide entre servidores
+
+**Sintoma:** dois servidores com app de mesmo nome e mesmo prefixo gravam o mesmo objeto; o segundo sobrescreve o primeiro.
+**Causa:** `triggerAppBackup` ainda monta `<prefix>/<app>/<timestamp>.tar.gz`, sem servidor nem registro. A #28 cobriu só volume.
+**Correção:** usar prefixo ou apps distintos por servidor até uma issue própria corrigir a chave de app; não presuma que o registro de app isola os objetos.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.
