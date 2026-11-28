@@ -93,7 +93,7 @@ func (s *BackupService) TriggerBackup(ctx context.Context, policyID, userID, ip 
 
 	// Build S3 key.
 	timestamp := time.Now().UTC().Format("20060102-150405")
-	s3Key := fmt.Sprintf("%s/%s/%s.tar.gz", s3Prefix, volumeName, timestamp)
+	s3Key := fmt.Sprintf("%s/%s/%s/%s-%s.tar.gz", strings.TrimSuffix(s3Prefix, "/"), serverID, volumeName, timestamp, recordID)
 
 	// Dispatch to agent (async via goroutine for long-running).
 	go func() {

@@ -2,6 +2,7 @@ package store
 
 import (
 	"testing"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
@@ -68,4 +69,47 @@ func TestMarkBackupSuccessStoresChecksum(t *testing.T) {
 	require.NoError(t, reloaded.UnmarshalJSONField("manifest", &manifest))
 	require.Equal(t, "checksum-abc", manifest["checksum"])
 	require.EqualValues(t, 42, manifest["size"])
+}
+
+func TestCleanupExpiredBackupsReturnsOnlyPolicyKeys(t *testing.T) {
+	app, err := tests.NewTestApp()
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+
+	records := core.NewBaseCollection("backup_records")
+	records.Fields.Add(
+		&core.TextField{Name: "policy"},
+		&core.TextField{Name: "status"},
+		&core.TextField{Name: "s3_key"},
+		&core.DateField{Name: "completed_at"},
+	)
+	require.NoError(t, app.Save(records))
+
+	expired := time.Now().UTC().Add(-48 * time.Hour).Format(time.RFC3339)
+	createRecord := func(policy, key string) *core.Record {
+		record := core.NewRecord(records)
+		record.Set("policy", policy)
+		record.Set("status", "success")
+		record.Set("s3_key", key)
+		record.Set("completed_at", expired)
+		require.NoError(t, app.Save(record))
+		return record
+	}
+
+	first := createRecord("policy-a", "dockeeper-backups/server-a/postgres_data/20250101-000000-record-a.tar.gz")
+	second := createRecord("policy-a", "dockeeper-backups/server-a/postgres_data/20250102-000000-record-b.tar.gz")
+	other := createRecord("policy-b", "dockeeper-backups/server-b/postgres_data/20250101-000000-record-c.tar.gz")
+
+	keys, err := NewBackupStore(app).CleanupExpiredBackups("policy-a", 1)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{first.GetString("s3_key"), second.GetString("s3_key")}, keys)
+
+	_, err = app.FindRecordById("backup_records", first.Id)
+	require.Error(t, err)
+	_, err = app.FindRecordById("backup_records", second.Id)
+	require.Error(t, err)
+
+	kept, err := app.FindRecordById("backup_records", other.Id)
+	require.NoError(t, err)
+	require.Equal(t, other.GetString("s3_key"), kept.GetString("s3_key"))
 }
