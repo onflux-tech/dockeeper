@@ -20,6 +20,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** rota customizada sem `rbac.RequireCapability(constants.Cap*)`.
 **Correção:** adicione a capability. Exceções públicas: `/api/dk/health`, download/install público de agent e action token. O `categoryLimiter` existe em `internal/manager/app.go:38`, mas nenhuma rota usa `ForCategory`; se for aplicar rate limit por categoria, use o limiter existente.
 
+## Collection do PocketBase é superuser-only por padrão
+
+**Sintoma:** a página abre para um `dk_users`, mas a lista mostra “No X found” ou o realtime não entrega nada; a chamada `/api/collections/<nome>/records` responde 403.
+**Causa:** as base collections são criadas sem `ListRule`/`ViewRule` (`migrations/01_collections.go`), e o PocketBase nega list/view a não-superuser quando a regra é `nil`. O token de `dk_users` não bypassa. Hoje `networks` e `volumes` têm `@request.auth.collectionName = "dk_users"`; as demais collections continuam nil. A collection `settings` guarda `s3_secret_key` e deve continuar nil.
+**Correção:** para abrir leitura, defina `ListRule`/`ViewRule` numa migration nova, sempre nomeando a collection (`@request.auth.collectionName = "dk_users"`); `@request.auth.id != ""` também aceita a collection `users` pública do PocketBase. Escrita continua nil e passa pelas rotas `*.manage`. Não abra `settings` sem antes mover ou criptografar as credenciais S3.
+
 ## Frontend embutido desatualizado
 
 **Sintoma:** o binário serve assets antigos, ou loga “frontend embed not available, skipping SPA handler”.
