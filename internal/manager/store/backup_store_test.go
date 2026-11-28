@@ -71,6 +71,42 @@ func TestMarkBackupSuccessStoresChecksum(t *testing.T) {
 	require.EqualValues(t, 42, manifest["size"])
 }
 
+func TestUpdateBackupProgressStoresLastStatus(t *testing.T) {
+	app, err := tests.NewTestApp()
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+
+	records := core.NewBaseCollection("backup_records")
+	records.Fields.Add(
+		&core.TextField{Name: "status"},
+		&core.JSONField{Name: "progress"},
+	)
+	require.NoError(t, app.Save(records))
+
+	record := core.NewRecord(records)
+	record.Set("status", "running")
+	require.NoError(t, app.Save(record))
+
+	before, err := app.FindRecordById("backup_records", record.Id)
+	require.NoError(t, err)
+	require.Contains(t, []string{"", "null"}, before.GetString("progress"))
+
+	s := NewBackupStore(app)
+	require.NoError(t, s.UpdateBackupProgress(record.Id, "tarring", "Creating archive", 0, 0))
+	require.NoError(t, s.UpdateBackupProgress(record.Id, "uploading", "Uploading archive", 512, 1024))
+
+	reloaded, err := app.FindRecordById("backup_records", record.Id)
+	require.NoError(t, err)
+
+	var progress map[string]any
+	require.NoError(t, reloaded.UnmarshalJSONField("progress", &progress))
+	require.Equal(t, "uploading", progress["status"])
+	require.Equal(t, "Uploading archive", progress["message"])
+	require.EqualValues(t, 512, progress["current"])
+	require.EqualValues(t, 1024, progress["total"])
+	require.NotEmpty(t, progress["updated_at"])
+}
+
 func TestCleanupExpiredBackupsReturnsOnlyPolicyKeys(t *testing.T) {
 	app, err := tests.NewTestApp()
 	require.NoError(t, err)

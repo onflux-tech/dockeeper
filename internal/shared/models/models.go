@@ -248,6 +248,7 @@ type BackupRecord struct {
 	AppName     string         `json:"app_name"`
 	TargetLabel string         `json:"target_label"`
 	Manifest    types.JSONRaw  `json:"manifest"`
+	Progress    types.JSONRaw  `json:"progress"`
 	Server      string         `json:"server"`
 	S3Key       string         `json:"s3_key"`
 	Size        float64        `json:"size"`

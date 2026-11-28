@@ -202,6 +202,23 @@ func (s *BackupStore) MarkBackupFailed(recordID, errMsg string) error {
 	return s.app.Save(rec)
 }
 
+func (s *BackupStore) UpdateBackupProgress(recordID, status, message string, current, total int64) error {
+	rec, err := s.app.FindRecordById(constants.CollBackupRecords, recordID)
+	if err != nil {
+		return fmt.Errorf("record not found: %w", err)
+	}
+
+	rec.Set("progress", map[string]any{
+		"status":     status,
+		"message":    message,
+		"current":    current,
+		"total":      total,
+		"updated_at": time.Now().UTC().Format(time.RFC3339),
+	})
+
+	return s.app.Save(rec)
+}
+
 // GetLastBackupForPolicy returns the most recent backup record for a policy.
 func (s *BackupStore) GetLastBackupForPolicy(policyID string) (*core.Record, error) {
 	records, err := s.app.FindRecordsByFilter(
