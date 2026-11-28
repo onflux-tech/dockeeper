@@ -47,7 +47,7 @@ type TraefikCollector struct {
 	apiURL       string // cached Traefik API base URL
 	detected     bool
 	checkedAt    time.Time
-	onServerGone func() // called on mTLS/auth failures to trigger re-enrollment
+	onServerGone func(error) // called when the manager rejects the agent connection
 }
 
 // NewTraefikCollector creates a new Traefik collector.
@@ -67,9 +67,9 @@ func NewTraefikCollector(
 	}
 }
 
-// SetServerGoneCallback sets the function called when a traefik RPC returns
-// an authentication error, indicating stale certificates.
-func (t *TraefikCollector) SetServerGoneCallback(fn func()) {
+// SetServerGoneCallback sets the function called when the manager rejects the
+// agent connection, either for stale certificates or a deleted server.
+func (t *TraefikCollector) SetServerGoneCallback(fn func(error)) {
 	t.onServerGone = fn
 }
 
@@ -126,9 +126,9 @@ func (t *TraefikCollector) collect(ctx context.Context) {
 	resp, err := t.client.ReportTraefikRoutes(ctx, req)
 	if err != nil {
 		t.gate.Failed()
-		if IsAuthError(err) && t.onServerGone != nil {
-			t.logger.Warn("traefik: mTLS authentication failed — triggering re-enrollment", "error", err)
-			t.onServerGone()
+		if (IsAuthError(err) || IsServerDeleted(err)) && t.onServerGone != nil {
+			t.logger.Warn("traefik: manager rejected the agent connection", "error", err)
+			t.onServerGone(err)
 			return
 		}
 		t.logger.Error("traefik: report routes failed", "error", err)

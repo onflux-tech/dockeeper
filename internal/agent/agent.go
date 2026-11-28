@@ -11,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/onflux-tech/dockeeper/internal/agent/cert"
 	"github.com/onflux-tech/dockeeper/internal/agent/collector"
 	"github.com/onflux-tech/dockeeper/internal/agent/collector/proxies"
@@ -22,10 +25,10 @@ import (
 // Version is set at build time via ldflags.
 var Version = "0.1.0"
 
-// ErrServerGone is returned by Run when the manager reports that the server
-// record no longer exists (e.g. deleted). The caller should re-invoke Run
-// with a new enrollment token so the agent can re-enroll.
-var ErrServerGone = errors.New("server record deleted on manager")
+var (
+	ErrServerDeleted      = errors.New("server record deleted on manager")
+	ErrReEnrollmentNeeded = errors.New("authentication failed, re-enrollment required")
+)
 
 const (
 	backoffBase = 1 * time.Second
@@ -39,14 +42,17 @@ const (
 // Agent orchestrates the enrollment, mTLS connection and lifecycle of the
 // dockeeper agent process.
 type Agent struct {
-	cfg        *Config
-	certs      *cert.Manager
-	client     *GRPCClient
-	orch       collector.OrchestratorClient
-	logger     *slog.Logger
-	token      string // one-time enrollment token (from CLI)
-	serverGone bool   // set when the manager says the server was deleted
-	mu         sync.Mutex
+	cfg           *Config
+	certs         *cert.Manager
+	client        *GRPCClient
+	orch          collector.OrchestratorClient
+	logger        *slog.Logger
+	token         string
+	enroll        func(context.Context, string, string) (*agentpb.EnrollResponse, error)
+	stopped       bool
+	serverDeleted bool
+	reEnroll      bool
+	mu            sync.Mutex
 }
 
 // NewAgent creates an Agent from the given config and enrollment token.
@@ -66,6 +72,7 @@ func NewAgent(cfg *Config, token string) (*Agent, error) {
 		certs:  cm,
 		logger: logger,
 		token:  token,
+		enroll: Enroll,
 	}, nil
 }
 
@@ -93,20 +100,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	// Background cert renewal.
 	go a.certRenewalLoop(ctx)
 
-	// Shared callback: clears enrollment and cancels context so Run()
-	// returns ErrServerGone → main.go re-enrollment loop kicks in.
-	triggerReEnrollment := func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.serverGone {
-			return // already handling
-		}
-		a.serverGone = true
-		a.logger.Warn("authentication failed or server deleted, clearing enrollment for re-enrollment")
-		if clearErr := a.cfg.ClearEnrollment(); clearErr != nil {
-			a.logger.Error("failed to clear enrollment data", "error", clearErr)
-		}
-		cancel()
+	handleConnectionError := func(err error) {
+		a.handleConnectionError(err, cancel)
 	}
 
 	orchType, orch, orchErr := DetectOrchestrator(ctx)
@@ -130,24 +125,24 @@ func (a *Agent) Run(ctx context.Context) error {
 	gate := collector.NewConnectionGate(a.client.Conn())
 
 	metrics := collector.NewMetricsCollector(orch, a.client.Metrics(), a.cfg.ServerID, gate, a.logger)
-	metrics.SetServerGoneCallback(triggerReEnrollment)
+	metrics.SetServerGoneCallback(handleConnectionError)
 	go metrics.Run(ctx)
 
 	if orch != nil {
 		discovery := collector.NewDiscoveryCollector(orch, a.client.Discovery(), a.cfg.ServerID, gate, a.logger)
-		discovery.SetServerGoneCallback(triggerReEnrollment)
+		discovery.SetServerGoneCallback(handleConnectionError)
 		go discovery.Run(ctx)
 
 		// Traefik route collector (60s cycle, graceful skip if not installed).
 		traefikColl := collector.NewTraefikCollector(orch, a.client.Traefik(), a.cfg.ServerID, gate, a.logger)
-		traefikColl.SetServerGoneCallback(triggerReEnrollment)
+		traefikColl.SetServerGoneCallback(handleConnectionError)
 		go traefikColl.Run(ctx)
 	}
 
 	hostState := collector.NewHostInventoryState()
 	hostCollector := collector.NewHostInventoryCollector(a.logger)
 	hostReporter := NewHostReporter(a.client.Host(), a.cfg.ServerID, a.logger)
-	hostReporter.SetServerGoneCallback(triggerReEnrollment)
+	hostReporter.SetServerGoneCallback(handleConnectionError)
 	go hostCollector.Run(ctx, 15*time.Second, func(inventory *collector.HostInventory) error {
 		hostState.Set(inventory)
 		return hostReporter.Report(ctx, inventory)
@@ -155,7 +150,7 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	connectivityCollector := collector.NewConnectivityCollector(a.logger)
 	connectivityReporter := NewConnectivityReporter(a.client.Host(), a.cfg.ServerID, a.logger)
-	connectivityReporter.SetServerGoneCallback(triggerReEnrollment)
+	connectivityReporter.SetServerGoneCallback(handleConnectionError)
 	go connectivityCollector.Run(ctx, time.Minute, func(report *collector.ConnectivityReport) error {
 		return connectivityReporter.Report(ctx, report)
 	})
@@ -166,7 +161,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		return collector.TraefikLabelRoutes(ctx, orch, a.logger)
 	}))
 	proxyReporter := NewProxyReporter(a.client.Host(), a.cfg.ServerID, a.logger)
-	proxyReporter.SetServerGoneCallback(triggerReEnrollment)
+	proxyReporter.SetServerGoneCallback(handleConnectionError)
 	go proxyCollector.Run(ctx, time.Minute, func(instances []*agentpb.ProxyInstanceInfo) error {
 		return proxyReporter.Report(ctx, instances)
 	})
@@ -204,13 +199,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	<-ctx.Done()
 	a.logger.Info("shutting down agent")
 
-	a.mu.Lock()
-	gone := a.serverGone
-	a.mu.Unlock()
-	if gone {
-		return ErrServerGone
-	}
-	return nil
+	return a.runError()
 }
 
 // ensureEnrolled checks for existing certs and performs enrollment if needed.
@@ -228,7 +217,7 @@ func (a *Agent) ensureEnrolled(ctx context.Context) error {
 
 	var attempt int
 	for {
-		resp, err := Enroll(ctx, a.cfg.ManagerURL, a.token)
+		resp, err := a.enroll(ctx, a.cfg.ManagerURL, a.token)
 		if err == nil {
 			if err := a.certs.SaveCerts(resp.GetCaCert(), resp.GetClientCert(), resp.GetClientKey()); err != nil {
 				return fmt.Errorf("save certs: %w", err)
@@ -244,6 +233,11 @@ func (a *Agent) ensureEnrolled(ctx context.Context) error {
 			return nil
 		}
 
+		if terminal := enrollmentFailure(err); terminal != nil {
+			a.logger.Error("enrollment rejected: server was deleted on the manager; reinstall the agent with a new enrollment token", "error", err)
+			return terminal
+		}
+
 		attempt++
 		wait := backoff(attempt)
 		a.logger.Warn("enrollment failed, retrying", "error", err, "attempt", attempt, "retry_in", wait)
@@ -254,6 +248,53 @@ func (a *Agent) ensureEnrolled(ctx context.Context) error {
 		case <-time.After(wait):
 		}
 	}
+}
+
+func (a *Agent) handleConnectionError(err error, cancel context.CancelFunc) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if collector.IsServerDeleted(err) {
+		if a.serverDeleted {
+			return
+		}
+		a.stopped = true
+		a.serverDeleted = true
+		a.reEnroll = false
+		a.logger.Error("server was deleted on the manager; stopping", "error", err)
+		cancel()
+		return
+	}
+
+	if a.stopped {
+		return
+	}
+	a.stopped = true
+	a.reEnroll = true
+	a.logger.Warn("authentication failed, clearing enrollment for re-enrollment", "error", err)
+	if clearErr := a.cfg.ClearEnrollment(); clearErr != nil {
+		a.logger.Error("failed to clear enrollment data", "error", clearErr)
+	}
+	cancel()
+}
+
+func (a *Agent) runError() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.serverDeleted {
+		return ErrServerDeleted
+	}
+	if a.reEnroll {
+		return ErrReEnrollmentNeeded
+	}
+	return nil
+}
+
+func enrollmentFailure(err error) error {
+	if status.Code(err) == codes.PermissionDenied {
+		return fmt.Errorf("%w: %v", ErrServerDeleted, err)
+	}
+	return nil
 }
 
 // connect establishes the mTLS gRPC connection to the manager.

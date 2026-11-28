@@ -43,37 +43,48 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	for {
-		cfg, err := agent.LoadConfig(*dataDir)
-		if err != nil {
-			slog.Error("failed to load config", "error", err)
-			os.Exit(1)
-		}
-
-		// CLI flags override persisted config.
-		cfg.ManagerURL = *managerURL
-
-		a, err := agent.NewAgent(cfg, *token)
-		if err != nil {
-			slog.Error("failed to create agent", "error", err)
-			os.Exit(1)
-		}
-
-		err = a.Run(ctx)
-		if errors.Is(err, agent.ErrServerGone) {
-			slog.Warn("server was deleted, agent will re-enroll")
-			// Check if the parent context is still alive before retrying.
-			if ctx.Err() != nil {
-				break
-			}
-			continue
-		}
-		if err != nil {
-			slog.Error("agent exited with error", "error", err)
-			os.Exit(1)
-		}
-		break
+	err := runLoop(ctx, func(ctx context.Context) error {
+		return runOnce(ctx, *managerURL, *token, *dataDir)
+	})
+	if err != nil {
+		slog.Error("agent exited with error", "error", err)
+		os.Exit(1)
 	}
 
 	slog.Info("agent stopped")
+}
+
+func runOnce(ctx context.Context, managerURL, token, dataDir string) error {
+	cfg, err := agent.LoadConfig(dataDir)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	cfg.ManagerURL = managerURL
+
+	a, err := agent.NewAgent(cfg, token)
+	if err != nil {
+		return fmt.Errorf("create agent: %w", err)
+	}
+
+	return a.Run(ctx)
+}
+
+func runLoop(ctx context.Context, run func(context.Context) error) error {
+	for {
+		err := run(ctx)
+		switch {
+		case errors.Is(err, agent.ErrServerDeleted):
+			slog.Error("server was deleted on the manager; the agent will not re-enroll. Reinstall it with a new enrollment token.")
+			<-ctx.Done()
+			return nil
+		case errors.Is(err, agent.ErrReEnrollmentNeeded):
+			if ctx.Err() != nil {
+				return nil
+			}
+			continue
+		default:
+			return err
+		}
+	}
 }
