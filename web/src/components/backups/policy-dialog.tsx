@@ -285,6 +285,11 @@ export function PolicyDialog({
 								value={s3Prefix}
 								onChange={(event) => setS3Prefix(event.target.value)}
 							/>
+							{targetType === "volume" && (
+								<p className="text-[10px] text-muted-foreground">
+									The server and backup record IDs are added to the key automatically.
+								</p>
+							)}
 						</div>
 					</div>
 

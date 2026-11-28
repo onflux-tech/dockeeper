@@ -60,5 +60,18 @@ describe("PolicyDialog", () => {
 		await user.click(combos[2]);
 		expect(await screen.findByText("nginx.service")).toBeInTheDocument();
 		expect(screen.getByPlaceholderText(/etc\/nginx/)).toBeInTheDocument();
+		expect(
+			screen.queryByText("The server and backup record IDs are added to the key automatically."),
+		).not.toBeInTheDocument();
+	});
+
+	it("explains that the server and record are part of the S3 key", () => {
+		render(
+			<PolicyDialog open onOpenChange={() => {}} serverID="srv1" volumes={[]} hostApps={[]} />,
+		);
+
+		expect(
+			screen.getByText("The server and backup record IDs are added to the key automatically."),
+		).toBeInTheDocument();
 	});
 });
