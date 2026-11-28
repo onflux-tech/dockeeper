@@ -29,7 +29,7 @@ Fonte única de instrução para Claude Code e OpenCode. O `CLAUDE.md` importa e
 
 - **Commit local:** sempre autorizado ao fim de uma task, sem pedir.
 - **Push remoto:** nunca automático. Peça com a tool de ask/question e espere um sim explícito. Vale para branch e para criação de PR; autorização anterior não vale para o próximo push.
-- **Merge de PR:** pedido explícito. Feature em `develop` usa squash; promoção em `production` usa merge commit.
+- **Merge de PR:** pedido explícito. Feature, fix e chore em `develop` usam rebase; promoção em `production` usa merge commit.
 - **Tag de release:** pedido explícito do usuário.
 - O hook `.githooks/pre-push` roda `make pre-push`; nenhum push remoto passa sem format, lint e testes. Não use `--no-verify`.
 - `--no-verify` e force-push em branch compartilhada são proibidos.
@@ -104,7 +104,7 @@ Não declare “pronto” sem colar a saída real. Uma falha só é pré-existen
 
 ## Git e release
 
-- Branches `develop` (integração) e `production` (release). Trabalho novo sai de `develop` em `feat/`, `fix/` ou `chore/` e entra por PR com squash; o título do PR vira o commit e `develop` fica linear.
+- Branches `develop` (integração) e `production` (release). Trabalho novo sai de `develop` em `feat/`, `fix/` ou `chore/` e entra por PR com rebase; os commits da branch entram em `develop` e o histórico fica linear. Cada commit da branch precisa ser conventional e passar no `make verify-fast`, porque o rebase os preserva. Mantenha os commits curados (sem WIP ou fixup) e dobre as correções de review no commit certo antes de abrir o PR; depois do PR, correções viram commits novos, porque force-push é proibido.
 - `production` recebe só o PR de promoção `develop -> production`, mergeado com merge commit. Esse é o único merge commit do fluxo e é onde a tag `vX.Y.Z` é criada.
 - Issues fecham com `Closes #N` no body do PR de promoção, o merge no default branch. O PR de feature referencia a issue, mas não fecha.
 - Commits em inglês, conventional commits, tipo minúsculo, escopo por área e imperativo. Sem co-autoria.

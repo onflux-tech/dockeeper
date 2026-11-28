@@ -66,6 +66,7 @@ No processo completo, antes do `/review`:
 | 2026-11-22 | Papel `dockeeper-ui-qa` e comando `/qa`: QA read-only da UI renderizada para diffs `web/**`, com viewports 1440/1024/768/390, hierarquia, densidade/paginação, estados, a11y e fluxo principal; despachado pelo `/review` em paralelo ao reviewer. |
 | 2026-11-22 | Regra de evidência obrigatória: toda mudança no diff precisa de teste e saída colada; ausência é achado Important, nunca `GO`. |
 | 2026-11-23 | Processo gateado: `dockeeper-process`, `/feature`, `/spec`, `dockeeper-spec-reviewer`, close com evolução antes do review, veredito em `tmp/<entrega>/review.md` e política de `tmp`. |
+| 2026-11-28 | Feature, fix e chore em `develop` passam a usar rebase merge; os commits da branch são preservados e o histórico continua linear. Promoção segue com merge commit. |
 
 ## Cadência
 
