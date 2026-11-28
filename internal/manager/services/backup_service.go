@@ -59,6 +59,11 @@ func (s *BackupService) TriggerBackup(ctx context.Context, policyID, userID, ip 
 	s3Bucket := policy.GetString("s3_bucket")
 	s3Prefix := policy.GetString("s3_prefix")
 
+	recordID, err := s.store.CreateBackupRecord(policyID, volumeName, serverID)
+	if err != nil {
+		return "", err
+	}
+
 	// Resolve volume → get mountpoint from discovery data.
 	volumes, err := s.app.FindRecordsByFilter(
 		constants.CollVolumes,
@@ -66,29 +71,29 @@ func (s *BackupService) TriggerBackup(ctx context.Context, policyID, userID, ip 
 		"", 1, 0,
 	)
 	if err != nil || len(volumes) == 0 {
-		return "", fmt.Errorf("volume %s not found on server", volumeName)
+		cause := fmt.Errorf("volume %s not found on server", volumeName)
+		s.failBackupRecord(recordID, volumeName, cause)
+		return recordID, cause
 	}
 	mountpoint := volumes[0].GetString("mountpoint")
 
 	// Resolve server — verify it's online.
 	server, err := s.app.FindRecordById(constants.CollServers, serverID)
 	if err != nil {
-		return "", ErrServerNotFound
+		s.failBackupRecord(recordID, volumeName, ErrServerNotFound)
+		return recordID, ErrServerNotFound
 	}
 	if server.GetString("status") != "online" {
-		return "", ErrServerOffline
+		s.failBackupRecord(recordID, volumeName, ErrServerOffline)
+		return recordID, ErrServerOffline
 	}
 
 	// Get S3 config from settings.
 	s3Cfg, err := s.getS3Settings()
 	if err != nil {
-		return "", fmt.Errorf("S3 settings not configured: %w", err)
-	}
-
-	// Create backup record.
-	recordID, err := s.store.CreateBackupRecord(policyID, volumeName, serverID)
-	if err != nil {
-		return "", err
+		cause := fmt.Errorf("S3 settings not configured: %w", err)
+		s.failBackupRecord(recordID, volumeName, cause)
+		return recordID, cause
 	}
 
 	// Build S3 key.
@@ -98,14 +103,9 @@ func (s *BackupService) TriggerBackup(ctx context.Context, policyID, userID, ip 
 	// Dispatch to agent (async via goroutine for long-running).
 	go func() {
 		bgCtx := context.Background()
-		backupErr := s.executeBackup(bgCtx, serverID, volumeName, mountpoint, s3Cfg, s3Bucket, s3Key)
+		backupErr := s.executeBackup(bgCtx, recordID, serverID, volumeName, mountpoint, s3Cfg, s3Bucket, s3Key)
 		if backupErr != nil {
-			slog.Error("backup failed", "policy", policyID, "volume", volumeName, "error", backupErr)
-			_ = s.store.MarkBackupFailed(recordID, backupErr.Error())
-			s.publishBackupEvent(events.BackupFailed, recordID, map[string]any{
-				"target_label": volumeName,
-				"error":        backupErr.Error(),
-			})
+			s.failBackupRecord(recordID, volumeName, backupErr)
 		} else {
 			// Get the size from S3.
 			size, _ := s.getS3ObjectInfo(bgCtx, s3Cfg, s3Bucket, s3Key)
@@ -182,15 +182,12 @@ func (s *BackupService) TriggerRestore(ctx context.Context, backupRecordID, user
 	// Execute restore asynchronously.
 	go func() {
 		bgCtx := context.Background()
-		restoreErr := s.executeRestore(bgCtx, serverID, volumeName, mountpoint, s3Cfg, s3Bucket, s3Key)
+		restoreErr := s.executeRestore(bgCtx, backupRecordID, serverID, volumeName, mountpoint, s3Cfg, s3Bucket, s3Key)
 		if restoreErr != nil {
-			slog.Error("restore failed", "record", backupRecordID, "error", restoreErr)
-			s.publishBackupEvent(events.BackupFailed, backupRecordID, map[string]any{
-				"target_label": volumeName,
-				"error":        restoreErr.Error(),
-			})
+			s.failRestore(backupRecordID, volumeName, restoreErr)
 		} else {
 			slog.Info("restore succeeded", "record", backupRecordID, "volume", volumeName)
+			s.completeRestore(backupRecordID)
 			s.publishBackupEvent(events.BackupRestored, backupRecordID, map[string]any{
 				"target_label": volumeName,
 				"s3_key":       s3Key,
@@ -295,15 +292,14 @@ func (s *BackupService) getS3Settings() (*s3Settings, error) {
 	}, nil
 }
 
-func (s *BackupService) executeBackup(ctx context.Context, serverID, volumeName, mountpoint string, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
+func (s *BackupService) executeBackup(ctx context.Context, recordID, serverID, volumeName, mountpoint string, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
 	ch, ok := s.registry.Get(serverID)
 	if !ok {
 		return fmt.Errorf("no active channel for server %s", serverID)
 	}
 
-	streamID := channel.NewRequestID()
 	signal := &agentpb.OpenDataStreamSignal{
-		StreamId:   streamID,
+		StreamId:   channel.NewRequestID(),
 		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_BACKUP,
 		Params: &agentpb.OpenDataStreamSignal_BackupVolume{
 			BackupVolume: &agentpb.BackupVolumeRequest{
@@ -318,46 +314,17 @@ func (s *BackupService) executeBackup(ctx context.Context, serverID, volumeName,
 		},
 	}
 
-	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
-	if err != nil {
-		return fmt.Errorf("signal backup stream: %w", err)
-	}
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case stream, ok := <-streamCh:
-		if !ok {
-			return fmt.Errorf("backup stream channel closed")
-		}
-		for {
-			msg, recvErr := stream.Recv()
-			if recvErr != nil {
-				return fmt.Errorf("backup stream: %w", recvErr)
-			}
-			if complete := msg.GetComplete(); complete != nil {
-				return nil
-			}
-			if errPayload := msg.GetError(); errPayload != nil {
-				return fmt.Errorf("agent backup error: %s", errPayload.GetMessage())
-			}
-			// Progress messages — log debug
-			if p := msg.GetProgress(); p != nil {
-				slog.Debug("backup progress", "volume", volumeName, "status", p.GetStatus())
-			}
-		}
-	}
+	return s.consumeDataStream(ctx, ch, signal, "backup", recordID)
 }
 
-func (s *BackupService) executeRestore(ctx context.Context, serverID, volumeName, mountpoint string, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
+func (s *BackupService) executeRestore(ctx context.Context, recordID, serverID, volumeName, mountpoint string, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
 	ch, ok := s.registry.Get(serverID)
 	if !ok {
 		return fmt.Errorf("no active channel for server %s", serverID)
 	}
 
-	streamID := channel.NewRequestID()
 	signal := &agentpb.OpenDataStreamSignal{
-		StreamId:   streamID,
+		StreamId:   channel.NewRequestID(),
 		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_RESTORE,
 		Params: &agentpb.OpenDataStreamSignal_RestoreVolume{
 			RestoreVolume: &agentpb.RestoreVolumeRequest{
@@ -372,34 +339,7 @@ func (s *BackupService) executeRestore(ctx context.Context, serverID, volumeName
 		},
 	}
 
-	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
-	if err != nil {
-		return fmt.Errorf("signal restore stream: %w", err)
-	}
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case stream, ok := <-streamCh:
-		if !ok {
-			return fmt.Errorf("restore stream channel closed")
-		}
-		for {
-			msg, recvErr := stream.Recv()
-			if recvErr != nil {
-				return fmt.Errorf("restore stream: %w", recvErr)
-			}
-			if complete := msg.GetComplete(); complete != nil {
-				return nil
-			}
-			if errPayload := msg.GetError(); errPayload != nil {
-				return fmt.Errorf("agent restore error: %s", errPayload.GetMessage())
-			}
-			if p := msg.GetProgress(); p != nil {
-				slog.Debug("restore progress", "volume", volumeName, "status", p.GetStatus())
-			}
-		}
-	}
+	return s.consumeDataStream(ctx, ch, signal, "restore", recordID)
 }
 
 func (s *BackupService) getS3ObjectInfo(ctx context.Context, s3Cfg *s3Settings, bucket, key string) (int64, string) {
@@ -527,8 +467,15 @@ func (s *BackupService) triggerAppBackup(policy *core.Record, userID, ip string)
 	exclude := recordStringList(policy, "exclude")
 	maxBytes := int64(policy.GetInt("max_bytes"))
 
-	if err := ValidateBackupPolicy("host_app", "", appSource, appName, paths); err != nil {
+	label := appSource + "/" + appName
+	recordID, err := s.store.CreateAppBackupRecord(policyID, serverID, appSource, appName, label)
+	if err != nil {
 		return "", err
+	}
+
+	if err := ValidateBackupPolicy("host_app", "", appSource, appName, paths); err != nil {
+		s.failBackupRecord(recordID, label, err)
+		return recordID, err
 	}
 
 	if _, err := s.app.FindFirstRecordByFilter(
@@ -536,26 +483,26 @@ func (s *BackupService) triggerAppBackup(policy *core.Record, userID, ip string)
 		"server = {:server} && source = {:source} && name = {:name}",
 		map[string]any{"server": serverID, "source": appSource, "name": appName},
 	); err != nil {
-		return "", fmt.Errorf("host app %s/%s not found on server", appSource, appName)
+		cause := fmt.Errorf("host app %s/%s not found on server", appSource, appName)
+		s.failBackupRecord(recordID, label, cause)
+		return recordID, cause
 	}
 
 	server, err := s.app.FindRecordById(constants.CollServers, serverID)
 	if err != nil {
-		return "", ErrServerNotFound
+		s.failBackupRecord(recordID, label, ErrServerNotFound)
+		return recordID, ErrServerNotFound
 	}
 	if server.GetString("status") != "online" {
-		return "", ErrServerOffline
+		s.failBackupRecord(recordID, label, ErrServerOffline)
+		return recordID, ErrServerOffline
 	}
 
 	s3Cfg, err := s.getS3Settings()
 	if err != nil {
-		return "", fmt.Errorf("S3 settings not configured: %w", err)
-	}
-
-	label := appSource + "/" + appName
-	recordID, err := s.store.CreateAppBackupRecord(policyID, serverID, appSource, appName, label)
-	if err != nil {
-		return "", err
+		cause := fmt.Errorf("S3 settings not configured: %w", err)
+		s.failBackupRecord(recordID, label, cause)
+		return recordID, cause
 	}
 
 	timestamp := time.Now().UTC().Format("20060102-150405")
@@ -565,14 +512,9 @@ func (s *BackupService) triggerAppBackup(policy *core.Record, userID, ip string)
 	go func() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), backupOperationTimeout)
 		defer cancel()
-		backupErr := s.executeAppBackup(bgCtx, serverID, appSource, appName, paths, exclude, maxBytes, s3Cfg, s3Bucket, s3Key)
+		backupErr := s.executeAppBackup(bgCtx, recordID, serverID, appSource, appName, paths, exclude, maxBytes, s3Cfg, s3Bucket, s3Key)
 		if backupErr != nil {
-			slog.Error("app backup failed", "policy", policyID, "app", label, "error", backupErr)
-			_ = s.store.MarkBackupFailed(recordID, backupErr.Error())
-			s.publishBackupEvent(events.BackupFailed, recordID, map[string]any{
-				"target_label": label,
-				"error":        backupErr.Error(),
-			})
+			s.failBackupRecord(recordID, label, backupErr)
 			return
 		}
 		size, checksum := s.getS3ObjectInfo(bgCtx, s3Cfg, s3Bucket, s3Key)
@@ -592,7 +534,7 @@ func (s *BackupService) triggerAppBackup(policy *core.Record, userID, ip string)
 	return recordID, nil
 }
 
-func (s *BackupService) executeAppBackup(ctx context.Context, serverID, appSource, appName string, paths, exclude []string, maxBytes int64, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
+func (s *BackupService) executeAppBackup(ctx context.Context, recordID, serverID, appSource, appName string, paths, exclude []string, maxBytes int64, s3Cfg *s3Settings, s3Bucket, s3Key string) error {
 	ch, ok := s.registry.Get(serverID)
 	if !ok {
 		return fmt.Errorf("no active channel for server %s", serverID)
@@ -614,7 +556,7 @@ func (s *BackupService) executeAppBackup(ctx context.Context, serverID, appSourc
 		},
 	}
 
-	return s.consumeDataStream(ctx, ch, signal, "backup")
+	return s.consumeDataStream(ctx, ch, signal, "backup", recordID)
 }
 
 func (s *BackupService) triggerAppRestore(rec *core.Record, userID, ip string) error {
@@ -654,14 +596,11 @@ func (s *BackupService) triggerAppRestore(rec *core.Record, userID, ip string) e
 		defer cancel()
 		restoreErr := s.executeAppRestore(bgCtx, serverID, recordID, appSource, appName, paths, s3Cfg, s3Bucket, s3Key)
 		if restoreErr != nil {
-			slog.Error("app restore failed", "record", recordID, "error", restoreErr)
-			s.publishBackupEvent(events.BackupFailed, recordID, map[string]any{
-				"target_label": label,
-				"error":        restoreErr.Error(),
-			})
+			s.failRestore(recordID, label, restoreErr)
 			return
 		}
 		slog.Info("app restore succeeded", "record", recordID, "app", label)
+		s.completeRestore(recordID)
 		s.publishBackupEvent(events.BackupRestored, recordID, map[string]any{
 			"target_label": label,
 			"s3_key":       s3Key,
@@ -697,10 +636,10 @@ func (s *BackupService) executeAppRestore(ctx context.Context, serverID, recordI
 		},
 	}
 
-	return s.consumeDataStream(ctx, ch, signal, "restore")
+	return s.consumeDataStream(ctx, ch, signal, "restore", recordID)
 }
 
-func (s *BackupService) consumeDataStream(ctx context.Context, ch *channel.AgentChannel, signal *agentpb.OpenDataStreamSignal, label string) error {
+func (s *BackupService) consumeDataStream(ctx context.Context, ch *channel.AgentChannel, signal *agentpb.OpenDataStreamSignal, label, recordID string) error {
 	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
 	if err != nil {
 		return fmt.Errorf("signal %s stream: %w", label, err)
@@ -725,10 +664,40 @@ func (s *BackupService) consumeDataStream(ctx context.Context, ch *channel.Agent
 				return fmt.Errorf("agent %s error: %s", label, errPayload.GetMessage())
 			}
 			if progress := msg.GetProgress(); progress != nil {
-				slog.Debug(label+" progress", "status", progress.GetStatus())
+				s.updateProgress(recordID, progress.GetStatus(), progress.GetMessage(), progress.GetCurrent(), progress.GetTotal())
 			}
 		}
 	}
+}
+
+func (s *BackupService) updateProgress(recordID, status, message string, current, total int64) {
+	if err := s.store.UpdateBackupProgress(recordID, status, message, current, total); err != nil {
+		slog.Warn("backup record: failed to persist progress", "record", recordID, "error", err)
+	}
+}
+
+func (s *BackupService) completeRestore(recordID string) {
+	s.updateProgress(recordID, "done", "Restore complete", 0, 0)
+}
+
+func (s *BackupService) failRestore(recordID, targetLabel string, cause error) {
+	slog.Error("restore failed", "record", recordID, "target", targetLabel, "error", cause)
+	s.updateProgress(recordID, "failed", cause.Error(), 0, 0)
+	s.publishBackupEvent(events.BackupFailed, recordID, map[string]any{
+		"target_label": targetLabel,
+		"error":        cause.Error(),
+	})
+}
+
+func (s *BackupService) failBackupRecord(recordID, targetLabel string, cause error) {
+	slog.Error("backup failed", "record", recordID, "target", targetLabel, "error", cause)
+	if err := s.store.MarkBackupFailed(recordID, cause.Error()); err != nil {
+		slog.Error("backup record: mark failed", "record", recordID, "error", err)
+	}
+	s.publishBackupEvent(events.BackupFailed, recordID, map[string]any{
+		"target_label": targetLabel,
+		"error":        cause.Error(),
+	})
 }
 
 func (s *BackupService) publishBackupEvent(eventType events.EventType, recordID string, details map[string]any) {

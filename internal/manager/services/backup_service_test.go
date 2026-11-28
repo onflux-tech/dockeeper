@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
+	"github.com/onflux-tech/dockeeper/internal/manager/events"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
@@ -154,6 +155,167 @@ func TestTriggerRestoreUsesRecordedKey(t *testing.T) {
 	require.Equal(t, oldKey, reloaded.GetString("s3_key"))
 }
 
+func TestTriggerBackupPersistsProgress(t *testing.T) {
+	app := newBackupTestApp(t)
+	saveS3Settings(t, app, newBackupS3Stub(t))
+
+	server := createOnlineServer(t, app, "server-a")
+	createVolume(t, app, server.Id, "postgres_data", "/var/lib/docker/volumes/postgres_data/_data")
+	policy := createVolumePolicy(t, app, server.Id, "postgres_data", "dockeeper-backups/")
+
+	registry := channel.NewRegistry(app, nil)
+	registerBackupAgentWithDataStream(t, registry, server.Id, newProgressingDataStream(
+		progressMessage("tarring", "Creating archive", 0, 0),
+		progressMessage("uploading", "Uploading archive", 512, 1024),
+		completeMessage(),
+	))
+
+	service := NewBackupService(app, store.NewBackupStore(app), store.NewAuditStore(app), registry, nil)
+	recordID, err := service.TriggerBackup(context.Background(), policy.Id, "user-a", "127.0.0.1")
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		record, findErr := app.FindRecordById("backup_records", recordID)
+		return findErr == nil && record.GetString("status") == "success"
+	}, 5*time.Second, 20*time.Millisecond)
+
+	record, err := app.FindRecordById("backup_records", recordID)
+	require.NoError(t, err)
+
+	var progress map[string]any
+	require.NoError(t, record.UnmarshalJSONField("progress", &progress))
+	require.Equal(t, "uploading", progress["status"])
+	require.Equal(t, "Uploading archive", progress["message"])
+	require.EqualValues(t, 512, progress["current"])
+	require.EqualValues(t, 1024, progress["total"])
+	require.NotEmpty(t, progress["updated_at"])
+}
+
+func TestTriggerRestorePersistsProgress(t *testing.T) {
+	app := newBackupTestApp(t)
+	saveS3Settings(t, app, newBackupS3Stub(t))
+
+	server := createOnlineServer(t, app, "server-a")
+	createVolume(t, app, server.Id, "postgres_data", "/var/lib/docker/volumes/postgres_data/_data")
+	policy := createVolumePolicy(t, app, server.Id, "postgres_data", "dockeeper-backups/")
+	recordID := saveTestRecord(t, app, "backup_records", map[string]any{
+		"policy":       policy.Id,
+		"volume_name":  "postgres_data",
+		"server":       server.Id,
+		"target_type":  "volume",
+		"target_label": "postgres_data",
+		"status":       "success",
+		"s3_key":       "dockeeper-backups/server-a/postgres_data/20250101-000000-record.tar.gz",
+		"started_at":   "2025-01-02 03:04:05.000Z",
+		"completed_at": "2025-01-02 03:05:00.000Z",
+	}).Id
+
+	registry := channel.NewRegistry(app, nil)
+	registerBackupAgentWithDataStream(t, registry, server.Id, newProgressingDataStream(
+		progressMessage("downloading", "Downloading archive", 0, 1024),
+		progressMessage("extracting", "Extracting archive", 256, 1024),
+		completeMessage(),
+	))
+
+	service := NewBackupService(app, store.NewBackupStore(app), store.NewAuditStore(app), registry, nil)
+	require.NoError(t, service.TriggerRestore(context.Background(), recordID, "user-a", "127.0.0.1"))
+
+	require.Eventually(t, func() bool {
+		record, findErr := app.FindRecordById("backup_records", recordID)
+		if findErr != nil {
+			return false
+		}
+		var progress map[string]any
+		if unmarshalErr := record.UnmarshalJSONField("progress", &progress); unmarshalErr != nil {
+			return false
+		}
+		return progress["status"] == "done"
+	}, 5*time.Second, 20*time.Millisecond)
+
+	record, err := app.FindRecordById("backup_records", recordID)
+	require.NoError(t, err)
+	require.Equal(t, "success", record.GetString("status"))
+	var progress map[string]any
+	require.NoError(t, record.UnmarshalJSONField("progress", &progress))
+	require.Equal(t, "done", progress["status"])
+}
+
+func TestTriggerRestoreFailureKeepsBackupRecord(t *testing.T) {
+	app := newBackupTestApp(t)
+	saveS3Settings(t, app, newBackupS3Stub(t))
+
+	server := createOnlineServer(t, app, "server-a")
+	createVolume(t, app, server.Id, "postgres_data", "/var/lib/docker/volumes/postgres_data/_data")
+	policy := createVolumePolicy(t, app, server.Id, "postgres_data", "dockeeper-backups/")
+	recordID := saveTestRecord(t, app, "backup_records", map[string]any{
+		"policy":       policy.Id,
+		"volume_name":  "postgres_data",
+		"server":       server.Id,
+		"target_type":  "volume",
+		"target_label": "postgres_data",
+		"status":       "success",
+		"s3_key":       "dockeeper-backups/server-a/postgres_data/20250101-000000-record.tar.gz",
+		"started_at":   "2025-01-02 03:04:05.000Z",
+		"completed_at": "2025-01-02 03:05:00.000Z",
+	}).Id
+
+	bus := events.NewBus()
+	t.Cleanup(bus.Close)
+	eventCh := make(chan events.Event, 4)
+	bus.Subscribe(events.HandlerFunc(func(event events.Event) {
+		eventCh <- event
+	}))
+
+	registry := channel.NewRegistry(app, nil)
+	registerBackupAgentWithDataStream(t, registry, server.Id, newProgressingDataStream(
+		progressMessage("downloading", "Downloading archive", 0, 1024),
+		errorMessage("s3 unavailable"),
+	))
+
+	service := NewBackupService(app, store.NewBackupStore(app), store.NewAuditStore(app), registry, bus)
+	require.NoError(t, service.TriggerRestore(context.Background(), recordID, "user-a", "127.0.0.1"))
+
+	require.Eventually(t, func() bool {
+		record, findErr := app.FindRecordById("backup_records", recordID)
+		if findErr != nil {
+			return false
+		}
+		var progress map[string]any
+		if unmarshalErr := record.UnmarshalJSONField("progress", &progress); unmarshalErr != nil {
+			return false
+		}
+		return progress["status"] == "failed"
+	}, 5*time.Second, 20*time.Millisecond)
+
+	record, err := app.FindRecordById("backup_records", recordID)
+	require.NoError(t, err)
+	require.Equal(t, "success", record.GetString("status"))
+	require.Equal(t, "dockeeper-backups/server-a/postgres_data/20250101-000000-record.tar.gz", record.GetString("s3_key"))
+
+	var failed events.Event
+	require.Eventually(t, func() bool {
+		select {
+		case event := <-eventCh:
+			if event.Type == events.BackupFailed {
+				failed = event
+				return true
+			}
+			return false
+		default:
+			return false
+		}
+	}, time.Second, 10*time.Millisecond)
+	require.Contains(t, failed.Details["error"], "s3 unavailable")
+}
+
+func errorMessage(message string) *agentpb.OpenDataStreamRequest {
+	return &agentpb.OpenDataStreamRequest{
+		Payload: &agentpb.OpenDataStreamRequest_Error{
+			Error: &agentpb.DataStreamError{Message: message},
+		},
+	}
+}
+
 func newBackupTestApp(t *testing.T) core.App {
 	t.Helper()
 
@@ -168,6 +330,7 @@ func newBackupTestApp(t *testing.T) core.App {
 		core.NewBaseCollection("backup_records"),
 		core.NewBaseCollection("settings"),
 		core.NewBaseCollection("audit_logs"),
+		core.NewBaseCollection("host_apps"),
 	}
 	collections[0].Fields.Add(
 		&core.TextField{Name: "name"},
@@ -183,6 +346,11 @@ func newBackupTestApp(t *testing.T) core.App {
 		&core.TextField{Name: "server"},
 		&core.TextField{Name: "volume"},
 		&core.TextField{Name: "target_type"},
+		&core.TextField{Name: "app_source"},
+		&core.TextField{Name: "app_name"},
+		&core.JSONField{Name: "paths"},
+		&core.JSONField{Name: "exclude"},
+		&core.NumberField{Name: "max_bytes", OnlyInt: true},
 		&core.TextField{Name: "s3_bucket"},
 		&core.TextField{Name: "s3_prefix"},
 		&core.TextField{Name: "schedule"},
@@ -194,12 +362,15 @@ func newBackupTestApp(t *testing.T) core.App {
 		&core.TextField{Name: "volume_name"},
 		&core.TextField{Name: "server"},
 		&core.TextField{Name: "target_type"},
+		&core.TextField{Name: "app_source"},
+		&core.TextField{Name: "app_name"},
 		&core.TextField{Name: "target_label"},
 		&core.TextField{Name: "status"},
 		&core.TextField{Name: "s3_key"},
 		&core.NumberField{Name: "size", OnlyInt: true},
 		&core.TextField{Name: "error"},
 		&core.JSONField{Name: "manifest"},
+		&core.JSONField{Name: "progress"},
 		&core.DateField{Name: "started_at"},
 		&core.DateField{Name: "completed_at"},
 	)
@@ -215,6 +386,11 @@ func newBackupTestApp(t *testing.T) core.App {
 		&core.TextField{Name: "ip_address"},
 		&core.JSONField{Name: "details"},
 		&core.DateField{Name: "timestamp"},
+	)
+	collections[6].Fields.Add(
+		&core.TextField{Name: "server"},
+		&core.TextField{Name: "source"},
+		&core.TextField{Name: "name"},
 	)
 
 	for _, collection := range collections {
@@ -317,9 +493,16 @@ func waitBackupKey(t *testing.T, app core.App, recordID string) string {
 func registerBackupAgent(t *testing.T, registry *channel.Registry, serverID string) *recordingCommandStream {
 	t.Helper()
 
+	return registerBackupAgentWithDataStream(t, registry, serverID, nil)
+}
+
+func registerBackupAgentWithDataStream(t *testing.T, registry *channel.Registry, serverID string, dataStream agentpb.AgentDataStreamService_OpenDataStreamServer) *recordingCommandStream {
+	t.Helper()
+
 	stream := &recordingCommandStream{
-		ctx:     context.Background(),
-		signals: make(chan *agentpb.OpenDataStreamSignal, 4),
+		ctx:        context.Background(),
+		signals:    make(chan *agentpb.OpenDataStreamSignal, 4),
+		dataStream: dataStream,
 	}
 	agent := channel.NewAgentChannel(serverID, stream)
 	stream.channel = agent
@@ -330,9 +513,10 @@ func registerBackupAgent(t *testing.T, registry *channel.Registry, serverID stri
 }
 
 type recordingCommandStream struct {
-	ctx     context.Context
-	channel *channel.AgentChannel
-	signals chan *agentpb.OpenDataStreamSignal
+	ctx        context.Context
+	channel    *channel.AgentChannel
+	signals    chan *agentpb.OpenDataStreamSignal
+	dataStream agentpb.AgentDataStreamService_OpenDataStreamServer
 }
 
 func (s *recordingCommandStream) Send(msg *agentpb.OpenChannelResponse) error {
@@ -342,7 +526,11 @@ func (s *recordingCommandStream) Send(msg *agentpb.OpenChannelResponse) error {
 	}
 
 	s.signals <- signal
-	s.channel.DeliverDataStream(signal.StreamId, &completingDataStream{})
+	stream := s.dataStream
+	if stream == nil {
+		stream = &completingDataStream{}
+	}
+	s.channel.DeliverDataStream(signal.StreamId, stream)
 
 	return nil
 }
@@ -398,3 +586,54 @@ func (s *completingDataStream) SetTrailer(metadata.MD)       {}
 func (s *completingDataStream) Context() context.Context     { return context.Background() }
 func (s *completingDataStream) SendMsg(any) error            { return nil }
 func (s *completingDataStream) RecvMsg(any) error            { return nil }
+
+func newProgressingDataStream(messages ...*agentpb.OpenDataStreamRequest) *progressingDataStream {
+	return &progressingDataStream{messages: messages}
+}
+
+func progressMessage(status, message string, current, total int64) *agentpb.OpenDataStreamRequest {
+	return &agentpb.OpenDataStreamRequest{
+		Payload: &agentpb.OpenDataStreamRequest_Progress{
+			Progress: &agentpb.DataStreamProgress{
+				Status:  status,
+				Message: message,
+				Current: current,
+				Total:   total,
+			},
+		},
+	}
+}
+
+func completeMessage() *agentpb.OpenDataStreamRequest {
+	return &agentpb.OpenDataStreamRequest{
+		Payload: &agentpb.OpenDataStreamRequest_Complete{Complete: &agentpb.DataStreamComplete{}},
+	}
+}
+
+type progressingDataStream struct {
+	mu       sync.Mutex
+	messages []*agentpb.OpenDataStreamRequest
+	index    int
+}
+
+func (s *progressingDataStream) Send(*agentpb.OpenDataStreamResponse) error { return nil }
+
+func (s *progressingDataStream) Recv() (*agentpb.OpenDataStreamRequest, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.index >= len(s.messages) {
+		return nil, io.EOF
+	}
+	message := s.messages[s.index]
+	s.index++
+
+	return message, nil
+}
+
+func (s *progressingDataStream) SetHeader(metadata.MD) error  { return nil }
+func (s *progressingDataStream) SendHeader(metadata.MD) error { return nil }
+func (s *progressingDataStream) SetTrailer(metadata.MD)       {}
+func (s *progressingDataStream) Context() context.Context     { return context.Background() }
+func (s *progressingDataStream) SendMsg(any) error            { return nil }
+func (s *progressingDataStream) RecvMsg(any) error            { return nil }

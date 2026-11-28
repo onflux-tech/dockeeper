@@ -77,8 +77,9 @@ func runScheduledBackups(app core.App, backupSvc *services.BackupService, backup
 			}
 
 			slog.Info("backup scheduler: triggering backup", "policy", policy.Id, "schedule", schedule)
-			if _, trigErr := backupSvc.TriggerBackup(context.Background(), policy.Id, "system", "scheduler"); trigErr != nil {
-				slog.Error("backup scheduler: trigger failed", "policy", policy.Id, "error", trigErr)
+			recordID, trigErr := backupSvc.TriggerBackup(context.Background(), policy.Id, "system", "scheduler")
+			if trigErr != nil {
+				slog.Error("backup scheduler: trigger failed", "policy", policy.Id, "record", recordID, "error", trigErr)
 			}
 		}
 	}
