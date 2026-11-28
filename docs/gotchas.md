@@ -62,6 +62,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o discovery faz `ContainerInspect` de todos só no full sync de 10 min; fora dele, inspeciona apenas os containers avisados por evento. `health_status` ainda gera um inspect sem mudar o payload, porque `ContainerInfo` não carrega saúde. O fallback `fetchFromLabels` do Traefik ainda faz `ListContainers` (inspect de todos) quando a API não responde. A detecção do Traefik já usa o resumo do `ContainerList` e inspeciona no máximo o container encontrado; `collectContainers` abre o stream antes de medir. `ListContainerStats` usa `ContainerStatsOneShot` com até 8 chamadas simultâneas e calcula o delta de CPU no agent com a amostra anterior por container, então o primeiro ciclo após o start tem CPU zero; depois de um intervalo sem coleta, o próximo valor é a média do período. O zero do primeiro ciclo entra no histórico e pode cair numa janela de alerta, e `cpu_percent` passa a ser a média entre coletas (~10 s), não a amostra curta do daemon. Containers e sistema continuam a cada 10 s: janelas de alerta de container podem ter 10 s e o avaliador busca amostras só nessa janela, então uma cadência maior deixaria a janela vazia e a regra sem avaliar.
 **Correção:** meça antes de aumentar a frequência; não há memória de área versionada.
 
+## Recreate de container e volumes anônimos
+
+**Sintoma:** editar as env vars de um container com `VOLUME` na imagem recria o serviço sem os dados, ou o volume antigo fica órfão.
+**Causa:** o Docker guarda o volume anônimo em `inspect.Mounts` com um nome gerado; `Config` e `HostConfig` não o contêm. O `RecreateWithEnv` só copiava `Config`/`HostConfig`.
+**Correção:** o `RecreateWithEnv` remonta os mounts `Type == volume` que não estão cobertos por `HostConfig.Binds`/`Mounts`, validando antes de parar o container. `UpdateImage`, o recreate por recursos e o saga de update ainda recriam sem essa remontagem; containers criados com `--mount type=volume,target=...` (entrada anônima no `HostConfig`) também não são cobertos. Não edite a env desses containers esperando preservar o volume até a correção dessas rotas.
+
 ## EventBus bloqueado
 
 **Sintoma:** eventos atrasam ou o manager trava.
