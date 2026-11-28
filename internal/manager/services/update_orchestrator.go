@@ -26,11 +26,12 @@ const (
 
 // UpdateOrchestrator coordinates container image update checks and saga execution.
 type UpdateOrchestrator struct {
-	app             core.App
-	registryAdapter *RegistryAdapter
-	digests         digestResolver
-	registry        *channel.Registry
-	bus             *events.Bus
+	app              core.App
+	registryAdapter  *RegistryAdapter
+	digests          digestResolver
+	registry         *channel.Registry
+	bus              *events.Bus
+	openUpdateStream updateStreamOpener
 
 	// Per-host semaphores to limit concurrent updates.
 	hostSem sync.Map // serverID → chan struct{}
@@ -40,6 +41,8 @@ type digestResolver interface {
 	GetLatestDigest(ctx context.Context, imageRef string) (string, error)
 }
 
+type updateStreamOpener func(ctx context.Context, serverID string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error)
+
 // NewUpdateOrchestrator creates a new orchestrator.
 func NewUpdateOrchestrator(
 	app core.App,
@@ -47,13 +50,15 @@ func NewUpdateOrchestrator(
 	channelReg *channel.Registry,
 	bus *events.Bus,
 ) *UpdateOrchestrator {
-	return &UpdateOrchestrator{
+	o := &UpdateOrchestrator{
 		app:             app,
 		registryAdapter: registryAdapter,
 		digests:         registryAdapter,
 		registry:        channelReg,
 		bus:             bus,
 	}
+	o.openUpdateStream = o.defaultOpenUpdateStream
+	return o
 }
 
 // App returns the underlying core.App for use in route handlers.
@@ -137,12 +142,16 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 				result.UpdateAvail = true
 			}
 
-			// Update container record.
-			rec.Set("update_digest", remoteDigest)
-			rec.Set("update_available", result.UpdateAvail)
-			rec.Set("last_update_check", time.Now().UTC())
-			if err := o.app.Save(rec); err != nil {
-				slog.Error("save update_digest failed", "container", rec.Id, "error", err)
+			fresh, err := o.app.FindRecordById(constants.CollContainers, rec.Id)
+			if err != nil {
+				slog.Error("reload container for update check failed", "container", rec.Id, "error", err)
+			} else {
+				fresh.Set("update_digest", remoteDigest)
+				fresh.Set("update_available", result.UpdateAvail)
+				fresh.Set("last_update_check", time.Now().UTC())
+				if err := o.app.Save(fresh); err != nil {
+					slog.Error("save update_digest failed", "container", rec.Id, "error", err)
+				}
 			}
 
 			// Publish event if update is available.
@@ -278,13 +287,6 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		return fmt.Errorf("create history: %w", err)
 	}
 
-	// Get the agent's active channel.
-	ch, ok := o.registry.Get(serverID)
-	if !ok {
-		o.failHistory(historyRec, "no active channel for agent")
-		return fmt.Errorf("no active channel for server %s", serverID)
-	}
-
 	// Signal the agent to open a DataStream for the container update.
 	o.updateHistoryStatus(historyRec, "pulling")
 
@@ -301,7 +303,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		},
 	}
 
-	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
+	streamCh, err := o.openUpdateStream(ctx, serverID, signal)
 	if err != nil {
 		o.failHistory(historyRec, fmt.Sprintf("signal data stream: %s", err))
 		o.publishUpdateEvent(events.ContainerUpdateFailed, serverID, serverName, containerID, containerName, oldImage, newImage, err.Error())
@@ -426,6 +428,14 @@ func (o *UpdateOrchestrator) RunCheckAndApply() {
 }
 
 // ─── Helpers ────────────────────────────────────────────
+
+func (o *UpdateOrchestrator) defaultOpenUpdateStream(ctx context.Context, serverID string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+	ch, ok := o.registry.Get(serverID)
+	if !ok {
+		return nil, fmt.Errorf("no active channel for server %s", serverID)
+	}
+	return ch.SignalOpenDataStream(ctx, signal)
+}
 
 func (o *UpdateOrchestrator) getHostSem(serverID string) chan struct{} {
 	val, loaded := o.hostSem.LoadOrStore(serverID, make(chan struct{}, maxConcurrentPerHost))

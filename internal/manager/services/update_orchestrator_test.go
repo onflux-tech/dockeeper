@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -10,8 +11,10 @@ import (
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
+	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
 
 func newUpdateTestApp(t *testing.T) (*tests.TestApp, *UpdateOrchestrator) {
@@ -88,6 +91,37 @@ func (f *fakeDigestResolver) GetLatestDigest(_ context.Context, imageRef string)
 	}
 	return f.digests[imageRef], nil
 }
+
+type hookDigestResolver struct {
+	resolve func(imageRef string) (string, error)
+}
+
+func (f *hookDigestResolver) GetLatestDigest(_ context.Context, imageRef string) (string, error) {
+	return f.resolve(imageRef)
+}
+
+type fakeUpdateStream struct {
+	msgs []*agentpb.OpenDataStreamRequest
+	pos  int
+}
+
+func (f *fakeUpdateStream) Send(*agentpb.OpenDataStreamResponse) error { return nil }
+
+func (f *fakeUpdateStream) Recv() (*agentpb.OpenDataStreamRequest, error) {
+	if f.pos >= len(f.msgs) {
+		return nil, io.EOF
+	}
+	msg := f.msgs[f.pos]
+	f.pos++
+	return msg, nil
+}
+
+func (f *fakeUpdateStream) SetHeader(metadata.MD) error  { return nil }
+func (f *fakeUpdateStream) SendHeader(metadata.MD) error { return nil }
+func (f *fakeUpdateStream) SetTrailer(metadata.MD)       {}
+func (f *fakeUpdateStream) Context() context.Context     { return context.Background() }
+func (f *fakeUpdateStream) SendMsg(any) error            { return nil }
+func (f *fakeUpdateStream) RecvMsg(any) error            { return nil }
 
 func TestCheckForUpdatesUsesRunningDigest(t *testing.T) {
 	app, orch := newUpdateTestApp(t)
@@ -233,7 +267,10 @@ func waitForHistoryCount(t *testing.T, app *tests.TestApp) []*core.Record {
 	require.Eventually(t, func() bool {
 		var err error
 		rows, err = app.FindRecordsByFilter("update_history", "", "", 0, 0)
-		require.NoError(t, err)
+		if err != nil {
+			t.Errorf("find update history: %v", err)
+			return false
+		}
 
 		if len(rows) == lastCount {
 			stable++
@@ -343,4 +380,106 @@ func TestCountUnknownDigests(t *testing.T) {
 		{DigestKnown: true},
 	}
 	assert.Equal(t, 1, countUnknownDigests(results))
+}
+
+func TestCheckForUpdatesKeepsConcurrentDiscoveryChanges(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	servers := updateCollection(t, app, "servers")
+
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	rec := core.NewRecord(containers)
+	rec.Set("server", server.Id)
+	rec.Set("container_id", "old-id")
+	rec.Set("name", "app")
+	rec.Set("image", "repo:concurrent")
+	rec.Set("status", "running")
+	rec.Set("running_digest", "sha256:old")
+	require.NoError(t, app.Save(rec))
+
+	orch.digests = &hookDigestResolver{resolve: func(string) (string, error) {
+		current, err := app.FindRecordById("containers", rec.Id)
+		if err != nil {
+			t.Errorf("reload container: %v", err)
+			return "", err
+		}
+		current.Set("container_id", "new-id")
+		if err := app.Save(current); err != nil {
+			t.Errorf("save container: %v", err)
+			return "", err
+		}
+		return "sha256:remote", nil
+	}}
+
+	results, err := orch.CheckForUpdates(context.Background())
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.True(t, results[0].UpdateAvail)
+
+	reloaded, err := app.FindRecordById("containers", rec.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "new-id", reloaded.GetString("container_id"))
+	assert.Equal(t, "sha256:remote", reloaded.GetString("update_digest"))
+	assert.True(t, reloaded.GetBool("update_available"))
+}
+
+func TestExecuteUpdateClearsUpdateAvailableOnSuccess(t *testing.T) {
+	cases := []struct {
+		name    string
+		message *agentpb.OpenDataStreamRequest
+	}{
+		{
+			name: "done",
+			message: &agentpb.OpenDataStreamRequest{
+				Payload: &agentpb.OpenDataStreamRequest_Text{
+					Text: &agentpb.DataStreamText{Line: "[done] updated"},
+				},
+			},
+		},
+		{
+			name: "complete",
+			message: &agentpb.OpenDataStreamRequest{
+				Payload: &agentpb.OpenDataStreamRequest_Complete{
+					Complete: &agentpb.DataStreamComplete{Summary: "ok"},
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			servers := updateCollection(t, app, "servers")
+
+			server := core.NewRecord(servers)
+			server.Set("name", "host")
+			server.Set("hostname", "host")
+			server.Set("status", "online")
+			require.NoError(t, app.Save(server))
+
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			orch.openUpdateStream = func(context.Context, string, *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+				ch := make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1)
+				ch <- &fakeUpdateStream{msgs: []*agentpb.OpenDataStreamRequest{tc.message}}
+				return ch, nil
+			}
+
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id))
+
+			reloaded, err := app.FindRecordById("containers", rec.Id)
+			require.NoError(t, err)
+			assert.False(t, reloaded.GetBool("update_available"))
+
+			rows, err := app.FindRecordsByFilter("update_history", "container = {:id}", "", 0, 0, map[string]any{"id": rec.Id})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "success", rows[0].GetString("status"))
+		})
+	}
 }
