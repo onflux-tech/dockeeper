@@ -138,6 +138,26 @@ function CascadeDialogContent(props: CascadeDeleteDialogProps) {
 							<ImpactPreview entityType={entityType} preview={preview} />
 						) : null}
 
+						{entityType === "server" && (
+							<div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-left text-xs">
+								<p className="font-medium text-foreground">Uninstall the agent</p>
+								<p className="mt-1 text-muted-foreground">
+									The agent keeps running on this host and is rejected if it tries to enroll again.
+									For a systemd install, run{" "}
+									<code className="font-mono text-foreground">
+										systemctl disable --now dockeeper-agent
+									</code>{" "}
+									and remove{" "}
+									<code className="font-mono text-foreground">/var/lib/dockeeper-agent</code>. For
+									Docker, run{" "}
+									<code className="font-mono text-foreground">docker rm -f dockeeper-agent</code>{" "}
+									and remove the{" "}
+									<code className="font-mono text-foreground">dockeeper-agent-data</code> volume.
+									Add the host again with a new enrollment token.
+								</p>
+							</div>
+						)}
+
 						{/* Cascade options */}
 						{entityType === "container" && !isLoading && preview && (
 							<ContainerOptions
