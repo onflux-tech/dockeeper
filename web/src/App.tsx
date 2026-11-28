@@ -144,7 +144,7 @@ function App() {
 							<Route
 								path="networks"
 								element={
-									<Cap cap="networks.manage">
+									<Cap cap="networks.view">
 										<NetworksPage />
 									</Cap>
 								}
@@ -152,7 +152,7 @@ function App() {
 							<Route
 								path="volumes"
 								element={
-									<Cap cap="volumes.manage">
+									<Cap cap="volumes.view">
 										<VolumesPage />
 									</Cap>
 								}
