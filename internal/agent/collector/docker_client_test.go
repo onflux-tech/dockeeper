@@ -255,3 +255,25 @@ func TestListContainerStatsReturnsOnCancel(t *testing.T) {
 		t.Fatal("ListContainerStats did not return after cancellation")
 	}
 }
+
+func TestImageDigestFromRepoDigests(t *testing.T) {
+	tests := []struct {
+		name        string
+		imageRef    string
+		repoDigests []string
+		want        string
+	}{
+		{"exact repo", "nginx:1.25", []string{"nginx@sha256:abc"}, "sha256:abc"},
+		{"docker hub normalization", "docker.io/library/nginx:1.25", []string{"nginx@sha256:abc"}, "sha256:abc"},
+		{"registry port", "localhost:5000/repo/app:1", []string{"localhost:5000/repo/app@sha256:def"}, "sha256:def"},
+		{"pinned ref", "repo/app@sha256:pinned", nil, "sha256:pinned"},
+		{"no repo digests", "repo/app:1", nil, ""},
+		{"falls back to first", "repo/app:1", []string{"other@sha256:first", "repo/app@sha256:second"}, "sha256:second"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, imageDigestFromRepoDigests(tt.imageRef, tt.repoDigests))
+		})
+	}
+}

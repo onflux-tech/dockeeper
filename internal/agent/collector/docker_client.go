@@ -60,9 +60,10 @@ type OrchestratorClient interface {
 
 // DockerClient implements OrchestratorClient using the Docker SDK.
 type DockerClient struct {
-	cli     *dockerclient.Client
-	statsMu sync.Mutex
-	lastCPU map[string]container.CPUStats
+	cli          *dockerclient.Client
+	statsMu      sync.Mutex
+	lastCPU      map[string]container.CPUStats
+	imageDigests sync.Map
 }
 
 // NewDockerClient creates a Docker client from environment settings.
@@ -84,6 +85,21 @@ func (d *DockerClient) Ping(ctx context.Context) error {
 
 func (d *DockerClient) Close() error {
 	return d.cli.Close()
+}
+
+func (d *DockerClient) imageDigest(ctx context.Context, imageID, imageRef string) string {
+	if cached, ok := d.imageDigests.Load(imageID); ok {
+		return imageDigestFromRepoDigests(imageRef, cached.([]string))
+	}
+
+	inspect, err := d.cli.ImageInspect(ctx, imageID)
+	if err != nil {
+		slog.Debug("inspect image digest failed", "image", imageID, "error", err)
+		return ""
+	}
+
+	d.imageDigests.Store(imageID, inspect.RepoDigests)
+	return imageDigestFromRepoDigests(imageRef, inspect.RepoDigests)
 }
 
 func (d *DockerClient) ListContainers(ctx context.Context) ([]*agentpb.ContainerInfo, error) {
@@ -207,6 +223,7 @@ func (d *DockerClient) inspectContainer(ctx context.Context, id string) (*agentp
 		Entrypoint:     strings.Join(inspect.Config.Entrypoint, " "),
 		CreatedAt:      createdAt,
 		StartedAt:      startedAt,
+		ImageDigest:    d.imageDigest(ctx, inspect.Image, inspect.Config.Image),
 	}, nil
 }
 
@@ -224,6 +241,39 @@ func containerFromSummary(c *container.Summary) *agentpb.ContainerInfo {
 		LabelsJson:  marshalJSON(c.Labels),
 		CreatedAt:   timestamppb.New(time.Unix(c.Created, 0)),
 	}
+}
+
+func imageDigestFromRepoDigests(imageRef string, repoDigests []string) string {
+	if idx := strings.Index(imageRef, "@"); idx >= 0 {
+		return imageRef[idx+1:]
+	}
+
+	repo := imageRef
+	if idx := strings.LastIndex(repo, ":"); idx >= 0 && !strings.Contains(repo[idx+1:], "/") {
+		repo = repo[:idx]
+	}
+	repo = normalizeImageRepo(repo)
+
+	for _, entry := range repoDigests {
+		name, digest, ok := strings.Cut(entry, "@")
+		if ok && normalizeImageRepo(name) == repo {
+			return digest
+		}
+	}
+	if len(repoDigests) > 0 {
+		if _, digest, ok := strings.Cut(repoDigests[0], "@"); ok {
+			return digest
+		}
+	}
+	return ""
+}
+
+func normalizeImageRepo(repo string) string {
+	repo = strings.TrimPrefix(repo, "docker.io/")
+	repo = strings.TrimPrefix(repo, "index.docker.io/")
+	repo = strings.TrimPrefix(repo, "registry-1.docker.io/")
+	repo = strings.TrimPrefix(repo, "library/")
+	return repo
 }
 
 func (d *DockerClient) ListImages(ctx context.Context) ([]*agentpb.ImageInfo, error) {
