@@ -26,14 +26,22 @@ const (
 
 // UpdateOrchestrator coordinates container image update checks and saga execution.
 type UpdateOrchestrator struct {
-	app             core.App
-	registryAdapter *RegistryAdapter
-	registry        *channel.Registry
-	bus             *events.Bus
+	app              core.App
+	registryAdapter  *RegistryAdapter
+	digests          digestResolver
+	registry         *channel.Registry
+	bus              *events.Bus
+	openUpdateStream updateStreamOpener
 
 	// Per-host semaphores to limit concurrent updates.
 	hostSem sync.Map // serverID → chan struct{}
 }
+
+type digestResolver interface {
+	GetLatestDigest(ctx context.Context, imageRef string) (string, error)
+}
+
+type updateStreamOpener func(ctx context.Context, serverID string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error)
 
 // NewUpdateOrchestrator creates a new orchestrator.
 func NewUpdateOrchestrator(
@@ -42,12 +50,15 @@ func NewUpdateOrchestrator(
 	channelReg *channel.Registry,
 	bus *events.Bus,
 ) *UpdateOrchestrator {
-	return &UpdateOrchestrator{
+	o := &UpdateOrchestrator{
 		app:             app,
 		registryAdapter: registryAdapter,
+		digests:         registryAdapter,
 		registry:        channelReg,
 		bus:             bus,
 	}
+	o.openUpdateStream = o.defaultOpenUpdateStream
+	return o
 }
 
 // App returns the underlying core.App for use in route handlers.
@@ -64,6 +75,7 @@ type CheckResult struct {
 	CurrentDigest string `json:"current_digest,omitempty"`
 	RemoteDigest  string `json:"remote_digest,omitempty"`
 	UpdateAvail   bool   `json:"update_available"`
+	DigestKnown   bool   `json:"digest_known"`
 	Error         string `json:"error,omitempty"`
 }
 
@@ -104,14 +116,18 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
+			runningDigest := rec.GetString("running_digest")
+
 			result := CheckResult{
 				ContainerID:   rec.Id,
 				ContainerName: rec.GetString("name"),
 				ServerID:      rec.GetString("server"),
 				Image:         rec.GetString("image"),
+				CurrentDigest: runningDigest,
+				DigestKnown:   runningDigest != "",
 			}
 
-			remoteDigest, err := o.registryAdapter.GetLatestDigest(ctx, rec.GetString("image"))
+			remoteDigest, err := o.digests.GetLatestDigest(ctx, rec.GetString("image"))
 			if err != nil {
 				result.Error = err.Error()
 				mu.Lock()
@@ -122,19 +138,20 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 
 			result.RemoteDigest = remoteDigest
 
-			// Get current digest from agent.
-			currentDigest := rec.GetString("update_digest")
-			result.CurrentDigest = currentDigest
-
-			if remoteDigest != "" && remoteDigest != currentDigest {
+			if result.CurrentDigest != "" && remoteDigest != "" && remoteDigest != result.CurrentDigest {
 				result.UpdateAvail = true
 			}
 
-			// Update container record.
-			rec.Set("update_digest", remoteDigest)
-			rec.Set("last_update_check", time.Now().UTC())
-			if err := o.app.Save(rec); err != nil {
-				slog.Error("save update_digest failed", "container", rec.Id, "error", err)
+			fresh, err := o.app.FindRecordById(constants.CollContainers, rec.Id)
+			if err != nil {
+				slog.Error("reload container for update check failed", "container", rec.Id, "error", err)
+			} else {
+				fresh.Set("update_digest", remoteDigest)
+				fresh.Set("update_available", result.UpdateAvail)
+				fresh.Set("last_update_check", time.Now().UTC())
+				if err := o.app.Save(fresh); err != nil {
+					slog.Error("save update_digest failed", "container", rec.Id, "error", err)
+				}
 			}
 
 			// Publish event if update is available.
@@ -149,7 +166,7 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 					ContainerName: result.ContainerName,
 					Details: map[string]any{
 						"image":          result.Image,
-						"current_digest": currentDigest,
+						"current_digest": result.CurrentDigest,
 						"remote_digest":  remoteDigest,
 					},
 					Timestamp: time.Now().UTC(),
@@ -166,22 +183,41 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 	return results, nil
 }
 
-// ApplyPendingUpdates finds containers with mode=auto that have a new digest
-// and triggers updates for them.
 func (o *UpdateOrchestrator) ApplyPendingUpdates(ctx context.Context) {
+	pending, err := o.pendingAutoUpdates()
+	if err != nil {
+		slog.Error("list pending auto updates failed", "error", err)
+		return
+	}
+
+	for _, container := range pending {
+		containerID := container.Id
+		go func() {
+			sagaCtx, cancel := context.WithTimeout(context.Background(), updateSagaTimeout)
+			defer cancel()
+
+			if err := o.ExecuteUpdate(sagaCtx, containerID); err != nil {
+				slog.Error("auto-update failed", "container", containerID, "error", err)
+			}
+		}()
+	}
+}
+
+func (o *UpdateOrchestrator) pendingAutoUpdates() ([]*core.Record, error) {
 	policies, err := o.app.FindRecordsByFilter(
 		constants.CollUpdatePolicies,
 		"enabled = true && mode = 'auto'",
 		"", 0, 0,
 	)
 	if err != nil {
-		slog.Error("list auto-update policies failed", "error", err)
-		return
+		return nil, err
 	}
 
+	seen := make(map[string]bool, len(policies))
+	pending := make([]*core.Record, 0, len(policies))
 	for _, pol := range policies {
 		containerID := pol.GetString("container")
-		if containerID == "" {
+		if containerID == "" || seen[containerID] {
 			continue
 		}
 
@@ -189,37 +225,25 @@ func (o *UpdateOrchestrator) ApplyPendingUpdates(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-
-		// Check if update is available.
-		updateDigest := container.GetString("update_digest")
-		currentImage := container.GetString("image")
-		if updateDigest == "" || currentImage == "" {
+		if !container.GetBool("update_available") ||
+			container.GetString("status") != "running" ||
+			container.GetString("compose_project") != "" {
 			continue
 		}
-
-		// Skip if container belongs to a compose stack.
-		if container.GetString("compose_project") != "" {
-			slog.Info("skipping compose-managed container for auto-update",
-				"container", containerID,
-				"project", container.GetString("compose_project"),
-			)
-			continue
-		}
-
-		// Check container still running.
-		if container.GetString("status") != "running" {
-			continue
-		}
-
-		go func(cID, sID string) {
-			sagaCtx, cancel := context.WithTimeout(context.Background(), updateSagaTimeout)
-			defer cancel()
-
-			if err := o.ExecuteUpdate(sagaCtx, cID); err != nil {
-				slog.Error("auto-update failed", "container", cID, "error", err)
-			}
-		}(containerID, container.GetString("server"))
+		seen[containerID] = true
+		pending = append(pending, container)
 	}
+	return pending, nil
+}
+
+func countUnknownDigests(results []CheckResult) int {
+	unknown := 0
+	for _, result := range results {
+		if !result.DigestKnown {
+			unknown++
+		}
+	}
+	return unknown
 }
 
 // ExecuteUpdate performs the full update saga for a single container.
@@ -263,13 +287,6 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		return fmt.Errorf("create history: %w", err)
 	}
 
-	// Get the agent's active channel.
-	ch, ok := o.registry.Get(serverID)
-	if !ok {
-		o.failHistory(historyRec, "no active channel for agent")
-		return fmt.Errorf("no active channel for server %s", serverID)
-	}
-
 	// Signal the agent to open a DataStream for the container update.
 	o.updateHistoryStatus(historyRec, "pulling")
 
@@ -286,7 +303,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		},
 	}
 
-	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
+	streamCh, err := o.openUpdateStream(ctx, serverID, signal)
 	if err != nil {
 		o.failHistory(historyRec, fmt.Sprintf("signal data stream: %s", err))
 		o.publishUpdateEvent(events.ContainerUpdateFailed, serverID, serverName, containerID, containerName, oldImage, newImage, err.Error())
@@ -343,6 +360,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 				o.updateHistoryStatus(historyRec, "verifying")
 			case "done":
 				o.completeHistory(historyRec, "success")
+				o.markUpdateApplied(containerID)
 				o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 				return nil
 			case "rolledback":
@@ -358,6 +376,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 
 		if complete := msg.GetComplete(); complete != nil {
 			o.completeHistory(historyRec, "success")
+			o.markUpdateApplied(containerID)
 			o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 			return nil
 		}
@@ -400,6 +419,7 @@ func (o *UpdateOrchestrator) RunCheckAndApply() {
 	slog.Info("update check completed",
 		"total_checked", len(results),
 		"updates_available", updatesAvailable,
+		"unknown_digest", countUnknownDigests(results),
 	)
 
 	if updatesAvailable > 0 {
@@ -408,6 +428,14 @@ func (o *UpdateOrchestrator) RunCheckAndApply() {
 }
 
 // ─── Helpers ────────────────────────────────────────────
+
+func (o *UpdateOrchestrator) defaultOpenUpdateStream(ctx context.Context, serverID string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+	ch, ok := o.registry.Get(serverID)
+	if !ok {
+		return nil, fmt.Errorf("no active channel for server %s", serverID)
+	}
+	return ch.SignalOpenDataStream(ctx, signal)
+}
 
 func (o *UpdateOrchestrator) getHostSem(serverID string) chan struct{} {
 	val, loaded := o.hostSem.LoadOrStore(serverID, make(chan struct{}, maxConcurrentPerHost))
@@ -475,6 +503,18 @@ func (o *UpdateOrchestrator) completeHistory(rec *core.Record, status string) {
 	rec.Set("completed_at", time.Now().UTC())
 	if err := o.app.Save(rec); err != nil {
 		slog.Error("complete history failed", "id", rec.Id, "status", status, "error", err)
+	}
+}
+
+func (o *UpdateOrchestrator) markUpdateApplied(containerID string) {
+	rec, err := o.app.FindRecordById(constants.CollContainers, containerID)
+	if err != nil {
+		slog.Debug("container record missing after update", "container", containerID, "error", err)
+		return
+	}
+	rec.Set("update_available", false)
+	if err := o.app.Save(rec); err != nil {
+		slog.Error("clear update_available failed", "container", containerID, "error", err)
 	}
 }
 

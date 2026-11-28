@@ -150,6 +150,7 @@ message ContainerInfo {
   string entrypoint = 12;
   google.protobuf.Timestamp created_at = 13;
   google.protobuf.Timestamp started_at = 14;
+  string image_digest = 15;
 }
 
 message ReportContainersRequest {

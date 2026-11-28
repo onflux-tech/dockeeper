@@ -1170,6 +1170,7 @@ type ContainerInfo struct {
 	Entrypoint     string                 `protobuf:"bytes,12,opt,name=entrypoint,proto3" json:"entrypoint,omitempty"`
 	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	StartedAt      *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	ImageDigest    string                 `protobuf:"bytes,15,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1300,6 +1301,13 @@ func (x *ContainerInfo) GetStartedAt() *timestamppb.Timestamp {
 		return x.StartedAt
 	}
 	return nil
+}
+
+func (x *ContainerInfo) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
+	}
+	return ""
 }
 
 type ReportContainersRequest struct {
@@ -8688,7 +8696,7 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\tcpu_limit\x18\x01 \x01(\x01R\bcpuLimit\x12\x1b\n" +
 	"\tmem_limit\x18\x02 \x01(\x04R\bmemLimit\x12\x1d\n" +
 	"\n" +
-	"pids_limit\x18\x03 \x01(\rR\tpidsLimit\"\xa0\x04\n" +
+	"pids_limit\x18\x03 \x01(\rR\tpidsLimit\"\xc3\x04\n" +
 	"\rContainerInfo\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -8710,7 +8718,8 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"started_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"y\n" +
+	"started_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12!\n" +
+	"\fimage_digest\x18\x0f \x01(\tR\vimageDigest\"y\n" +
 	"\x17ReportContainersRequest\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12A\n" +
 	"\n" +

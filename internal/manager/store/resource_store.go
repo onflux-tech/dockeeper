@@ -94,6 +94,11 @@ func (s *ResourceStore) UpsertContainers(serverID string, containers []*agentpb.
 			rec.Set("started_at", c.GetStartedAt().AsTime().UTC())
 		}
 
+		if digest := c.GetImageDigest(); digest != "" && digest != rec.GetString("running_digest") {
+			rec.Set("running_digest", digest)
+			rec.Set("update_available", false)
+		}
+
 		if err := s.app.Save(rec); err != nil {
 			slog.Error("upsert container failed", "container_id", c.GetContainerId(), "error", err)
 			continue

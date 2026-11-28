@@ -121,6 +121,18 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Added volume or host app targets to backup policies, typed app restore confirmation and a backups card on the Host tab.",
 			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported the digest of the running image so the manager can detect real image updates without recreating containers that are already current.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Compared the running image digest with the registry before flagging or auto-updating a container, so the update badge clears after an update and up-to-date containers are left alone.",
+			},
 		],
 	},
 	{

@@ -80,6 +80,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `changed()` grava o hash do payload antes do RPC; se o primeiro report falha (manager fora do ar, por exemplo), o payload estável nunca é reenviado.
 **Correção:** `handleRPCError` apaga o hash do recurso para forçar o retry no próximo ciclo.
 
+## Badge de update não aparece em frota com agent antigo
+
+**Sintoma:** depois de atualizar o manager, nenhum container mostra "Update Available" e o auto-update não roda.
+**Causa:** o manager espera `ContainerInfo.image_digest` (campo 15 do proto); o agent antigo não envia o campo, então `digest_known` fica falso e o check trata como "sem informação".
+**Correção:** atualize o agent de cada servidor; confira `digest_known` em `GET /api/dk/updates/check` e a contagem `unknown_digest` no log do manager.
+
 ## PocketBase 0.39 limita texto a 5000 por padrão
 
 **Sintoma:** import de compose falha com `Must be no more than 5000 character(s)` depois do upgrade do PocketBase.
