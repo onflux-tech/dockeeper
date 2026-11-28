@@ -197,3 +197,150 @@ func TestCheckForUpdatesRegistryErrorKeepsState(t *testing.T) {
 	assert.True(t, reloaded.GetBool("update_available"))
 	assert.True(t, reloaded.GetDateTime("last_update_check").Time().Equal(past))
 }
+
+func createUpdateContainer(t *testing.T, app *tests.TestApp, containers *core.Collection, serverID, name string, available bool, status, compose string) *core.Record {
+	t.Helper()
+
+	rec := core.NewRecord(containers)
+	rec.Set("server", serverID)
+	rec.Set("container_id", "docker-"+name)
+	rec.Set("name", name)
+	rec.Set("image", "repo:"+name)
+	rec.Set("status", status)
+	rec.Set("compose_project", compose)
+	rec.Set("update_digest", "sha256:"+name)
+	rec.Set("update_available", available)
+	require.NoError(t, app.Save(rec))
+	return rec
+}
+
+func addUpdatePolicy(t *testing.T, app *tests.TestApp, policies *core.Collection, containerID string) {
+	t.Helper()
+
+	policy := core.NewRecord(policies)
+	policy.Set("container", containerID)
+	policy.Set("enabled", true)
+	policy.Set("mode", "auto")
+	require.NoError(t, app.Save(policy))
+}
+
+func waitForHistoryCount(t *testing.T, app *tests.TestApp) []*core.Record {
+	t.Helper()
+
+	var rows []*core.Record
+	lastCount := -1
+	stable := 0
+	require.Eventually(t, func() bool {
+		var err error
+		rows, err = app.FindRecordsByFilter("update_history", "", "", 0, 0)
+		require.NoError(t, err)
+
+		if len(rows) == lastCount {
+			stable++
+		} else {
+			stable = 0
+			lastCount = len(rows)
+		}
+		return stable >= 4
+	}, 2*time.Second, 50*time.Millisecond)
+	return rows
+}
+
+func TestApplyPendingUpdatesUsesUpdateAvailable(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	servers := updateCollection(t, app, "servers")
+	policies := updateCollection(t, app, "update_policies")
+
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	pending := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+	addUpdatePolicy(t, app, policies, pending.Id)
+	upToDate := createUpdateContainer(t, app, containers, server.Id, "b", false, "running", "")
+	addUpdatePolicy(t, app, policies, upToDate.Id)
+
+	orch.ApplyPendingUpdates(context.Background())
+
+	rows := waitForHistoryCount(t, app)
+	require.Len(t, rows, 1)
+	assert.Equal(t, pending.Id, rows[0].GetString("container"))
+}
+
+func TestPendingAutoUpdatesDeduplicates(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	servers := updateCollection(t, app, "servers")
+	policies := updateCollection(t, app, "update_policies")
+
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	a := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+	b := createUpdateContainer(t, app, containers, server.Id, "b", false, "running", "")
+	c := createUpdateContainer(t, app, containers, server.Id, "c", true, "exited", "")
+	d := createUpdateContainer(t, app, containers, server.Id, "d", true, "running", "stack")
+
+	addUpdatePolicy(t, app, policies, a.Id)
+	addUpdatePolicy(t, app, policies, a.Id)
+	addUpdatePolicy(t, app, policies, b.Id)
+	addUpdatePolicy(t, app, policies, c.Id)
+	addUpdatePolicy(t, app, policies, d.Id)
+
+	pending, err := orch.pendingAutoUpdates()
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, a.Id, pending[0].Id)
+}
+
+func TestMarkUpdateAppliedKeepsConcurrentChanges(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	servers := updateCollection(t, app, "servers")
+
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	rec := core.NewRecord(containers)
+	rec.Set("server", server.Id)
+	rec.Set("container_id", "old-id")
+	rec.Set("name", "app")
+	rec.Set("image", "repo:1")
+	rec.Set("status", "running")
+	rec.Set("update_available", true)
+	require.NoError(t, app.Save(rec))
+
+	rec.Set("container_id", "new-id")
+	require.NoError(t, app.Save(rec))
+
+	orch.markUpdateApplied(rec.Id)
+
+	reloaded, err := app.FindRecordById("containers", rec.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "new-id", reloaded.GetString("container_id"))
+	assert.False(t, reloaded.GetBool("update_available"))
+
+	require.NoError(t, app.Delete(reloaded))
+	orch.markUpdateApplied(rec.Id)
+
+	_, err = app.FindRecordById("containers", rec.Id)
+	assert.Error(t, err)
+}
+
+func TestCountUnknownDigests(t *testing.T) {
+	results := []CheckResult{
+		{DigestKnown: true},
+		{DigestKnown: false},
+		{DigestKnown: true},
+	}
+	assert.Equal(t, 1, countUnknownDigests(results))
+}

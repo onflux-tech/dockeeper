@@ -174,22 +174,41 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 	return results, nil
 }
 
-// ApplyPendingUpdates finds containers with mode=auto that have a new digest
-// and triggers updates for them.
 func (o *UpdateOrchestrator) ApplyPendingUpdates(ctx context.Context) {
+	pending, err := o.pendingAutoUpdates()
+	if err != nil {
+		slog.Error("list pending auto updates failed", "error", err)
+		return
+	}
+
+	for _, container := range pending {
+		containerID := container.Id
+		go func() {
+			sagaCtx, cancel := context.WithTimeout(context.Background(), updateSagaTimeout)
+			defer cancel()
+
+			if err := o.ExecuteUpdate(sagaCtx, containerID); err != nil {
+				slog.Error("auto-update failed", "container", containerID, "error", err)
+			}
+		}()
+	}
+}
+
+func (o *UpdateOrchestrator) pendingAutoUpdates() ([]*core.Record, error) {
 	policies, err := o.app.FindRecordsByFilter(
 		constants.CollUpdatePolicies,
 		"enabled = true && mode = 'auto'",
 		"", 0, 0,
 	)
 	if err != nil {
-		slog.Error("list auto-update policies failed", "error", err)
-		return
+		return nil, err
 	}
 
+	seen := make(map[string]bool, len(policies))
+	pending := make([]*core.Record, 0, len(policies))
 	for _, pol := range policies {
 		containerID := pol.GetString("container")
-		if containerID == "" {
+		if containerID == "" || seen[containerID] {
 			continue
 		}
 
@@ -197,37 +216,25 @@ func (o *UpdateOrchestrator) ApplyPendingUpdates(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-
-		// Check if update is available.
-		updateDigest := container.GetString("update_digest")
-		currentImage := container.GetString("image")
-		if updateDigest == "" || currentImage == "" {
+		if !container.GetBool("update_available") ||
+			container.GetString("status") != "running" ||
+			container.GetString("compose_project") != "" {
 			continue
 		}
-
-		// Skip if container belongs to a compose stack.
-		if container.GetString("compose_project") != "" {
-			slog.Info("skipping compose-managed container for auto-update",
-				"container", containerID,
-				"project", container.GetString("compose_project"),
-			)
-			continue
-		}
-
-		// Check container still running.
-		if container.GetString("status") != "running" {
-			continue
-		}
-
-		go func(cID, sID string) {
-			sagaCtx, cancel := context.WithTimeout(context.Background(), updateSagaTimeout)
-			defer cancel()
-
-			if err := o.ExecuteUpdate(sagaCtx, cID); err != nil {
-				slog.Error("auto-update failed", "container", cID, "error", err)
-			}
-		}(containerID, container.GetString("server"))
+		seen[containerID] = true
+		pending = append(pending, container)
 	}
+	return pending, nil
+}
+
+func countUnknownDigests(results []CheckResult) int {
+	unknown := 0
+	for _, result := range results {
+		if !result.DigestKnown {
+			unknown++
+		}
+	}
+	return unknown
 }
 
 // ExecuteUpdate performs the full update saga for a single container.
@@ -351,6 +358,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 				o.updateHistoryStatus(historyRec, "verifying")
 			case "done":
 				o.completeHistory(historyRec, "success")
+				o.markUpdateApplied(containerID)
 				o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 				return nil
 			case "rolledback":
@@ -366,6 +374,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 
 		if complete := msg.GetComplete(); complete != nil {
 			o.completeHistory(historyRec, "success")
+			o.markUpdateApplied(containerID)
 			o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 			return nil
 		}
@@ -408,6 +417,7 @@ func (o *UpdateOrchestrator) RunCheckAndApply() {
 	slog.Info("update check completed",
 		"total_checked", len(results),
 		"updates_available", updatesAvailable,
+		"unknown_digest", countUnknownDigests(results),
 	)
 
 	if updatesAvailable > 0 {
@@ -483,6 +493,18 @@ func (o *UpdateOrchestrator) completeHistory(rec *core.Record, status string) {
 	rec.Set("completed_at", time.Now().UTC())
 	if err := o.app.Save(rec); err != nil {
 		slog.Error("complete history failed", "id", rec.Id, "status", status, "error", err)
+	}
+}
+
+func (o *UpdateOrchestrator) markUpdateApplied(containerID string) {
+	rec, err := o.app.FindRecordById(constants.CollContainers, containerID)
+	if err != nil {
+		slog.Debug("container record missing after update", "container", containerID, "error", err)
+		return
+	}
+	rec.Set("update_available", false)
+	if err := o.app.Save(rec); err != nil {
+		slog.Error("clear update_available failed", "container", containerID, "error", err)
 	}
 }
 
