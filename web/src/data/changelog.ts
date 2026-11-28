@@ -11,6 +11,18 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "manager",
 				description:
+					"Granted the missing RBAC capabilities to the Administrators, Operators and Viewers presets, added networks.view and volumes.view, and let dk_users read the networks and volumes collections while writes stay manage-gated. Volume inspect now requires volumes.view, so API keys and custom groups with only containers.view must add it.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Gated the Networks and Volumes pages and navigation by the new read capabilities and listed them in the capability selector.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
 					"Rejected re-enrollment of a deleted server with the legacy global token; a per-server token still reinstalls the host and clears the deletion marker.",
 			},
 			{
