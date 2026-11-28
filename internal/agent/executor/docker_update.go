@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/go-connections/nat"
 )
@@ -197,14 +199,26 @@ func (e *DockerExecutor) RecreateWithEnv(ctx context.Context, containerID string
 	wasRunning := inspect.State != nil && inspect.State.Running
 	containerName := strings.TrimPrefix(inspect.Name, "/")
 
-	// 2. Stop the container if running.
+	// 2. Build new config from the old one but with updated env.
+	config := inspect.Config
+	config.Env = newEnv
+
+	hostConfig := inspect.HostConfig
+
+	preserved, err := anonymousVolumeMounts(inspect)
+	if err != nil {
+		return Result{Error: fmt.Sprintf("preserve anonymous volumes before recreate: %s", err.Error())}
+	}
+	hostConfig.Mounts = append(hostConfig.Mounts, preserved...)
+
+	// 3. Stop the container if running.
 	if wasRunning {
 		if stopErr := e.cli.ContainerStop(ctx, containerID, container.StopOptions{}); stopErr != nil {
 			return Result{Error: fmt.Sprintf("stop before recreate: %s", stopErr.Error())}
 		}
 	}
 
-	// 3. Remove the old container.
+	// 4. Remove the old container.
 	if removeErr := e.cli.ContainerRemove(ctx, containerID, container.RemoveOptions{}); removeErr != nil {
 		// Try to restart if removal fails.
 		if wasRunning {
@@ -217,13 +231,6 @@ func (e *DockerExecutor) RecreateWithEnv(ctx context.Context, containerID string
 		"container_id", containerID,
 		"name", containerName,
 	)
-
-	// 4. Build new config from the old one but with updated env.
-	config := inspect.Config
-	config.Env = newEnv
-
-	// Rebuild host config.
-	hostConfig := inspect.HostConfig
 
 	// Rebuild port bindings from the inspected config.
 	if config.ExposedPorts == nil {
@@ -277,6 +284,46 @@ func (e *DockerExecutor) RecreateWithEnv(ctx context.Context, containerID string
 		Success: true,
 		Output:  fmt.Sprintf("container %s recreated with updated environment (new ID: %s)", containerName, newID),
 	}
+}
+
+func anonymousVolumeMounts(inspect container.InspectResponse) ([]mount.Mount, error) {
+	covered := make(map[string]struct{}, len(inspect.HostConfig.Binds)+len(inspect.HostConfig.Mounts))
+	for _, bind := range inspect.HostConfig.Binds {
+		covered[bindTarget(bind)] = struct{}{}
+	}
+	for _, m := range inspect.HostConfig.Mounts {
+		covered[path.Clean(m.Target)] = struct{}{}
+	}
+
+	var mounts []mount.Mount
+	for _, m := range inspect.Mounts {
+		if m.Type != mount.TypeVolume {
+			continue
+		}
+		if m.Destination == "" {
+			return nil, fmt.Errorf("anonymous volume %q has no destination", m.Name)
+		}
+		if _, ok := covered[path.Clean(m.Destination)]; ok {
+			continue
+		}
+		if m.Name == "" {
+			return nil, fmt.Errorf("anonymous volume at %q has no name", m.Destination)
+		}
+		mounts = append(mounts, mount.Mount{
+			Type:   mount.TypeVolume,
+			Source: m.Name,
+			Target: m.Destination,
+		})
+	}
+	return mounts, nil
+}
+
+func bindTarget(bind string) string {
+	parts := strings.Split(bind, ":")
+	if len(parts) > 1 && !strings.HasPrefix(parts[len(parts)-1], "/") {
+		parts = parts[:len(parts)-1]
+	}
+	return path.Clean(parts[len(parts)-1])
 }
 
 // UpdateImage pulls the latest version of the container's image and recreates
