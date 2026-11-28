@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/onflux-tech/dockeeper/internal/agent/collector"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
@@ -67,4 +69,16 @@ func TestHostReporterMapsInventory(t *testing.T) {
 	require.Equal(t, uint32(42), fake.req.GetProcesses()[0].GetPid())
 	require.Equal(t, "0.0.0.0", fake.req.GetPorts()[0].GetAddress())
 	require.Equal(t, int64(1700000000), fake.req.GetCollectedAt().GetSeconds())
+}
+
+func TestHostReporterPropagatesDeletedServer(t *testing.T) {
+	fake := &fakeHostClient{err: status.Error(codes.NotFound, "server not found")}
+	reporter := NewHostReporter(fake, "srv1", slog.Default())
+
+	var got error
+	reporter.SetServerGoneCallback(func(err error) { got = err })
+
+	err := reporter.Report(context.Background(), &collector.HostInventory{})
+	require.NoError(t, err)
+	require.Equal(t, codes.NotFound, status.Code(got))
 }

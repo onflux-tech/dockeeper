@@ -16,14 +16,14 @@ type HostReporter struct {
 	client       agentpb.AgentHostServiceClient
 	serverID     string
 	logger       *slog.Logger
-	onServerGone func()
+	onServerGone func(error)
 }
 
 func NewHostReporter(client agentpb.AgentHostServiceClient, serverID string, logger *slog.Logger) *HostReporter {
 	return &HostReporter{client: client, serverID: serverID, logger: logger}
 }
 
-func (r *HostReporter) SetServerGoneCallback(fn func()) {
+func (r *HostReporter) SetServerGoneCallback(fn func(error)) {
 	r.onServerGone = fn
 }
 
@@ -87,9 +87,9 @@ func (r *HostReporter) Report(ctx context.Context, inventory *collector.HostInve
 	defer cancel()
 
 	if _, err := r.client.ReportHostInventory(ctx, req); err != nil {
-		if collector.IsAuthError(err) && r.onServerGone != nil {
-			r.logger.Warn("host inventory: mTLS authentication failed — triggering re-enrollment", "error", err)
-			r.onServerGone()
+		if (collector.IsAuthError(err) || collector.IsServerDeleted(err)) && r.onServerGone != nil {
+			r.logger.Warn("host inventory: manager rejected the agent connection", "error", err)
+			r.onServerGone(err)
 			return nil
 		}
 		return fmt.Errorf("report host inventory: %w", err)

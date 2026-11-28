@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
@@ -37,7 +35,7 @@ type DiscoveryCollector struct {
 	dirty        map[string]struct{}
 	removed      map[string]struct{}
 	lastFullSync time.Time
-	onServerGone func() // called when the manager reports the server was deleted
+	onServerGone func(error) // called when the manager reports the server was deleted
 }
 
 // NewDiscoveryCollector creates a new discovery collector.
@@ -63,7 +61,7 @@ func NewDiscoveryCollector(
 
 // SetServerGoneCallback sets the function called when a discovery report returns
 // NotFound, indicating the server record was deleted from the manager.
-func (d *DiscoveryCollector) SetServerGoneCallback(fn func()) {
+func (d *DiscoveryCollector) SetServerGoneCallback(fn func(error)) {
 	d.onServerGone = fn
 }
 
@@ -356,16 +354,15 @@ func (d *DiscoveryCollector) reportVolumes(ctx context.Context) {
 func (d *DiscoveryCollector) handleRPCError(resource string, err error) {
 	d.gate.Failed()
 	delete(d.hashes, resource)
-	if status.Code(err) == codes.NotFound && d.onServerGone != nil {
-		d.logger.Warn("discovery: server not found on manager, triggering re-enrollment",
-			"resource", resource)
-		d.onServerGone()
+	if IsServerDeleted(err) && d.onServerGone != nil {
+		d.logger.Warn("discovery: server not found on manager", "resource", resource)
+		d.onServerGone(err)
 		return
 	}
 	if IsAuthError(err) && d.onServerGone != nil {
 		d.logger.Warn("discovery: mTLS authentication failed, certificates may be invalid — triggering re-enrollment",
 			"resource", resource, "error", err)
-		d.onServerGone()
+		d.onServerGone(err)
 		return
 	}
 	d.logger.Error("discovery: report failed", "resource", resource, "error", err)

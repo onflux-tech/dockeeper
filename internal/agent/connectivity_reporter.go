@@ -16,14 +16,14 @@ type ConnectivityReporter struct {
 	client       agentpb.AgentHostServiceClient
 	serverID     string
 	logger       *slog.Logger
-	onServerGone func()
+	onServerGone func(error)
 }
 
 func NewConnectivityReporter(client agentpb.AgentHostServiceClient, serverID string, logger *slog.Logger) *ConnectivityReporter {
 	return &ConnectivityReporter{client: client, serverID: serverID, logger: logger}
 }
 
-func (r *ConnectivityReporter) SetServerGoneCallback(fn func()) {
+func (r *ConnectivityReporter) SetServerGoneCallback(fn func(error)) {
 	r.onServerGone = fn
 }
 
@@ -51,9 +51,9 @@ func (r *ConnectivityReporter) Report(ctx context.Context, report *collector.Con
 	defer cancel()
 
 	if _, err := r.client.ReportConnectivity(ctx, req); err != nil {
-		if collector.IsAuthError(err) && r.onServerGone != nil {
-			r.logger.Warn("connectivity: mTLS authentication failed — triggering re-enrollment", "error", err)
-			r.onServerGone()
+		if (collector.IsAuthError(err) || collector.IsServerDeleted(err)) && r.onServerGone != nil {
+			r.logger.Warn("connectivity: manager rejected the agent connection", "error", err)
+			r.onServerGone(err)
 			return nil
 		}
 		return fmt.Errorf("report connectivity: %w", err)

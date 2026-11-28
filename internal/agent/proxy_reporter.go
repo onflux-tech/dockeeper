@@ -16,14 +16,14 @@ type ProxyReporter struct {
 	client       agentpb.AgentHostServiceClient
 	serverID     string
 	logger       *slog.Logger
-	onServerGone func()
+	onServerGone func(error)
 }
 
 func NewProxyReporter(client agentpb.AgentHostServiceClient, serverID string, logger *slog.Logger) *ProxyReporter {
 	return &ProxyReporter{client: client, serverID: serverID, logger: logger}
 }
 
-func (r *ProxyReporter) SetServerGoneCallback(fn func()) {
+func (r *ProxyReporter) SetServerGoneCallback(fn func(error)) {
 	r.onServerGone = fn
 }
 
@@ -38,9 +38,9 @@ func (r *ProxyReporter) Report(ctx context.Context, instances []*agentpb.ProxyIn
 	defer cancel()
 
 	if _, err := r.client.ReportProxyInventory(ctx, req); err != nil {
-		if collector.IsAuthError(err) && r.onServerGone != nil {
-			r.logger.Warn("proxies: mTLS authentication failed — triggering re-enrollment", "error", err)
-			r.onServerGone()
+		if (collector.IsAuthError(err) || collector.IsServerDeleted(err)) && r.onServerGone != nil {
+			r.logger.Warn("proxies: manager rejected the agent connection", "error", err)
+			r.onServerGone(err)
 			return nil
 		}
 		return fmt.Errorf("report proxy inventory: %w", err)
