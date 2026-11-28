@@ -268,7 +268,8 @@ func TestImageDigestFromRepoDigests(t *testing.T) {
 		{"registry port", "localhost:5000/repo/app:1", []string{"localhost:5000/repo/app@sha256:def"}, "sha256:def"},
 		{"pinned ref", "repo/app@sha256:pinned", nil, "sha256:pinned"},
 		{"no repo digests", "repo/app:1", nil, ""},
-		{"falls back to first", "repo/app:1", []string{"other@sha256:first", "repo/app@sha256:second"}, "sha256:second"},
+		{"matches second entry", "repo/app:1", []string{"other@sha256:first", "repo/app@sha256:second"}, "sha256:second"},
+		{"falls back to first", "repo/app:1", []string{"other@sha256:first"}, "sha256:first"},
 	}
 
 	for _, tt := range tests {
@@ -276,4 +277,96 @@ func TestImageDigestFromRepoDigests(t *testing.T) {
 			assert.Equal(t, tt.want, imageDigestFromRepoDigests(tt.imageRef, tt.repoDigests))
 		})
 	}
+}
+
+type inspectRecorder struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (r *inspectRecorder) record(path string) {
+	r.mu.Lock()
+	r.paths = append(r.paths, path)
+	r.mu.Unlock()
+}
+
+func (r *inspectRecorder) hasSuffix(suffix string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, path := range r.paths {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func newInspectDockerClient(t *testing.T, containerID, imageID, imageRef, repoDigest string) (*DockerClient, *inspectRecorder) {
+	t.Helper()
+
+	rec := &inspectRecorder{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec.record(r.URL.Path)
+
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/"+containerID+"/json"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Id":      containerID,
+				"Name":    "/app",
+				"Image":   imageID,
+				"Created": "2026-01-01T00:00:00Z",
+				"State": map[string]any{
+					"Status":    "running",
+					"StartedAt": "2026-01-01T00:00:00Z",
+				},
+				"Config": map[string]any{
+					"Image":      imageRef,
+					"Labels":     map[string]string{},
+					"Cmd":        []string{"run"},
+					"Entrypoint": []string{},
+				},
+				"HostConfig":      map[string]any{},
+				"Mounts":          []any{},
+				"NetworkSettings": map[string]any{"Ports": map[string]any{}, "Networks": map[string]any{}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/images/"+imageID+"/json"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Id":          imageID,
+				"RepoTags":    []string{imageRef},
+				"RepoDigests": []string{repoDigest},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cli, err := dockerclient.NewClientWithOpts(
+		dockerclient.WithHost(server.URL),
+		dockerclient.WithVersion("1.47"),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+
+	return &DockerClient{cli: cli, lastCPU: make(map[string]container.CPUStats)}, rec
+}
+
+func TestInspectContainerReportsRunningImageDigest(t *testing.T) {
+	const (
+		containerID = "abcdef123456"
+		imageID     = "sha256:abcdef"
+		imageRef    = "repo/app:tag"
+	)
+
+	d, rec := newInspectDockerClient(t, containerID, imageID, imageRef, "repo/app@sha256:running")
+
+	info, err := d.inspectContainer(context.Background(), containerID)
+	require.NoError(t, err)
+
+	assert.Equal(t, "sha256:running", info.GetImageDigest())
+	assert.True(t, rec.hasSuffix("/images/"+imageID+"/json"))
+	assert.False(t, rec.hasSuffix("/images/"+imageRef+"/json"))
 }
