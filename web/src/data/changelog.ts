@@ -133,6 +133,12 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Compared the running image digest with the registry before flagging or auto-updating a container, so the update badge clears after an update and up-to-date containers are left alone.",
 			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reused the old container's anonymous volumes when recreating it to change environment variables, so services with an image volume keep their data.",
+			},
 		],
 	},
 	{
