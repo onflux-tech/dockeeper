@@ -8,6 +8,12 @@ export const changelog: ChangelogEntry[] = [
 		summary: "Work in progress.",
 		changes: [
 			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Scoped volume backup S3 keys to the server and backup record so two servers with the same volume no longer overwrite each other's backups.",
+			},
+			{
 				type: "feat",
 				area: "agent",
 				description:
