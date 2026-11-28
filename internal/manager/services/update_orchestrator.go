@@ -28,11 +28,16 @@ const (
 type UpdateOrchestrator struct {
 	app             core.App
 	registryAdapter *RegistryAdapter
+	digests         digestResolver
 	registry        *channel.Registry
 	bus             *events.Bus
 
 	// Per-host semaphores to limit concurrent updates.
 	hostSem sync.Map // serverID → chan struct{}
+}
+
+type digestResolver interface {
+	GetLatestDigest(ctx context.Context, imageRef string) (string, error)
 }
 
 // NewUpdateOrchestrator creates a new orchestrator.
@@ -45,6 +50,7 @@ func NewUpdateOrchestrator(
 	return &UpdateOrchestrator{
 		app:             app,
 		registryAdapter: registryAdapter,
+		digests:         registryAdapter,
 		registry:        channelReg,
 		bus:             bus,
 	}
@@ -64,6 +70,7 @@ type CheckResult struct {
 	CurrentDigest string `json:"current_digest,omitempty"`
 	RemoteDigest  string `json:"remote_digest,omitempty"`
 	UpdateAvail   bool   `json:"update_available"`
+	DigestKnown   bool   `json:"digest_known"`
 	Error         string `json:"error,omitempty"`
 }
 
@@ -104,14 +111,18 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
+			runningDigest := rec.GetString("running_digest")
+
 			result := CheckResult{
 				ContainerID:   rec.Id,
 				ContainerName: rec.GetString("name"),
 				ServerID:      rec.GetString("server"),
 				Image:         rec.GetString("image"),
+				CurrentDigest: runningDigest,
+				DigestKnown:   runningDigest != "",
 			}
 
-			remoteDigest, err := o.registryAdapter.GetLatestDigest(ctx, rec.GetString("image"))
+			remoteDigest, err := o.digests.GetLatestDigest(ctx, rec.GetString("image"))
 			if err != nil {
 				result.Error = err.Error()
 				mu.Lock()
@@ -122,16 +133,13 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 
 			result.RemoteDigest = remoteDigest
 
-			// Get current digest from agent.
-			currentDigest := rec.GetString("update_digest")
-			result.CurrentDigest = currentDigest
-
-			if remoteDigest != "" && remoteDigest != currentDigest {
+			if result.CurrentDigest != "" && remoteDigest != "" && remoteDigest != result.CurrentDigest {
 				result.UpdateAvail = true
 			}
 
 			// Update container record.
 			rec.Set("update_digest", remoteDigest)
+			rec.Set("update_available", result.UpdateAvail)
 			rec.Set("last_update_check", time.Now().UTC())
 			if err := o.app.Save(rec); err != nil {
 				slog.Error("save update_digest failed", "container", rec.Id, "error", err)
@@ -149,7 +157,7 @@ func (o *UpdateOrchestrator) CheckForUpdates(ctx context.Context) ([]CheckResult
 					ContainerName: result.ContainerName,
 					Details: map[string]any{
 						"image":          result.Image,
-						"current_digest": currentDigest,
+						"current_digest": result.CurrentDigest,
 						"remote_digest":  remoteDigest,
 					},
 					Timestamp: time.Now().UTC(),

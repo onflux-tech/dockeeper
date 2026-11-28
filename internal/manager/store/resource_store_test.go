@@ -55,6 +55,41 @@ func newTestResourceStore(t *testing.T) *ResourceStore {
 	)
 	require.NoError(t, app.Save(volumes))
 
+	servers := core.NewBaseCollection("servers")
+	servers.Fields.Add(
+		&core.TextField{Name: "name"},
+		&core.TextField{Name: "hostname"},
+	)
+	require.NoError(t, app.Save(servers))
+
+	containers := core.NewBaseCollection("containers")
+	containers.Fields.Add(
+		&core.TextField{Name: "server"},
+		&core.TextField{Name: "container_id"},
+		&core.TextField{Name: "name"},
+		&core.TextField{Name: "image"},
+		&core.TextField{Name: "status"},
+		&core.TextField{Name: "restart_policy"},
+		&core.TextField{Name: "command"},
+		&core.TextField{Name: "entrypoint"},
+		&core.TextField{Name: "compose_project"},
+		&core.TextField{Name: "compose_service"},
+		&core.TextField{Name: "compose_stack"},
+		&core.TextField{Name: "desired_state"},
+		&core.TextField{Name: "running_digest"},
+		&core.TextField{Name: "update_digest"},
+		&core.BoolField{Name: "update_available"},
+		&core.DateField{Name: "last_update_check"},
+		&core.DateField{Name: "container_created_at"},
+		&core.DateField{Name: "started_at"},
+		&core.JSONField{Name: "ports"},
+		&core.JSONField{Name: "labels"},
+		&core.JSONField{Name: "volumes"},
+		&core.JSONField{Name: "networks"},
+		&core.JSONField{Name: "resource_limits"},
+	)
+	require.NoError(t, app.Save(containers))
+
 	return NewResourceStore(app, nil)
 }
 
@@ -110,4 +145,67 @@ func TestUpsertVolumesDeletesStale(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, records, 1)
 	assert.Equal(t, "vol-a", records[0].GetString("name"))
+}
+
+func TestUpsertContainersClearsUpdateAvailableOnNewDigest(t *testing.T) {
+	s := newTestResourceStore(t)
+
+	containers, err := s.app.FindCollectionByNameOrId("containers")
+	require.NoError(t, err)
+
+	rec := core.NewRecord(containers)
+	rec.Set("server", "srv1")
+	rec.Set("container_id", "c1")
+	rec.Set("name", "app")
+	rec.Set("image", "repo:1")
+	rec.Set("status", "running")
+	rec.Set("update_digest", "sha256:old")
+	rec.Set("running_digest", "sha256:older")
+	rec.Set("update_available", true)
+	require.NoError(t, s.app.Save(rec))
+
+	info := &agentpb.ContainerInfo{
+		ContainerId: "c1",
+		Name:        "app",
+		Image:       "repo:1",
+		Status:      "running",
+		ImageDigest: "sha256:new",
+	}
+	_, err = s.UpsertContainers("srv1", []*agentpb.ContainerInfo{info})
+	require.NoError(t, err)
+
+	reloaded, err := s.app.FindRecordById("containers", rec.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "sha256:new", reloaded.GetString("running_digest"))
+	assert.False(t, reloaded.GetBool("update_available"))
+
+	_, err = s.UpsertContainers("srv1", []*agentpb.ContainerInfo{{
+		ContainerId: "c1",
+		Name:        "app",
+		Image:       "repo:1",
+		Status:      "running",
+	}})
+	require.NoError(t, err)
+
+	reloaded, err = s.app.FindRecordById("containers", rec.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "sha256:new", reloaded.GetString("running_digest"))
+	assert.False(t, reloaded.GetBool("update_available"))
+
+	reloaded.Set("update_available", true)
+	require.NoError(t, s.app.Save(reloaded))
+
+	_, err = s.UpsertContainers("srv1", []*agentpb.ContainerInfo{{
+		ContainerId: "c1",
+		Name:        "app",
+		Image:       "repo:1",
+		Status:      "running",
+		ImageDigest: "sha256:old",
+	}})
+	require.NoError(t, err)
+
+	reloaded, err = s.app.FindRecordById("containers", rec.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "sha256:old", reloaded.GetString("running_digest"))
+	assert.False(t, reloaded.GetBool("update_available"))
 }
