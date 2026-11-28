@@ -26,7 +26,7 @@ func RegisterVolumeRoutes(se *core.ServeEvent, svc *services.VolumeService, casc
 
 	volumes.GET("/{id}/inspect", func(e *core.RequestEvent) error {
 		return handleInspectVolume(e, svc)
-	}).BindFunc(rbac.RequireCapability(constants.CapContainersView))
+	}).BindFunc(rbac.RequireCapability(constants.CapVolumesView))
 }
 
 func handleCreateVolume(e *core.RequestEvent, svc *services.VolumeService) error {
