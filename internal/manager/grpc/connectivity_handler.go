@@ -36,8 +36,9 @@ func (h *HostHandler) ReportConnectivity(ctx context.Context, req *agentpb.Repor
 		return nil, status.Error(codes.Internal, "failed to persist connectivity")
 	}
 
-	if !hooks.UpdateHeartbeat(h.app, h.bus, serverID) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	found, err := hooks.UpdateHeartbeat(h.app, h.bus, serverID)
+	if err := heartbeatStatus(found, err); err != nil {
+		return nil, err
 	}
 
 	if h.bus != nil {

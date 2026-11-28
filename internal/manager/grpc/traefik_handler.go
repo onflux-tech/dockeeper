@@ -42,7 +42,7 @@ func (h *TraefikHandler) ReportTraefikRoutes(ctx context.Context, req *agentpb.R
 		return nil, status.Error(codes.Internal, "failed to store traefik routes")
 	}
 
-	hooks.UpdateHeartbeat(h.app, h.bus, sid)
+	_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	return &agentpb.ReportTraefikRoutesResponse{ReceivedCount: int32(count)}, nil
 }
 

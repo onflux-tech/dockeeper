@@ -44,6 +44,10 @@ func (h *HostHandler) ReportHostInventory(ctx context.Context, req *agentpb.Repo
 		return nil, status.Error(codes.Unauthenticated, "mTLS identity required")
 	}
 
+	if err := requireServer(h.app, serverID); err != nil {
+		return nil, err
+	}
+
 	count, changed, err := h.store.UpsertInventory(serverID, req.GetApps(), req.GetProcesses(), req.GetPorts())
 	if err != nil {
 		slog.Error("host inventory: persist failed", "server_id", serverID, "error", err)
@@ -58,8 +62,9 @@ func (h *HostHandler) ReportHostInventory(ctx context.Context, req *agentpb.Repo
 		slog.Error("host inventory: save app metrics failed", "server_id", serverID, "error", err)
 	}
 
-	if !hooks.UpdateHeartbeat(h.app, h.bus, serverID) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	found, err := hooks.UpdateHeartbeat(h.app, h.bus, serverID)
+	if err := heartbeatStatus(found, err); err != nil {
+		return nil, err
 	}
 
 	if changed && h.bus != nil {
