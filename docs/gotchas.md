@@ -68,6 +68,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `DK_GRPC_HOSTS` sem o hostname externo do manager.
 **Correção:** inclua o hostname externo nas SANs do server cert. Em dev, `manager:50051` funciona pelo DNS interno.
 
+## Servidor excluído volta pelo token global legado
+
+**Sintoma:** um servidor excluído reaparece com o histórico zerado, ou um agent antigo fica em retry de enrollment depois da exclusão.
+**Causa:** o token global de enrollment é reutilizável; o agent, ao receber `NotFound`, limpava o enrollment e reenviava o token do unit. A collection `deleted_servers` agora bloqueia o caminho do token global por hostname; um token por servidor continua válido e remove o marcador.
+**Correção:** reinstale o agent com um token por servidor (Add server) e remova o dado local (`dk-agent-data` ou o volume `dockeeper-agent-data`) antes. O Quick Install com o token global é rejeitado para um hostname excluído até essa reinstalação. O agent novo fica vivo depois de `ErrServerDeleted` porque o `runLoop` espera o contexto em vez de sair; o `Restart=always` é o motivo de não sair. Atualize o manager **antes** do agent: o manager antigo trata qualquer erro de `FindRecordById` como ausência e pode devolver `NotFound` transitório, fazendo o agent novo parar com um motivo falso. Referências: `internal/manager/grpc/enrollment.go`, `internal/manager/hooks/server_deletion.go` e `cmd/agent/main.go`.
+
 ## Self-update e download de agent em repo privado
 
 **Sintoma:** download do agent ou self-update retorna 404; checksum falha.

@@ -11,6 +11,24 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "manager",
 				description:
+					"Rejected re-enrollment of a deleted server with the legacy global token; a per-server token still reinstalls the host and clears the deletion marker.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Stopped the agent with a clear reason when the manager no longer has the server, instead of clearing the enrollment and recreating the server.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Explained how to uninstall the systemd or Docker agent in the server delete dialog.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
 					"Scoped volume backup S3 keys to the server and backup record so two servers with the same volume no longer overwrite each other's backups.",
 			},
 			{
