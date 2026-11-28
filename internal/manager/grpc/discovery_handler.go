@@ -36,8 +36,8 @@ func (h *DiscoveryHandler) ReportContainers(ctx context.Context, req *agentpb.Re
 	}
 	syncServerAddressFromContext(h.app, ctx, sid)
 
-	if !h.serverExists(sid) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	if err := requireServer(h.app, sid); err != nil {
+		return nil, err
 	}
 
 	count, err := h.resources.UpsertContainers(sid, req.GetContainers())
@@ -46,7 +46,7 @@ func (h *DiscoveryHandler) ReportContainers(ctx context.Context, req *agentpb.Re
 		return nil, status.Error(codes.Internal, "failed to store containers")
 	}
 
-	hooks.UpdateHeartbeat(h.app, h.bus, sid)
+	_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	return &agentpb.ReportContainersResponse{ReceivedCount: int32(count)}, nil
 }
 
@@ -58,8 +58,8 @@ func (h *DiscoveryHandler) ReportImages(ctx context.Context, req *agentpb.Report
 	}
 	syncServerAddressFromContext(h.app, ctx, sid)
 
-	if !h.serverExists(sid) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	if err := requireServer(h.app, sid); err != nil {
+		return nil, err
 	}
 
 	count, err := h.resources.UpsertImages(sid, req.GetImages())
@@ -68,7 +68,7 @@ func (h *DiscoveryHandler) ReportImages(ctx context.Context, req *agentpb.Report
 		return nil, status.Error(codes.Internal, "failed to store images")
 	}
 
-	hooks.UpdateHeartbeat(h.app, h.bus, sid)
+	_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	return &agentpb.ReportImagesResponse{ReceivedCount: int32(count)}, nil
 }
 
@@ -80,8 +80,8 @@ func (h *DiscoveryHandler) ReportNetworks(ctx context.Context, req *agentpb.Repo
 	}
 	syncServerAddressFromContext(h.app, ctx, sid)
 
-	if !h.serverExists(sid) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	if err := requireServer(h.app, sid); err != nil {
+		return nil, err
 	}
 
 	count, err := h.resources.UpsertNetworks(sid, req.GetNetworks())
@@ -90,7 +90,7 @@ func (h *DiscoveryHandler) ReportNetworks(ctx context.Context, req *agentpb.Repo
 		return nil, status.Error(codes.Internal, "failed to store networks")
 	}
 
-	hooks.UpdateHeartbeat(h.app, h.bus, sid)
+	_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	return &agentpb.ReportNetworksResponse{ReceivedCount: int32(count)}, nil
 }
 
@@ -102,8 +102,8 @@ func (h *DiscoveryHandler) ReportVolumes(ctx context.Context, req *agentpb.Repor
 	}
 	syncServerAddressFromContext(h.app, ctx, sid)
 
-	if !h.serverExists(sid) {
-		return nil, status.Error(codes.NotFound, "server not found")
+	if err := requireServer(h.app, sid); err != nil {
+		return nil, err
 	}
 
 	count, err := h.resources.UpsertVolumes(sid, req.GetVolumes())
@@ -112,7 +112,7 @@ func (h *DiscoveryHandler) ReportVolumes(ctx context.Context, req *agentpb.Repor
 		return nil, status.Error(codes.Internal, "failed to store volumes")
 	}
 
-	hooks.UpdateHeartbeat(h.app, h.bus, sid)
+	_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	return &agentpb.ReportVolumesResponse{ReceivedCount: int32(count)}, nil
 }
 
@@ -122,10 +122,4 @@ func (h *DiscoveryHandler) serverID(ctx context.Context, reqServerID string) str
 		return sid
 	}
 	return reqServerID
-}
-
-// serverExists checks whether the server record still exists in PocketBase.
-func (h *DiscoveryHandler) serverExists(serverID string) bool {
-	_, err := h.app.FindRecordById("servers", serverID)
-	return err == nil
 }

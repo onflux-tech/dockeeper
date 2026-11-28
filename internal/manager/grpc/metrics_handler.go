@@ -63,7 +63,7 @@ func (h *MetricsHandler) StreamMetrics(stream agentpb.AgentMetricsService_Stream
 		}
 		count++
 
-		hooks.UpdateHeartbeat(h.app, h.bus, sid)
+		_, _ = hooks.UpdateHeartbeat(h.app, h.bus, sid)
 	}
 }
 

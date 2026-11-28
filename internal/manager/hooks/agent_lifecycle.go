@@ -1,6 +1,9 @@
 package hooks
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -62,11 +65,15 @@ func checkOfflineAgents(app core.App, bus *events.Bus) {
 
 // UpdateHeartbeat sets the server's last_seen to now and status to online.
 // It returns false if the server record does not exist (e.g. deleted).
-func UpdateHeartbeat(app core.App, bus *events.Bus, serverID string) bool {
+func UpdateHeartbeat(app core.App, bus *events.Bus, serverID string) (bool, error) {
 	record, err := app.FindRecordById(constants.CollServers, serverID)
 	if err != nil {
-		slog.Error("heartbeat: server not found", "server_id", serverID, "error", err)
-		return false
+		if errors.Is(err, sql.ErrNoRows) {
+			slog.Warn("heartbeat: server not found", "server_id", serverID)
+			return false, nil
+		}
+		slog.Error("heartbeat: server lookup failed", "server_id", serverID, "error", err)
+		return false, err
 	}
 
 	wasOffline := record.GetString("status") != "online"
@@ -75,9 +82,9 @@ func UpdateHeartbeat(app core.App, bus *events.Bus, serverID string) bool {
 	record.Set("status", "online")
 	if err := app.Save(record); err != nil {
 		slog.Error("heartbeat: failed to update", "server_id", serverID, "error", err)
+		return false, fmt.Errorf("update heartbeat: %w", err)
 	}
 
-	// Publish server.online only on transition from offline → online.
 	if wasOffline && bus != nil {
 		bus.Publish(events.Event{
 			Type:       events.ServerOnline,
@@ -88,5 +95,5 @@ func UpdateHeartbeat(app core.App, bus *events.Bus, serverID string) bool {
 		})
 	}
 
-	return true
+	return true, nil
 }
