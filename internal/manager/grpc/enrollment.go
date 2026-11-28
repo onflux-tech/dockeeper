@@ -22,14 +22,15 @@ import (
 // EnrollmentHandler implements the AgentEnrollmentService gRPC server.
 type EnrollmentHandler struct {
 	agentpb.UnimplementedAgentEnrollmentServiceServer
-	app core.App
-	ca  *services.CertAuthority
-	bus *events.Bus
+	app           core.App
+	ca            *services.CertAuthority
+	bus           *events.Bus
+	signAgentCert func(serverID string) (certPEM, keyPEM []byte, expiresAt time.Time, err error)
 }
 
 // NewEnrollmentHandler creates a new enrollment handler.
 func NewEnrollmentHandler(app core.App, ca *services.CertAuthority, bus *events.Bus) *EnrollmentHandler {
-	return &EnrollmentHandler{app: app, ca: ca, bus: bus}
+	return &EnrollmentHandler{app: app, ca: ca, bus: bus, signAgentCert: ca.SignAgentCert}
 }
 
 // Enroll validates the enrollment token, creates or updates a server record in PocketBase,
@@ -45,12 +46,28 @@ func (h *EnrollmentHandler) Enroll(ctx context.Context, req *agentpb.EnrollReque
 	}
 
 	// Try per-server token first (provisioned via wizard).
+	provisioned := false
 	server, err := h.findProvisionedServer(req.GetToken())
-	if err != nil {
+	if err == nil {
+		provisioned = true
+	} else {
 		// Fall back to legacy global token.
 		if err := h.validateToken(req.GetToken()); err != nil {
 			slog.Warn("enrollment rejected: invalid token", "error", err)
 			return nil, status.Error(codes.Unauthenticated, "invalid enrollment token")
+		}
+
+		marker, markerErr := h.deletedServer(info.GetHostname())
+		if markerErr != nil {
+			slog.Error("failed to check deleted server", "error", markerErr, "hostname", info.GetHostname())
+			return nil, status.Error(codes.Internal, "internal error")
+		}
+		if marker != nil {
+			slog.Warn("enrollment rejected: server was deleted",
+				"hostname", info.GetHostname(),
+				"server_id", marker.GetString("server_id"),
+			)
+			return nil, status.Error(codes.PermissionDenied, "server was deleted; reinstall the agent with a new enrollment token")
 		}
 
 		// Reuse an existing server with the same hostname to avoid duplicates
@@ -99,7 +116,7 @@ func (h *EnrollmentHandler) Enroll(ctx context.Context, req *agentpb.EnrollReque
 	}
 
 	// Sign agent certificate (CN = server.Id for mTLS identification).
-	certPEM, keyPEM, expiresAt, err := h.ca.SignAgentCert(server.Id)
+	certPEM, keyPEM, expiresAt, err := h.signAgentCert(server.Id)
 	if err != nil {
 		slog.Error("failed to sign agent cert", "error", err, "server_id", server.Id)
 		return nil, status.Error(codes.Internal, "failed to generate certificate")
@@ -109,6 +126,10 @@ func (h *EnrollmentHandler) Enroll(ctx context.Context, req *agentpb.EnrollReque
 	server.Set("cert_expires_at", expiresAt.UTC())
 	if err := h.app.Save(server); err != nil {
 		slog.Error("failed to update cert expiry", "error", err, "server_id", server.Id)
+	} else if provisioned {
+		if err := h.clearDeletedServer(info.GetHostname()); err != nil {
+			slog.Warn("failed to clear deleted server marker", "hostname", info.GetHostname(), "error", err)
+		}
 	}
 
 	slog.Info("agent enrolled",
@@ -210,6 +231,46 @@ func (h *EnrollmentHandler) validateToken(token string) error {
 	// Constant-time comparison to prevent timing attacks.
 	if subtle.ConstantTimeCompare([]byte(stored), []byte(token)) != 1 {
 		return fmt.Errorf("token mismatch")
+	}
+	return nil
+}
+
+func (h *EnrollmentHandler) deletedServer(hostname string) (*core.Record, error) {
+	if hostname == "" {
+		return nil, nil
+	}
+	records, err := h.app.FindRecordsByFilter(
+		constants.CollDeletedServers,
+		"hostname = {:hostname}",
+		"", 1, 0,
+		map[string]any{"hostname": hostname},
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+	return records[0], nil
+}
+
+func (h *EnrollmentHandler) clearDeletedServer(hostname string) error {
+	if hostname == "" {
+		return nil
+	}
+	records, err := h.app.FindRecordsByFilter(
+		constants.CollDeletedServers,
+		"hostname = {:hostname}",
+		"", 0, 0,
+		map[string]any{"hostname": hostname},
+	)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		if err := h.app.Delete(record); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -23,6 +23,7 @@ const (
 	CollAuditLogs              = "audit_logs"
 	CollTerminalSessions       = "terminal_sessions"
 	CollSettings               = "settings"
+	CollDeletedServers         = "deleted_servers"
 	CollTraefikRoutes          = "traefik_routes"
 
 	// V2 Collections (Sprint 13+)
