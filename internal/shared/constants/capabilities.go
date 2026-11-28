@@ -10,7 +10,9 @@ const (
 	CapImagesManage        = "images.manage"
 	CapComposeView         = "compose.view"
 	CapComposeManage       = "compose.manage"
+	CapNetworksView        = "networks.view"
 	CapNetworksManage      = "networks.manage"
+	CapVolumesView         = "volumes.view"
 	CapVolumesManage       = "volumes.manage"
 	CapBackupsView         = "backups.view"
 	CapBackupsManage       = "backups.manage"
@@ -42,7 +44,8 @@ var AllCapabilities = []string{
 	CapContainersView, CapContainersManage,
 	CapImagesView, CapImagesManage,
 	CapComposeView, CapComposeManage,
-	CapNetworksManage, CapVolumesManage,
+	CapNetworksView, CapNetworksManage,
+	CapVolumesView, CapVolumesManage,
 	CapBackupsView, CapBackupsManage,
 	CapAlertsView, CapAlertsManage,
 	CapNotificationsView, CapNotificationsManage,
