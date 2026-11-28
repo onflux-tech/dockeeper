@@ -44,6 +44,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 	// Register hooks.
 	hooks.RegisterAdminSetupHook(app)
+	hooks.RegisterServerDeleteMarker(app)
 
 	// Create EventBus and subscribe handlers (wired to stores inside OnServe).
 	eventBus := events.NewBus()
