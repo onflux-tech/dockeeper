@@ -227,7 +227,7 @@ The harness includes area skills, a reviewer agent, verification and review comm
 2. Create a branch from `develop`: `feat/...`, `fix/...` or `chore/...`.
 3. Follow TDD where a suite exists and keep the harness checks green.
 4. Run `make verify-fast` before committing and `make verify` before pushing; fix the findings from `/review`.
-5. Open a PR against `develop` with the template filled in and the test plan. Feature PRs are squash-merged; issues close with `Closes #` in the promotion PR to `production`.
+5. Open a PR against `develop` with the template filled in and the test plan. Feature, fix and chore PRs are rebase-merged; issues close with `Closes #` in the promotion PR to `production`.
 6. Use English conventional commits, imperative mood, no co-authorship. Do not use `--no-verify` or force-push a shared branch.
 
 ### License
@@ -419,7 +419,7 @@ O harness inclui skills por área, um agent revisor, comandos de verificação e
 2. Crie uma branch a partir de `develop`: `feat/...`, `fix/...` ou `chore/...`.
 3. Siga TDD onde existe suíte e mantenha os checks do harness verdes.
 4. Rode `make verify-fast` antes de commitar e `make verify` antes do push; corrija os achados do `/review`.
-5. Abra o PR contra `develop` com o template preenchido e o plano de teste. PRs de feature entram por squash; issues fecham com `Closes #` no PR de promoção para `production`.
+5. Abra o PR contra `develop` com o template preenchido e o plano de teste. PRs de feature, fix e chore entram por rebase; issues fecham com `Closes #` no PR de promoção para `production`.
 6. Use conventional commits em inglês, imperativo, sem coautoria. Não use `--no-verify` nem force-push em branch compartilhada.
 
 ### Licença

@@ -16,7 +16,7 @@ Receita real do projeto. A receita histórica fica em configuração local.
 2. Em `develop`, rode `make verify` e registre a saída.
 3. Escolha `x.y.z` pela política acima.
 4. Crie `chore/release-x.y.z` a partir de `develop`, promova `Unreleased` para `x.y.z` com a data e commite.
-5. Abra PR para `develop`, espere o `quality` e faça squash merge.
+5. Abra PR para `develop`, espere o `quality` e faça rebase merge.
 6. Em `develop`, rode `make release-check VERSION=x.y.z`; ele exige árvore limpa, tag ainda inexistente e entrada para a versão.
 7. Abra o PR de promoção `develop -> production`, título `chore(release): x.y.z`, body com resumo, `Closes #N` das issues entregues e o checklist abaixo.
 8. Espere o `quality` do PR e faça merge com **merge commit**; squash e rebase não valem para a promoção.
@@ -52,7 +52,7 @@ Receita real do projeto. A receita histórica fica em configuração local.
 
 - [ ] `make changelog-draft` executado e `Unreleased` curado.
 - [ ] `make verify` verde em `develop` e saída registrada.
-- [ ] `Unreleased` promovido para `x.y.z` com a data via PR squash em `develop`.
+- [ ] `Unreleased` promovido para `x.y.z` com a data via PR rebase em `develop`.
 - [ ] `make release-check VERSION=x.y.z` verde.
 - [ ] PR de promoção `develop -> production` aberto com `Closes #...` e checklist.
 - [ ] `quality` do PR de promoção verde.
