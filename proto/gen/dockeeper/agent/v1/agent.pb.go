@@ -5358,6 +5358,8 @@ func (*OpenChannelResponse_OpenExecStream) isOpenChannelResponse_Payload() {}
 type ChannelInit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	AgentVersion  string                 `protobuf:"bytes,2,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	Runtime       string                 `protobuf:"bytes,3,opt,name=runtime,proto3" json:"runtime,omitempty"` // host | docker
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5395,6 +5397,20 @@ func (*ChannelInit) Descriptor() ([]byte, []int) {
 func (x *ChannelInit) GetServerId() string {
 	if x != nil {
 		return x.ServerId
+	}
+	return ""
+}
+
+func (x *ChannelInit) GetAgentVersion() string {
+	if x != nil {
+		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *ChannelInit) GetRuntime() string {
+	if x != nil {
+		return x.Runtime
 	}
 	return ""
 }
@@ -9072,9 +9088,11 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\acommand\x18\x02 \x01(\v2\".dockeeper.agent.v1.ChannelCommandH\x00R\acommand\x12T\n" +
 	"\x10open_data_stream\x18\x03 \x01(\v2(.dockeeper.agent.v1.OpenDataStreamSignalH\x00R\x0eopenDataStream\x12T\n" +
 	"\x10open_exec_stream\x18\x04 \x01(\v2(.dockeeper.agent.v1.OpenExecStreamSignalH\x00R\x0eopenExecStreamB\t\n" +
-	"\apayload\"*\n" +
+	"\apayload\"i\n" +
 	"\vChannelInit\x12\x1b\n" +
-	"\tserver_id\x18\x01 \x01(\tR\bserverId\"5\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12#\n" +
+	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12\x18\n" +
+	"\aruntime\x18\x03 \x01(\tR\aruntime\"5\n" +
 	"\x10ChannelHeartbeat\x12!\n" +
 	"\ftimestamp_ms\x18\x01 \x01(\x03R\vtimestampMs\"\xcd\n" +
 	"\n" +

@@ -30,6 +30,7 @@ const (
 // DataStream/ExecStream sessions when signalled.
 type Client struct {
 	serverID string
+	version  string
 	conn     *grpc.ClientConn
 
 	cc agentpb.AgentCommandChannelServiceClient
@@ -60,6 +61,7 @@ type Client struct {
 // NewClient creates a tunnel client wired to the existing handlers.
 func NewClient(
 	serverID string,
+	version string,
 	conn *grpc.ClientConn,
 	exec executor.Executor,
 	orch collector.OrchestratorClient,
@@ -75,6 +77,7 @@ func NewClient(
 
 	c := &Client{
 		serverID: serverID,
+		version:  version,
 		conn:     conn,
 		cc:       agentpb.NewAgentCommandChannelServiceClient(conn),
 		ds:       agentpb.NewAgentDataStreamServiceClient(conn),
@@ -133,6 +136,14 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 }
 
+func (c *Client) channelInit() *agentpb.ChannelInit {
+	return &agentpb.ChannelInit{
+		ServerId:     c.serverID,
+		AgentVersion: c.version,
+		Runtime:      detectAgentRuntime(),
+	}
+}
+
 // runOnce opens a single CommandChannel session and processes messages until
 // the stream ends or context is cancelled.
 func (c *Client) runOnce(ctx context.Context) (bool, error) {
@@ -144,7 +155,7 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 	// Send ChannelInit as first message.
 	if err := stream.Send(&agentpb.OpenChannelRequest{
 		Payload: &agentpb.OpenChannelRequest_Init{
-			Init: &agentpb.ChannelInit{ServerId: c.serverID},
+			Init: c.channelInit(),
 		},
 	}); err != nil {
 		return false, fmt.Errorf("send channel init: %w", err)
