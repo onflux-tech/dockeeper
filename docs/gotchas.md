@@ -72,7 +72,7 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 
 **Sintoma:** com agent antigo, uma credencial de registry recém-salva não faz o Pull da página Images nem o auto-pull da criação de container funcionarem. O update privado também falhava antes desta entrega, mesmo com agent novo, porque o manager enviava JSON puro em vez de base64url.
 **Causa:** `ImagePullRequest.registry_auth` e a chave `registry_auth` dos params do CREATE são aditivos; o agent antigo ignora os dois. O manager novo passou a enviar a auth no formato base64url que o daemon espera, e o agent novo apenas repassa.
-**Correção:** atualize o agent de cada servidor para Images e create. O update usa o campo que já existia e volta a funcionar assim que o manager novo envia o formato correto, independentemente da versão do agent. O manager novo não quebra o agent antigo, mas a credencial salva só chega ao Docker novo nesses dois caminhos. Não há migration; a credencial continua no manager.
+**Correção:** atualize o agent de cada servidor para Images e create. O update usa o campo que já existia e volta a funcionar assim que o manager novo envia o formato correto, independentemente da versão do agent. O manager novo não quebra o agent antigo, mas a credencial salva só chega ao Docker no agent novo nesses dois caminhos. Não há migration; a credencial continua no manager.
 
 ## Chave de backup de volume inclui servidor e registro
 
