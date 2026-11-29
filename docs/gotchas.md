@@ -134,6 +134,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `internal/manager/routes/servers.go` e `internal/manager/services/self_update.go` chamam a API do GitHub sem token; o repo é privado. O checksum também retorna `nil` em erro de download/parse, ou seja, falha aberto.
 **Correção:** usar token/proxy autenticado ou tornar os assets públicos; corrigir o checksum para falhar fechado antes de confiar no self-update.
 
+## Atualização do agent usa o binário embutido do manager
+
+**Sintoma:** um manager em Docker instala no agent a versão do próprio manager mesmo quando a última release é mais nova; a UI anuncia a release e o agent fica na versão do manager. Um agent rodando pela imagem GHCR atualiza e volta à versão anterior quando o container é recriado.
+**Causa:** o handler de update preferia `/app/agents/` sem comparar versões, e o binário embutido é compilado com a `VERSION` do manager. O agent não reportava onde rodava, então o manager não sabia que o binário seria perdido no recreate.
+**Correção:** a origem agora é `bundled` ou `release`, escolhida pela maior versão, e a release só é usada quando tem asset para o os/arch. `GET /api/dk/system/update/agent/{id}` expõe `source`, `from_version`, `to_version`, `available` e `agent_runtime`; o POST emite `resolved` e `fallback` no SSE e recusa reenviar quando `available=false`. `agent_runtime=docker` significa que o binário será revertido ao recriar o container — não recrie o container entre o update e o deploy da mesma versão. Agent antigo, sem os campos no `ChannelInit`, aparece como `unknown` e não bloqueia.
+
 ## Imagem `latest` reportando `latest`
 
 **Sintoma:** o self-update sempre acha que há versão nova.
