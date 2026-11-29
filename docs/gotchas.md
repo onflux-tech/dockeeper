@@ -86,6 +86,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `GetExpiredRecords` e `CleanupExpiredBackups` filtram `status = 'success'`; a retenção não toca em `failed` nem em `running`.
 **Correção:** a acumulação é conhecida e ficou fora da #29; limpe manualmente ou trate na issue de retenção antes de confiar no espaço do PocketBase.
 
+## Health check de servidor offline e alerta em firing
+
+**Sintoma:** ao desligar um servidor, os checks dele param de gerar `container.health.degraded`/`host_app.health.degraded`, mas um alerta já em firing continua firing quando o servidor volta e o alvo está saudável.
+**Causa:** sem canal no `channel.Registry`, o scheduler grava `status = unknown` sem log e sem evento. `handleSuccess` só publica recuperação quando o status anterior é `unhealthy`, e `container.health.recovered` nem está no `resolutionMap` do `alert_handler.go`; `host_app.health.recovered` está.
+**Correção:** não espere resolução automática de um alerta que ficou firing durante uma janela sem medição; ele só resolve num novo ciclo `unhealthy → healthy`. O gap de `container.health.recovered` é follow-up. Queda abrupta sem `Unregister` não é coberta: enquanto o canal existir, erro de `SendCommand` continua contando como falha.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.
