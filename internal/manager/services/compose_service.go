@@ -31,9 +31,20 @@ func NewComposeService(app core.App, audit *store.AuditStore, registry *channel.
 
 // StackInfo holds resolved stack/server information for agent operations.
 type StackInfo struct {
-	ServerID   string
-	StackName  string
-	WorkingDir string
+	ServerID    string
+	StackName   string
+	WorkingDir  string
+	Files       []string
+	YAMLContent string
+}
+
+func (i *StackInfo) Request() *agentpb.ComposeRequest {
+	return &agentpb.ComposeRequest{
+		ProjectName: i.StackName,
+		WorkingDir:  i.WorkingDir,
+		Files:       i.Files,
+		YamlContent: i.YAMLContent,
+	}
 }
 
 // CreateStack creates a new compose_stacks record in PocketBase.
@@ -90,10 +101,45 @@ func (s *ComposeService) ResolveStack(stackID string) (*core.Record, *StackInfo,
 		return nil, nil, err
 	}
 
-	return record, &StackInfo{
+	info := &StackInfo{
 		ServerID:  serverID,
 		StackName: record.GetString("name"),
-	}, nil
+	}
+	if record.GetString("source") == "imported" {
+		info.WorkingDir, info.Files = s.importedComposeLocation(record.Id)
+	} else {
+		info.YAMLContent = record.GetString("yaml_content")
+	}
+
+	return record, info, nil
+}
+
+func (s *ComposeService) importedComposeLocation(stackID string) (string, []string) {
+	containers, err := s.app.FindRecordsByFilter(
+		constants.CollContainers,
+		"compose_stack = {:sid}",
+		"-updated", 1, 0,
+		map[string]any{"sid": stackID},
+	)
+	if err != nil || len(containers) == 0 {
+		return "", nil
+	}
+	return composeLocationFromLabels(containers[0].GetString("labels"))
+}
+
+func composeLocationFromLabels(raw string) (string, []string) {
+	if raw == "" {
+		return "", nil
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(raw), &labels); err != nil {
+		return "", nil
+	}
+	files := []string(nil)
+	if configFiles := labels["com.docker.compose.project.config_files"]; configFiles != "" {
+		files = strings.Split(configFiles, ",")
+	}
+	return labels["com.docker.compose.project.working_dir"], files
 }
 
 // DeleteStack removes a compose stack from PocketBase after running compose down.
@@ -184,17 +230,7 @@ func (s *ComposeService) ImportStacks(serverID string) ([]ImportedStack, error) 
 		pi, ok := projects[project]
 		if !ok {
 			pi = &projectInfo{}
-			// Extract compose working_dir and config_files from first container's labels.
-			labelsRaw := c.GetString("labels")
-			if labelsRaw != "" {
-				var labels map[string]string
-				if err := json.Unmarshal([]byte(labelsRaw), &labels); err == nil {
-					pi.workingDir = labels["com.docker.compose.project.working_dir"]
-					if cf := labels["com.docker.compose.project.config_files"]; cf != "" {
-						pi.files = strings.Split(cf, ",")
-					}
-				}
-			}
+			pi.workingDir, pi.files = composeLocationFromLabels(c.GetString("labels"))
 			projects[project] = pi
 		}
 		pi.svcs = append(pi.svcs, svcInfo{
@@ -313,7 +349,7 @@ func (s *ComposeService) runComposeDown(ctx context.Context, info *StackInfo) er
 	signal := &agentpb.OpenDataStreamSignal{
 		StreamId:   streamID,
 		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_COMPOSE_DOWN,
-		Params:     &agentpb.OpenDataStreamSignal_ComposeDown{ComposeDown: &agentpb.ComposeRequest{ProjectName: info.StackName}},
+		Params:     &agentpb.OpenDataStreamSignal_ComposeDown{ComposeDown: info.Request()},
 	}
 
 	streamCh, err := ch.SignalOpenDataStream(ctx, signal)
