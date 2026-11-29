@@ -347,22 +347,7 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 				return nil
 			}
 
-			var ev composeOutputEvent
-
-			if text := res.msg.GetText(); text != nil {
-				ev.Line = text.GetLine()
-				ev.Stream = text.GetStream()
-			}
-
-			if complete := res.msg.GetComplete(); complete != nil {
-				ev.Done = true
-				ev.ExitCode = complete.GetExitCode()
-			}
-
-			if errPayload := res.msg.GetError(); errPayload != nil {
-				ev.Done = true
-				ev.Error = errPayload.GetMessage()
-			}
+			ev := composeEventFromMessage(res.msg)
 
 			data, _ := json.Marshal(ev)
 			_, _ = fmt.Fprintf(w, "event: output\ndata: %s\n\n", data)
@@ -382,6 +367,28 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 			}
 		}
 	}
+}
+
+func composeEventFromMessage(msg *agentpb.OpenDataStreamRequest) composeOutputEvent {
+	var ev composeOutputEvent
+
+	if text := msg.GetText(); text != nil {
+		ev.Line = text.GetLine()
+		ev.Stream = text.GetStream()
+	}
+
+	if complete := msg.GetComplete(); complete != nil {
+		ev.Done = true
+		ev.ExitCode = complete.GetExitCode()
+	}
+
+	if errPayload := msg.GetError(); errPayload != nil {
+		ev.Done = true
+		ev.Error = errPayload.GetMessage()
+		ev.ExitCode = -1
+	}
+
+	return ev
 }
 
 func mapComposeServiceError(e *core.RequestEvent, err error) error {
