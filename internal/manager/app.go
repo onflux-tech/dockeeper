@@ -202,7 +202,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterTagRoutes(se, tagSvc, rbac)
 
 		// Update orchestrator + cron.
-		updateOrch := services.NewUpdateOrchestrator(app, registryAdapter, registry, eventBus)
+		updateOrch := services.NewUpdateOrchestrator(app, registryAdapter, registry, eventBus, backupSvc)
 		routes.RegisterUpdateRoutes(se, updateOrch, rbac)
 		registerUpdateCron(app, updateOrch)
 
