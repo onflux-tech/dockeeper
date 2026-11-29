@@ -54,6 +54,7 @@ type Client struct {
 
 	onShutdown func() // triggers graceful agent restart (e.g. after binary update)
 	logger     *slog.Logger
+	dataDir    string
 }
 
 // NewClient creates a tunnel client wired to the existing handlers.
@@ -81,7 +82,7 @@ func NewClient(
 
 		cmdHandler:     cmds,
 		imgHandler:     grpchandlers.NewImageHandler(exec, logger),
-		composeHandler: grpchandlers.NewComposeHandler(logger),
+		composeHandler: grpchandlers.NewComposeHandler(logger, dataDir),
 		netHandler:     grpchandlers.NewNetworkHandler(exec, logger),
 		volHandler:     grpchandlers.NewVolumeHandler(exec, logger),
 		healthHandler:  grpchandlers.NewHealthHandler(logger),
@@ -94,6 +95,7 @@ func NewClient(
 		orch:       orch,
 		onShutdown: onShutdown,
 		logger:     logger,
+		dataDir:    dataDir,
 	}
 
 	return c

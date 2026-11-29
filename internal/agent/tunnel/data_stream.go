@@ -301,18 +301,24 @@ func (c *Client) streamImagePull(ctx context.Context, req *agentpb.ImagePullRequ
 // --- Compose streaming ---
 
 func (c *Client) streamCompose(ctx context.Context, op string, req *agentpb.ComposeRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
-	runner := executor.NewComposeRunner()
+	runner := executor.NewComposeRunner(c.dataDir)
+	spec := executor.ComposeSpec{
+		ProjectName: req.GetProjectName(),
+		WorkingDir:  req.GetWorkingDir(),
+		Files:       req.GetFiles(),
+		YAMLContent: req.GetYamlContent(),
+	}
 
 	var outCh <-chan executor.ComposeOutputLine
 	var doneCh <-chan executor.ComposeResult
 
 	switch op {
 	case "up":
-		outCh, doneCh = runner.Up(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Up(ctx, spec)
 	case "down":
-		outCh, doneCh = runner.Down(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Down(ctx, spec)
 	case "pull":
-		outCh, doneCh = runner.Pull(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Pull(ctx, spec)
 	default:
 		return fmt.Errorf("unsupported compose operation: %s", op)
 	}
@@ -331,9 +337,24 @@ func (c *Client) streamCompose(ctx context.Context, op string, req *agentpb.Comp
 		}
 	}
 
-	result := <-doneCh
+	return sendComposeResult(stream, streamID, op, <-doneCh)
+}
 
-	return stream.Send(&agentpb.OpenDataStreamRequest{
+type composeStreamSender interface {
+	Send(*agentpb.OpenDataStreamRequest) error
+}
+
+func sendComposeResult(sender composeStreamSender, streamID, op string, result executor.ComposeResult) error {
+	if result.Error != "" {
+		return sender.Send(&agentpb.OpenDataStreamRequest{
+			StreamId: streamID,
+			Payload: &agentpb.OpenDataStreamRequest_Error{
+				Error: &agentpb.DataStreamError{Code: 500, Message: result.Error},
+			},
+		})
+	}
+
+	return sender.Send(&agentpb.OpenDataStreamRequest{
 		StreamId: streamID,
 		Payload: &agentpb.OpenDataStreamRequest_Complete{
 			Complete: &agentpb.DataStreamComplete{
