@@ -253,8 +253,8 @@ func TestImportStacksRefreshesImported(t *testing.T) {
 		if fail {
 			return &agentpb.ChannelCommandResult{
 				RequestId: cmd.GetRequestId(),
-				Result: &agentpb.ChannelCommandResult_Error{
-					Error: &agentpb.ChannelCommandError{Message: "no configuration file provided"},
+				Result: &agentpb.ChannelCommandResult_ComposeConfig{
+					ComposeConfig: &agentpb.ComposeConfigResponse{},
 				},
 			}, nil
 		}
@@ -287,7 +287,7 @@ func TestImportStacksRefreshesImported(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	require.Equal(t, StackImportFailed, results[0].Status)
-	require.Equal(t, "compose config: no configuration file provided", results[0].Error)
+	require.Equal(t, "compose config returned no yaml", results[0].Error)
 	require.Equal(t, stack.Id, results[0].ID)
 
 	stored, err = app.FindRecordById("compose_stacks", stack.Id)
