@@ -2618,7 +2618,7 @@ const tags: ApiGroup = {
 			title: "List Tag Assignments",
 			description: "Retrieve all tag-to-container assignments.",
 			auth: "required",
-			capability: "containers.view",
+			capability: "tags.view",
 			curlExample: `curl http://localhost:8090/api/dk/tags \\
   -H "X-API-Key: YOUR_API_KEY"`,
 			jsExample: `const res = await fetch("http://localhost:8090/api/dk/tags", {
@@ -2633,7 +2633,7 @@ const tags = await res.json();`,
 			title: "List Tag Names",
 			description: "Retrieve all unique tag names for autocomplete and filtering.",
 			auth: "required",
-			capability: "containers.view",
+			capability: "tags.view",
 			curlExample: `curl http://localhost:8090/api/dk/tags/names \\
   -H "X-API-Key: YOUR_API_KEY"`,
 			jsExample: `const res = await fetch("http://localhost:8090/api/dk/tags/names", {
@@ -2648,7 +2648,7 @@ const names = await res.json();`,
 			title: "Assign Tag",
 			description: "Assign a tag to a resource (container or server).",
 			auth: "required",
-			capability: "containers.manage",
+			capability: "tags.manage",
 			requestBody: {
 				contentType: "application/json",
 				fields: [
@@ -2688,7 +2688,7 @@ const names = await res.json();`,
 			title: "Remove Tag",
 			description: "Remove a tag assignment from a container.",
 			auth: "required",
-			capability: "containers.manage",
+			capability: "tags.manage",
 			parameters: [
 				{ name: "id", type: "string", required: true, description: "Tag assignment record ID." },
 			],
@@ -2706,7 +2706,7 @@ const names = await res.json();`,
 			title: "Bulk Assign Tags",
 			description: "Assign a tag to multiple resources at once.",
 			auth: "required",
-			capability: "containers.manage",
+			capability: "tags.manage",
 			requestBody: {
 				contentType: "application/json",
 				fields: [
@@ -2746,7 +2746,7 @@ const names = await res.json();`,
 			title: "Bulk Remove Tags",
 			description: "Remove a tag from multiple resources at once.",
 			auth: "required",
-			capability: "containers.manage",
+			capability: "tags.manage",
 			requestBody: {
 				contentType: "application/json",
 				fields: [
