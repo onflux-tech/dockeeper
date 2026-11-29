@@ -257,19 +257,30 @@ func handleAgentDownload(e *core.RequestEvent) error {
 	return nil
 }
 
-func readLocalAgentBinary(goos, goarch string) ([]byte, string, error) {
+var agentBinaryDirs = []string{"/app/agents", "./bin"}
+
+func localAgentBinaryPath(goos, goarch string) (string, error) {
 	filename := fmt.Sprintf("dockeeper-agent-%s-%s", goos, goarch)
-	for _, path := range []string{
-		fmt.Sprintf("/app/agents/%s", filename),
-		fmt.Sprintf("./bin/%s", filename),
-	} {
-		data, err := os.ReadFile(path)
-		if err == nil && len(data) > 1024 {
-			sum := sha256.Sum256(data)
-			return data, hex.EncodeToString(sum[:]), nil
+	for _, dir := range agentBinaryDirs {
+		path := filepath.Join(dir, filename)
+		if info, err := os.Stat(path); err == nil && info.Size() > 1024 {
+			return path, nil
 		}
 	}
-	return nil, "", fmt.Errorf("agent binary %s not found", filename)
+	return "", fmt.Errorf("agent binary %s not found", filename)
+}
+
+func readLocalAgentBinary(goos, goarch string) ([]byte, string, error) {
+	path, err := localAgentBinaryPath(goos, goarch)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "", fmt.Errorf("read agent binary: %w", err)
+	}
+	sum := sha256.Sum256(data)
+	return data, hex.EncodeToString(sum[:]), nil
 }
 
 // downloadAgentFromGitHub fetches the latest agent binary from GitHub Releases.
