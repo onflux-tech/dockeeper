@@ -206,6 +206,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** há um pacote Go dentro de `node_modules` e o `exclude-dirs: web` do golangci-lint não o cobre em todos os casos.
 **Correção:** rode `go test ./internal/... ./cmd/...` quando quiser o escopo do projeto; ou ajuste o exclude para `web/node_modules`.
 
+## `backup_before_update` só cobre volume com policy habilitada
+
+**Sintoma:** o update roda sem backup mesmo com `backup_before_update` ligado, e o log do manager traz `update backup has no volume policy`.
+**Causa:** o alvo é uma volume policy habilitada no mesmo servidor cujo `volume` é o nome de um mount `Type=volume` do container. Volume anônimo declarado por `VOLUME` na imagem muda de nome a cada recreate e nenhuma policy pode cobrir; bind mount e host app também ficam fora. Gap de configuração é fail-open: loga e segue. Só a falha de um backup disparado aborta o update.
+**Correção:** crie ou habilite uma backup policy de volume para cada volume nomeado que precise ser preservado. O update só fica bloqueado quando um backup disparado falha ou não confirma, e o histórico do container fica `failed` com `backup before update:`.
+
 ## Gates atuais
 
 `make verify` roda `format-check`, `harness-check`, `harness-test`, `changelog-check`, `build-web`, `lint`, `test`, `lint-web`, `format-web` e `test-web`. O hook `pre-push` chama `make pre-push`, que roda `verify`; não há push remoto sem esses gates. O CI roda o job `quality` em push e pull request; `docker` só em push e depende de `quality`.
