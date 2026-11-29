@@ -36,10 +36,12 @@ type CommandDispatcher interface {
 }
 
 func timeoutForCommand(cmdType agentpb.CommandType) time.Duration {
-	if cmdType == agentpb.CommandType_COMMAND_TYPE_UPDATE_IMAGE {
+	switch cmdType {
+	case agentpb.CommandType_COMMAND_TYPE_UPDATE_IMAGE, agentpb.CommandType_COMMAND_TYPE_CREATE:
 		return updateCommandTimeout
+	default:
+		return commandTimeout
 	}
-	return commandTimeout
 }
 
 // RegistryCommandDispatcher dispatches commands through the channel registry (reverse tunnel).

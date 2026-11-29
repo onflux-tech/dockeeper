@@ -99,6 +99,7 @@ func TestTimeoutForCommand(t *testing.T) {
 		{"restart uses default", agentpb.CommandType_COMMAND_TYPE_RESTART, 30},
 		{"remove uses default", agentpb.CommandType_COMMAND_TYPE_REMOVE, 30},
 		{"update uses extended", agentpb.CommandType_COMMAND_TYPE_UPDATE_IMAGE, 150},
+		{"create uses extended for auto-pull", agentpb.CommandType_COMMAND_TYPE_CREATE, 150},
 	}
 
 	for _, tt := range tests {
