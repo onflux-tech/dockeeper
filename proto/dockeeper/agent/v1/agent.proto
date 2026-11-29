@@ -312,6 +312,7 @@ service AgentImageService {
 
 message ImagePullRequest {
   string image_ref = 1;
+  string registry_auth = 2; // base64-encoded JSON auth config
 }
 
 message ImagePullProgress {

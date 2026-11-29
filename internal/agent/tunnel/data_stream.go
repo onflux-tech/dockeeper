@@ -247,7 +247,7 @@ type dockerPullEvent struct {
 }
 
 func (c *Client) streamImagePull(ctx context.Context, req *agentpb.ImagePullRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
-	reader, err := c.exec.PullImageStream(ctx, req.GetImageRef())
+	reader, err := c.exec.PullImageWithAuth(ctx, req.GetImageRef(), req.GetRegistryAuth())
 	if err != nil {
 		return fmt.Errorf("pull image: %w", err)
 	}
