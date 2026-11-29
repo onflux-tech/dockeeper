@@ -170,7 +170,7 @@ type fixtureSystemd struct {
 	err   error
 }
 
-func (f fixtureSystemd) ListUnits(context.Context) ([]SystemdUnit, error) {
+func (f fixtureSystemd) ListUnits(context.Context, uint64) ([]SystemdUnit, error) {
 	return f.units, f.err
 }
 
