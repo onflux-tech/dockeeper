@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/volume"
 )
 
@@ -127,10 +129,47 @@ func rejectUnknownOptions(driver string, opts map[string]string, accepted ...str
 
 // RemoveVolume removes a Docker volume by name.
 func (e *DockerExecutor) RemoveVolume(ctx context.Context, name string, force bool) error {
+	users, err := e.volumeContainers(ctx, name)
+	if err == nil && len(users) > 0 {
+		return fmt.Errorf("volume %q is in use by container(s) %s: stop or remove them before removing the volume", name, strings.Join(users, ", "))
+	}
+
 	if err := e.cli.VolumeRemove(ctx, name, force); err != nil {
+		if errdefs.IsConflict(err) {
+			return fmt.Errorf("volume %q is in use: stop or remove the containers using it before removing the volume", name)
+		}
 		return fmt.Errorf("volume remove %s: %w", name, err)
 	}
 	return nil
+}
+
+func (e *DockerExecutor) volumeContainers(ctx context.Context, name string) ([]string, error) {
+	containers, err := e.cli.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+
+	var users []string
+	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == "volume" && m.Name == name {
+				users = append(users, containerDisplayName(c))
+				break
+			}
+		}
+	}
+	slices.Sort(users)
+	return users, nil
+}
+
+func containerDisplayName(c container.Summary) string {
+	if len(c.Names) > 0 {
+		return strings.TrimPrefix(c.Names[0], "/")
+	}
+	if len(c.ID) > 12 {
+		return c.ID[:12]
+	}
+	return c.ID
 }
 
 // InspectVolume inspects a Docker volume and returns its details.

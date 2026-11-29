@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/volume"
 	dockerclient "github.com/docker/docker/client"
 	"github.com/stretchr/testify/assert"
@@ -16,10 +18,13 @@ import (
 )
 
 type fakeVolumeDaemon struct {
-	mu          sync.Mutex
-	create      *volume.CreateOptions
-	createCalls int
-	calls       []string
+	mu               sync.Mutex
+	create           *volume.CreateOptions
+	createCalls      int
+	removeCalls      int
+	containers       []container.Summary
+	containersStatus int
+	removeStatus     int
 }
 
 func newFakeVolumeDaemon(t *testing.T) (*fakeVolumeDaemon, *DockerExecutor) {
@@ -27,10 +32,6 @@ func newFakeVolumeDaemon(t *testing.T) (*fakeVolumeDaemon, *DockerExecutor) {
 
 	daemon := &fakeVolumeDaemon{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		daemon.mu.Lock()
-		daemon.calls = append(daemon.calls, r.Method+" "+r.URL.Path)
-		daemon.mu.Unlock()
-
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/volumes/create"):
 			var req volume.CreateOptions
@@ -43,6 +44,28 @@ func newFakeVolumeDaemon(t *testing.T) (*fakeVolumeDaemon, *DockerExecutor) {
 			daemon.createCalls++
 			daemon.mu.Unlock()
 			writeFakeJSON(w, volume.Volume{Name: req.Name, Driver: req.Driver})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/containers/json"):
+			daemon.mu.Lock()
+			status := daemon.containersStatus
+			containers := daemon.containers
+			daemon.mu.Unlock()
+			if status != 0 {
+				http.Error(w, "list containers failed", status)
+				return
+			}
+			writeFakeJSON(w, containers)
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/volumes/"):
+			daemon.mu.Lock()
+			status := daemon.removeStatus
+			daemon.removeCalls++
+			daemon.mu.Unlock()
+			if status != 0 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(map[string]string{"message": "remove " + path.Base(r.URL.Path) + ": volume is in use - [abc]"})
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
 		}
@@ -134,6 +157,54 @@ func TestCreateVolumeMapsDriver(t *testing.T) {
 			assert.Equal(t, tc.wantOpts, create.DriverOpts)
 		})
 	}
+}
+
+func TestRemoveVolumeInUse(t *testing.T) {
+	daemon, exec := newFakeVolumeDaemon(t)
+	daemon.mu.Lock()
+	daemon.containers = []container.Summary{
+		{ID: "111111111111", Names: []string{"/db"}, Mounts: []container.MountPoint{{Type: "volume", Name: "data"}}},
+		{ID: "222222222222", Names: []string{"/app"}, Mounts: []container.MountPoint{{Type: "volume", Name: "data"}}},
+		{ID: "333333333333", Names: []string{"/other"}, Mounts: []container.MountPoint{{Type: "bind", Name: "data"}}},
+	}
+	daemon.mu.Unlock()
+
+	err := exec.RemoveVolume(context.Background(), "data", false)
+	require.ErrorContains(t, err, `volume "data" is in use`)
+	assert.Contains(t, err.Error(), "app, db")
+
+	daemon.mu.Lock()
+	calls := daemon.removeCalls
+	daemon.mu.Unlock()
+	assert.Zero(t, calls)
+}
+
+func TestRemoveVolumeFree(t *testing.T) {
+	daemon, exec := newFakeVolumeDaemon(t)
+
+	require.NoError(t, exec.RemoveVolume(context.Background(), "data", true))
+
+	daemon.mu.Lock()
+	calls := daemon.removeCalls
+	daemon.mu.Unlock()
+	assert.Equal(t, 1, calls)
+}
+
+func TestRemoveVolumeConflictTranslated(t *testing.T) {
+	daemon, exec := newFakeVolumeDaemon(t)
+	daemon.mu.Lock()
+	daemon.containersStatus = http.StatusInternalServerError
+	daemon.removeStatus = http.StatusConflict
+	daemon.mu.Unlock()
+
+	err := exec.RemoveVolume(context.Background(), "data", false)
+	require.ErrorContains(t, err, `volume "data" is in use`)
+	assert.NotContains(t, err.Error(), "Error response from daemon")
+
+	daemon.mu.Lock()
+	calls := daemon.removeCalls
+	daemon.mu.Unlock()
+	assert.Equal(t, 1, calls)
 }
 
 func TestCreateVolumeRejectsInvalidOptions(t *testing.T) {
