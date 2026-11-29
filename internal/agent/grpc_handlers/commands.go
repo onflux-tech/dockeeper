@@ -85,6 +85,7 @@ func (h *CommandsHandler) ExecuteCommand(ctx context.Context, req *agentpb.Execu
 				Error:   parseErr.Error(),
 			}, nil
 		}
+		spec.RegistryAuth = params["registry_auth"]
 		result = h.exec.Create(ctx, spec)
 
 	case agentpb.CommandType_COMMAND_TYPE_PULL_IMAGE:
