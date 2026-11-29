@@ -71,6 +71,7 @@ No processo completo, antes do `/review`:
 | 2026-11-29 | Health check sem canal vira `unknown` sem log, alerta ou restart; alerta em firing sobrevive à janela `unknown` até um novo ciclo `unhealthy → healthy`. |
 | 2026-11-29 | `auto_restart` é container-only: host app legado é ignorado sem warning e sem badge na lista. |
 | 2026-11-29 | Propriedade de systemd é por interface: uptime e CPU de host app systemd vêm de `ActiveEnterTimestampMonotonic` e só para unit `active`. |
+| 2026-11-29 | Volumes: `nfs`/`tmpfs` viram `local` com `DriverOpts`, e `driver_opts` é campo aditivo que exige agent novo. Tamanho por volume vem de `/system/df` com cache de 5 min e timeout de 10 s, só para volume `local` sem mount options. |
 
 ## Cadência
 
