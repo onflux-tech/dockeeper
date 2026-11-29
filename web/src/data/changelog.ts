@@ -11,6 +11,12 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "manager",
 				description:
+					"Marked a health check as unknown when its server has no agent channel, so an offline server no longer counts as unhealthy, logs a failure, raises an alert, or triggers an auto-restart.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
 					"Moved the tag routes from containers.view/containers.manage to tags.view/tags.manage. API keys and custom groups that only have the container capabilities must add tags.view/tags.manage to keep using tags.",
 			},
 			{
