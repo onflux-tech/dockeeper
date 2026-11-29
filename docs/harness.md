@@ -67,6 +67,7 @@ No processo completo, antes do `/review`:
 | 2026-11-22 | Regra de evidência obrigatória: toda mudança no diff precisa de teste e saída colada; ausência é achado Important, nunca `GO`. |
 | 2026-11-23 | Processo gateado: `dockeeper-process`, `/feature`, `/spec`, `dockeeper-spec-reviewer`, close com evolução antes do review, veredito em `tmp/<entrega>/review.md` e política de `tmp`. |
 | 2026-11-28 | Feature, fix e chore em `develop` passam a usar rebase merge; os commits da branch são preservados e o histórico continua linear. Promoção segue com merge commit. |
+| 2026-11-29 | Gotchas de compose: `source` vazio é a forma de managed e `SendCommand` entrega erro do agent como payload, não como erro Go. |
 
 ## Cadência
 

@@ -20,6 +20,18 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o manager novo envia `ComposeRequest.yaml_content` (campo 4), mas o agent antigo ignora o campo e roda `docker compose` sem `-f`.
 **Correção:** atualize o manager e o agent juntos antes de usar Compose Up e Pull. O campo é aditivo, mas o agent novo recusa um request sem `yaml_content` ou caminho; um agent novo com manager antigo falha com `has no yaml content or working directory`, e um manager novo com agent antigo falha com `no configuration file provided`.
 
+## Import de compose sobrescrevendo stack rastreada
+
+**Sintoma:** depois de importar stacks de um servidor, uma stack criada no Dockeeper vira `imported`, o YAML editado some e o Up passa a seguir o arquivo do host.
+**Causa:** `compose_stacks.source` é um select `managed`/`imported` sem default, e `CreateStack` não grava o campo: a stack criada no Dockeeper tem `source` vazio, e só as rotas de leitura traduzem vazio para `managed`. Depois da #26 os containers de uma stack managed carregam os labels de compose e caem na varredura do import, que reescrevia `source` e `yaml_content` de qualquer registro de mesmo nome.
+**Correção:** trate managed como `source != "imported"`; nunca compare com `"managed"`, valor que só a resposta da API produz. O import pula managed e devolve `skipped` em `results`. Uma stack já convertida não é reparada pelo produto: volte `source` para vazio no admin do PocketBase e restaure o YAML a partir de uma cópia ou backup.
+
+## `SendCommand` devolve erro do agent como payload
+
+**Sintoma:** uma falha real do agent (`docker compose config`, comando, inspect) chega como resposta vazia ou genérica, e a causa não aparece no manager.
+**Causa:** quando o agent responde `ChannelCommandError`, `AgentChannel.SendCommand` devolve `(result, nil)`. O `err` do Go só cobre rate limit, stream fechado e timeout; a mensagem do agent está em `result.GetError()`.
+**Correção:** cheque `result.GetError()` antes de ler o tipo esperado, como em `container_service.go`, e só trate "sem conteúdo" depois de descartar o payload de erro.
+
 ## Rota sem RBAC
 
 **Sintoma:** endpoint responde para qualquer usuário autenticado, ou sem auth dependendo do middleware.
