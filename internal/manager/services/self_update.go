@@ -427,6 +427,10 @@ func (s *SelfUpdateService) findAsset(release *Release, component, goos, goarch 
 	return nil
 }
 
+func (s *SelfUpdateService) HasAsset(release *Release, goos, goarch string) bool {
+	return release != nil && s.findAsset(release, "agent", goos, goarch) != nil
+}
+
 // findChecksumAsset finds the checksums file from release assets.
 func (s *SelfUpdateService) findChecksumAsset(release *Release) *ReleaseAsset {
 	for _, asset := range release.Assets {
