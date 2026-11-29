@@ -11,6 +11,17 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "manager",
 				description:
+					"Made auto-restart a container-only health check option, so a host app check with a legacy flag is ignored without an unsupported-feature warning.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description: "Hid the Auto-restart badge for host app checks in the health checks list.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
 					"Marked a health check as unknown when its server has no agent channel, so an offline server no longer counts as unhealthy, logs a failure, raises an alert, or triggers an auto-restart.",
 			},
 			{
