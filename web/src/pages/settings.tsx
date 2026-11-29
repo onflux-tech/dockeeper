@@ -56,6 +56,7 @@ import {
 	useUpdateBlackoutWindow,
 	useDeleteBlackoutWindow,
 } from "@/hooks/use-settings";
+import type { BlackoutWindowRecord } from "@/types/pocketbase";
 
 export default function SettingsPage() {
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -783,7 +784,7 @@ function toLocalInput(iso: string): string {
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function BlackoutTab() {
+export function BlackoutTab() {
 	const { data: windows, isLoading } = useBlackoutWindows();
 	const createMut = useCreateBlackoutWindow();
 	const updateMut = useUpdateBlackoutWindow();
@@ -805,17 +806,10 @@ function BlackoutTab() {
 		setShowForm(false);
 	};
 
-	const openEdit = (w: {
-		id: string;
-		name: string;
-		server?: string;
-		server_ids?: string[];
-		start_time: string;
-		end_time: string;
-	}) => {
+	const openEdit = (w: BlackoutWindowRecord) => {
 		setEditId(w.id);
 		setName(w.name);
-		const sid = w.server_ids?.length ? w.server_ids[0] : (w.server ?? "");
+		const sid = w.server_ids?.[0] ?? "";
 		setServer(sid);
 		setStartTime(toLocalInput(w.start_time));
 		setEndTime(toLocalInput(w.end_time));
@@ -874,7 +868,7 @@ function BlackoutTab() {
 								<TableRow key={w.id}>
 									<TableCell className="font-medium">{w.name}</TableCell>
 									<TableCell className="font-mono text-xs text-muted-foreground">
-										{w.server || "all"}
+										{w.server_ids?.length ? w.server_ids.join(", ") : "all"}
 									</TableCell>
 									<TableCell className="text-xs">
 										{w.start_time ? new Date(w.start_time).toLocaleString() : "—"}
