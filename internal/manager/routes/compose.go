@@ -434,12 +434,26 @@ func handleImportStacks(e *core.RequestEvent, svc *services.ComposeService) erro
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "server ID required"})
 	}
 
-	imported, err := svc.ImportStacks(serverID)
+	results, err := svc.ImportStacks(serverID)
 	if err != nil {
 		return mapComposeServiceError(e, err)
 	}
 
-	return e.JSON(http.StatusOK, map[string]any{
+	return e.JSON(http.StatusOK, importStacksResponse(results))
+}
+
+func importStacksResponse(results []services.StackImportResult) map[string]any {
+	imported := make([]services.StackImportResult, 0, len(results))
+	all := make([]services.StackImportResult, 0, len(results))
+	for _, result := range results {
+		all = append(all, result)
+		if result.Status == services.StackImportImported {
+			imported = append(imported, result)
+		}
+	}
+
+	return map[string]any{
 		"imported": imported,
-	})
+		"results":  all,
+	}
 }
