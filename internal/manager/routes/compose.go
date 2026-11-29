@@ -244,7 +244,7 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 	}
 
 	// Build the DataStream signal.
-	composeReq := &agentpb.ComposeRequest{ProjectName: info.StackName}
+	composeReq := info.Request()
 	streamID := channel.NewRequestID()
 	signal := &agentpb.OpenDataStreamSignal{
 		StreamId: streamID,
