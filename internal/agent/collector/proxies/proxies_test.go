@@ -3,7 +3,9 @@ package proxies
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -230,4 +232,91 @@ func TestCollectorTraefikWithoutAPIOrLabelsIsUnknown(t *testing.T) {
 	require.Len(t, instances, 1)
 	require.Equal(t, "unknown", instances[0].Status)
 	require.Empty(t, instances[0].Routes)
+}
+
+func TestUpstreamAddress(t *testing.T) {
+	tests := []struct {
+		upstream string
+		address  string
+		ok       bool
+	}{
+		{"127.0.0.1:3000", "127.0.0.1:3000", true},
+		{"http://127.0.0.1:8080", "127.0.0.1:8080", true},
+		{"https://app.example.com", "app.example.com:443", true},
+		{"http://app", "app:80", true},
+		{"http://127.0.0.1:8080/path?token=x", "127.0.0.1:8080", true},
+		{"[::1]:8080", "[::1]:8080", true},
+		{"http://[::1]", "", false},
+		{"grpc://127.0.0.1:5000", "", false},
+		{"unix:/var/run/app.sock", "", false},
+		{"api_cluster", "", false},
+		{"", "", false},
+	}
+	for _, test := range tests {
+		address, ok := upstreamAddress(test.upstream)
+		require.Equal(t, test.ok, ok, test.upstream)
+		require.Equal(t, test.address, address, test.upstream)
+	}
+}
+
+func TestProbeUpstream(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	address := listener.Addr().String()
+
+	c := New(slog.Default(), nil)
+	require.Equal(t, "healthy", c.probeUpstream(context.Background(), address))
+
+	require.NoError(t, listener.Close())
+	require.Equal(t, "degraded", c.probeUpstream(context.Background(), address))
+}
+
+func TestProbeUpstreamDNSFailureIsUnknown(t *testing.T) {
+	c := New(slog.Default(), nil)
+	c.dial = func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{
+			Op:  "dial",
+			Net: "tcp",
+			Err: &net.DNSError{Err: "no such host", Name: "app", IsTimeout: true},
+		}
+	}
+	require.Equal(t, "unknown", c.probeUpstream(context.Background(), "app:80"))
+}
+
+func TestProbeUpstreamDialErrorIsDegraded(t *testing.T) {
+	c := New(slog.Default(), nil)
+	c.dial = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	}
+	require.Equal(t, "degraded", c.probeUpstream(context.Background(), "127.0.0.1:1"))
+}
+
+func TestRouteHealthWorst(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+
+	health := New(slog.Default(), nil).routeHealth(context.Background())
+	live := listener.Addr().String()
+
+	require.Equal(t, "healthy", health([]string{live}))
+	require.Equal(t, "degraded", health([]string{live, "127.0.0.1:1"}))
+	require.Equal(t, "degraded", health([]string{live + ",127.0.0.1:1"}))
+	require.Equal(t, "unknown", health([]string{"unix:/var/run/app.sock"}))
+	require.Equal(t, "unknown", health(nil))
+}
+
+func TestInstanceStatus(t *testing.T) {
+	require.Equal(t, "unknown", instanceStatus(nil))
+	require.Equal(t, "healthy", instanceStatus([]*agentpb.ProxyRouteInfo{{Status: "healthy"}}))
+	require.Equal(t, "healthy", instanceStatus([]*agentpb.ProxyRouteInfo{
+		{Status: "healthy"},
+		{Status: "unknown"},
+	}))
+	require.Equal(t, "degraded", instanceStatus([]*agentpb.ProxyRouteInfo{
+		{Status: "unknown"},
+		{Status: "degraded"},
+	}))
+	require.Equal(t, "unknown", instanceStatus([]*agentpb.ProxyRouteInfo{{Status: "unknown"}}))
 }
