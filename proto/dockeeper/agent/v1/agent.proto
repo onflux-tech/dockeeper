@@ -447,6 +447,7 @@ message CreateVolumeRequest {
   string name = 1;
   string driver = 2;
   map<string, string> labels = 3;
+  map<string, string> driver_opts = 4;
 }
 
 message CreateVolumeResponse {

@@ -95,7 +95,7 @@ func (e *NoopExecutor) DisconnectContainer(ctx context.Context, networkID, conta
 	return ErrNoContainerRuntime
 }
 
-func (e *NoopExecutor) CreateVolume(ctx context.Context, name, driver string, labels map[string]string) (string, error) {
+func (e *NoopExecutor) CreateVolume(ctx context.Context, name, driver string, driverOpts, labels map[string]string) (string, error) {
 	return "", ErrNoContainerRuntime
 }
 

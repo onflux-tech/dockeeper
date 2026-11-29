@@ -20,6 +20,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o manager novo envia `ComposeRequest.yaml_content` (campo 4), mas o agent antigo ignora o campo e roda `docker compose` sem `-f`.
 **Correção:** atualize o manager e o agent juntos antes de usar Compose Up e Pull. O campo é aditivo, mas o agent novo recusa um request sem `yaml_content` ou caminho; um agent novo com manager antigo falha com `has no yaml content or working directory`, e um manager novo com agent antigo falha com `no configuration file provided`.
 
+## Volume nfs/tmpfs e driver_opts com agent antigo
+
+**Sintoma:** create de volume `nfs`/`tmpfs` falha com plugin inexistente, ou um volume criado pela API com `driver=local` e `driver_opts` nasce comum e vazio.
+**Causa:** `driver_opts` é o campo 4 aditivo de `CreateVolumeRequest`; o agent antigo ignora o campo e usa `driver` direto. `nfs` e `tmpfs` só funcionam no agent novo, que os traduz para `local` com `type`, `o` e `device`; `local` e driver de plugin com opções são recusados pelo agent novo, mas o antigo ignora as opções e cria o volume.
+**Correção:** atualize manager e agent juntos antes de criar volumes `nfs`/`tmpfs`. Com agent antigo, use `docker volume create` no host para esses tipos e não envie `driver_opts` pela API.
+
 ## Import de compose sobrescrevendo stack rastreada
 
 **Sintoma:** depois de importar stacks de um servidor, uma stack criada no Dockeeper vira `imported`, o YAML editado some e o Up passa a seguir o arquivo do host.

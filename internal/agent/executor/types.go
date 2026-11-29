@@ -50,7 +50,7 @@ type Executor interface {
 	RemoveNetwork(ctx context.Context, networkID string) error
 	ConnectContainer(ctx context.Context, networkID, containerID string) error
 	DisconnectContainer(ctx context.Context, networkID, containerID string, force bool) error
-	CreateVolume(ctx context.Context, name, driver string, labels map[string]string) (string, error)
+	CreateVolume(ctx context.Context, name, driver string, driverOpts, labels map[string]string) (string, error)
 	RemoveVolume(ctx context.Context, name string, force bool) error
 	InspectVolume(ctx context.Context, name string) (*VolumeInspectResult, error)
 	BackupVolume(ctx context.Context, mountpoint string, s3 S3Config, progress func(BackupProgressInfo)) error

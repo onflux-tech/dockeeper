@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
@@ -113,6 +115,16 @@ func performAuthorizedRequest(mux http.Handler, method, path, token string) *htt
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestCreateVolumeBodyBindsDriverOptions(t *testing.T) {
+	var body createVolumeBody
+	payload := `{"server_id":"srv1","name":"data","driver":"nfs","driver_opts":{"addr":"10.0.0.5","path":"/exports/data"}}`
+	require.NoError(t, json.Unmarshal([]byte(payload), &body))
+
+	assert.Equal(t, "srv1", body.ServerID)
+	assert.Equal(t, "nfs", body.Driver)
+	assert.Equal(t, map[string]string{"addr": "10.0.0.5", "path": "/exports/data"}, body.DriverOpts)
 }
 
 func TestVolumeInspectRequiresVolumesView(t *testing.T) {
