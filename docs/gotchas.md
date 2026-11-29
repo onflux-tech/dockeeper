@@ -92,6 +92,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** sem canal no `channel.Registry`, o scheduler grava `status = unknown` sem log e sem evento. `handleSuccess` só publica recuperação quando o status anterior é `unhealthy`, e `container.health.recovered` nem está no `resolutionMap` do `alert_handler.go`; `host_app.health.recovered` está.
 **Correção:** não espere resolução automática de um alerta que ficou firing durante uma janela sem medição; ele só resolve num novo ciclo `unhealthy → healthy`. O gap de `container.health.recovered` é follow-up. Queda abrupta sem `Unregister` não é coberta: enquanto o canal existir, erro de `SendCommand` continua contando como falha.
 
+## Auto-restart de health check é container-only
+
+**Sintoma:** um health check de host app aparece com `auto_restart` ligado no banco, mas nada é reiniciado e nenhum log explica.
+**Causa:** a rota recusa `auto_restart` para `host_app` (`routes/health_checks.go`), o formulário esconde o controle e o scheduler só aplica a flag a container. Registros legados podem manter o flag.
+**Correção:** trate `auto_restart` como container-only; o scheduler ignora o flag em host app sem warning e o badge da lista só aparece para container. Restart de host app, se vier, deve passar pelo `HostActionService`. Um `PUT /api/dk/health-checks/{id}` que omita `auto_restart` num registro legado continua reprovando na validação; envie `auto_restart: false` para limpar o flag.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.
