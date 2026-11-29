@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"testing"
@@ -85,7 +86,7 @@ const envoyFixture = `{
 }`
 
 func TestParseNginxDump(t *testing.T) {
-	routes := parseNginxDump(nginxFixture)
+	routes := parseNginxDump(nginxFixture, healthyRoutes)
 	require.Len(t, routes, 2)
 
 	require.Equal(t, []string{"app.example.com", "www.example.com"}, routes[0].Hosts)
@@ -105,7 +106,7 @@ func TestParseNginxDumpRedactsCredentials(t *testing.T) {
 			proxy_pass http://user:secret@10.0.0.5:8080;
 		}
 	}
-}`)
+}`, healthyRoutes)
 	require.Len(t, routes, 1)
 	require.Equal(t, []string{"http://10.0.0.5:8080"}, routes[0].Upstreams)
 }
@@ -319,4 +320,108 @@ func TestInstanceStatus(t *testing.T) {
 		{Status: "degraded"},
 	}))
 	require.Equal(t, "unknown", instanceStatus([]*agentpb.ProxyRouteInfo{{Status: "unknown"}}))
+}
+
+func healthyRoutes([]string) string { return "healthy" }
+
+func TestParseNginxDumpUsesRouteHealth(t *testing.T) {
+	routes := parseNginxDump(nginxFixture, func(upstreams []string) string {
+		require.NotEmpty(t, upstreams)
+		return "degraded"
+	})
+	require.Len(t, routes, 2)
+	require.Equal(t, "degraded", routes[0].Status)
+	require.Equal(t, "degraded", routes[1].Status)
+}
+
+func TestParseNginxDumpServerRouteUsesRouteHealth(t *testing.T) {
+	routes := parseNginxDump(`http {
+		server {
+			listen 80;
+			server_name bare.example.com;
+		}
+	}`, func(upstreams []string) string {
+		require.Empty(t, upstreams)
+		return "unknown"
+	})
+	require.Len(t, routes, 1)
+	require.Equal(t, "unknown", routes[0].Status)
+}
+
+func TestParseNginxDumpSkipsDisabledUpstreamMembers(t *testing.T) {
+	routes := parseNginxDump(`http {
+		upstream api {
+			server 127.0.0.1:3000;
+			server 127.0.0.1:3001 backup;
+			server 127.0.0.1:3002 down;
+		}
+		server {
+			server_name app.example.com;
+			location / {
+				proxy_pass http://api;
+			}
+		}
+	}`, healthyRoutes)
+	require.Len(t, routes, 1)
+	require.Equal(t, []string{"127.0.0.1:3000"}, routes[0].Upstreams)
+}
+
+func TestParseNginxDumpEmptyUpstreamKeepsRouteUnknown(t *testing.T) {
+	routes := parseNginxDump(`http {
+		upstream api {
+			server 127.0.0.1:3001 backup;
+		}
+		server {
+			server_name app.example.com;
+			location / {
+				proxy_pass http://api;
+			}
+		}
+	}`, func(upstreams []string) string {
+		require.Empty(t, upstreams)
+		return "unknown"
+	})
+	require.Len(t, routes, 1)
+	require.Empty(t, routes[0].Upstreams)
+	require.Equal(t, "unknown", routes[0].Status)
+}
+
+func TestCollectorNginxRouteHealth(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	port := listener.Addr().(*net.TCPAddr).Port
+
+	dump := fmt.Sprintf(`http {
+		server {
+			server_name app.example.com;
+			location / {
+				proxy_pass http://127.0.0.1:%d;
+			}
+		}
+	}`, port)
+
+	apps := []collector.HostApp{
+		{Name: "nginx.service", Source: "systemd", Unit: "nginx.service"},
+	}
+	c := New(
+		slog.Default(),
+		func() []collector.HostApp { return apps },
+		WithCommandRunner(func(context.Context, string, ...string) (string, error) {
+			return dump, nil
+		}),
+	)
+
+	instances, err := c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+	require.Equal(t, "healthy", instances[0].Status)
+	require.Equal(t, "healthy", instances[0].Routes[0].Status)
+
+	require.NoError(t, listener.Close())
+
+	instances, err = c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "degraded", instances[0].Status)
+	require.Equal(t, "degraded", instances[0].Routes[0].Status)
 }
