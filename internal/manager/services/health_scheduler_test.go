@@ -6,8 +6,10 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/onflux-tech/dockeeper/internal/manager/channel"
 	"github.com/onflux-tech/dockeeper/internal/manager/events"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
 )
@@ -233,6 +235,57 @@ func TestHealthSchedulerMissingHostAppFails(t *testing.T) {
 	require.False(t, skip)
 	require.Nil(t, command)
 	require.Equal(t, "host app not found", failure)
+}
+
+func TestOfflineServerMarksCheckUnknown(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+
+	containers, err := app.FindCollectionByNameOrId("containers")
+	require.NoError(t, err)
+	container := core.NewRecord(containers)
+	container.Set("server", serverID)
+	container.Set("container_id", "abc123")
+	container.Set("status", "running")
+	require.NoError(t, app.Save(container))
+
+	checks, err := app.FindCollectionByNameOrId("health_checks")
+	require.NoError(t, err)
+	check := core.NewRecord(checks)
+	check.Set("name", "offline container")
+	check.Set("server", serverID)
+	check.Set("container", container.Id)
+	check.Set("target_type", "container")
+	check.Set("status", "healthy")
+	check.Set("failure_threshold", 1)
+	check.Set("auto_restart", true)
+	check.Set("enabled", true)
+	check.Set("interval_seconds", 30)
+	require.NoError(t, app.Save(check))
+
+	bus := events.NewBus()
+	var published []events.Event
+	bus.Subscribe(events.HandlerFunc(func(event events.Event) {
+		published = append(published, event)
+	}))
+
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), channel.NewRegistry(app, nil), bus)
+	scheduler.executeCheck(context.Background(), check.Id)
+	bus.Close()
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "unknown", reloaded.GetString("status"))
+	assert.Equal(t, 0, reloaded.GetInt("consecutive_failures"))
+	require.False(t, reloaded.GetDateTime("last_check_at").IsZero())
+	require.False(t, reloaded.GetDateTime("next_check_at").IsZero())
+
+	logs, err := app.FindRecordsByFilter("health_check_logs", "", "", 0, 0)
+	require.NoError(t, err)
+	assert.Empty(t, logs)
+	assert.Empty(t, published)
+
+	require.Len(t, scheduler.heap, 1)
+	require.Equal(t, check.Id, scheduler.heap[0].checkID)
 }
 
 func TestContainerSuccessThresholdDelaysHealthy(t *testing.T) {

@@ -232,6 +232,13 @@ func (s *HealthScheduler) executeCheck(ctx context.Context, checkID string) {
 		timeoutSec = 5
 	}
 
+	ch, ok := s.registry.Get(serverID)
+	if !ok {
+		s.handleOffline(rec, checkID)
+		s.reschedule(checkID, rec.GetInt("interval_seconds"))
+		return
+	}
+
 	command, failure, skip := s.buildCheckCommand(rec, timeoutSec)
 	if skip {
 		s.reschedule(checkID, rec.GetInt("interval_seconds"))
@@ -239,15 +246,6 @@ func (s *HealthScheduler) executeCheck(ctx context.Context, checkID string) {
 	}
 	if failure != "" {
 		s.handleFailure(ctx, rec, checkID, 0, 0, failure)
-		s.reschedule(checkID, rec.GetInt("interval_seconds"))
-		return
-	}
-
-	// Get channel for the agent.
-	ch, ok := s.registry.Get(serverID)
-	if !ok {
-		slog.Warn("health check: no active channel for server", "check_id", checkID, "server_id", serverID)
-		s.handleFailure(ctx, rec, checkID, 0, 0, "no active channel for server")
 		s.reschedule(checkID, rec.GetInt("interval_seconds"))
 		return
 	}
@@ -285,6 +283,19 @@ func (s *HealthScheduler) executeCheck(ctx context.Context, checkID string) {
 	}
 
 	s.reschedule(checkID, rec.GetInt("interval_seconds"))
+}
+
+func (s *HealthScheduler) handleOffline(rec *core.Record, checkID string) {
+	slog.Debug("health check: server offline, marking check unknown", "check_id", checkID, "server_id", rec.GetString("server"))
+
+	now := time.Now().UTC()
+	interval := rec.GetInt("interval_seconds")
+	if interval <= 0 {
+		interval = 30
+	}
+	nextCheck := now.Add(time.Duration(interval) * time.Second)
+
+	_ = s.store.UpdateCheckStatus(checkID, "unknown", 0, 0, now, nextCheck)
 }
 
 func (s *HealthScheduler) buildCheckCommand(rec *core.Record, timeoutSec int) (*agentpb.ChannelCommand, string, bool) {
