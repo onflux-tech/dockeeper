@@ -306,13 +306,15 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 	containerName := container.GetString("name")
 	oldImage := container.GetString("image")
 	newImage := oldImage // same ref, but with new digest after pull
+	oldDigest := container.GetString("running_digest")
+	targetDigest := container.GetString("update_digest")
 	serverName := server.GetString("hostname")
 
 	// Resolve registry auth.
 	registryAuth := o.registryAdapter.AuthFor(oldImage)
 
 	// Create update_history record.
-	historyRec, err := o.createHistoryRecord(containerID, serverID, oldImage, newImage)
+	historyRec, err := o.createHistoryRecord(container, serverID, trigger.Origin)
 	if err != nil {
 		return fmt.Errorf("create history: %w", err)
 	}
@@ -395,12 +397,12 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 			case "verifying":
 				o.updateHistoryStatus(historyRec, "verifying")
 			case "done":
-				o.completeHistory(historyRec, "success")
+				o.completeHistory(historyRec, "success", o.resolveUpdatedDigest(ctx, oldImage, targetDigest))
 				o.markUpdateApplied(containerID)
 				o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 				return nil
 			case "rolledback":
-				o.completeHistory(historyRec, "rolledback")
+				o.completeHistory(historyRec, "rolledback", oldDigest)
 				o.publishUpdateEvent(events.ContainerUpdateRolledback, serverID, serverName, containerID, containerName, oldImage, newImage, line)
 				return fmt.Errorf("update rolled back: %s", line)
 			case "failed":
@@ -411,7 +413,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		}
 
 		if complete := msg.GetComplete(); complete != nil {
-			o.completeHistory(historyRec, "success")
+			o.completeHistory(historyRec, "success", o.resolveUpdatedDigest(ctx, oldImage, targetDigest))
 			o.markUpdateApplied(containerID)
 			o.publishUpdateEvent(events.ContainerUpdateCompleted, serverID, serverName, containerID, containerName, oldImage, newImage, "")
 			return nil
@@ -582,6 +584,21 @@ func (o *UpdateOrchestrator) matchedBackupPolicies(container *core.Record, serve
 	return matched, nil
 }
 
+func (o *UpdateOrchestrator) resolveUpdatedDigest(ctx context.Context, imageRef, fallback string) string {
+	resolveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+
+	digest, err := o.digests.GetLatestDigest(resolveCtx, imageRef)
+	if err != nil {
+		slog.Warn("resolve updated digest failed", "image", imageRef, "error", err)
+		return fallback
+	}
+	if digest == "" {
+		return fallback
+	}
+	return digest
+}
+
 func (o *UpdateOrchestrator) runBackups(ctx context.Context, policies []*core.Record, trigger UpdateTrigger) error {
 	for _, policy := range policies {
 		recordID, err := o.backups.TriggerBackup(ctx, policy.Id, trigger.UserID, trigger.IP)
@@ -627,17 +644,20 @@ func (o *UpdateOrchestrator) resolveServerName(serverID string) string {
 	return rec.GetString("hostname")
 }
 
-func (o *UpdateOrchestrator) createHistoryRecord(containerID, serverID, oldImage, newImage string) (*core.Record, error) {
+func (o *UpdateOrchestrator) createHistoryRecord(container *core.Record, serverID, origin string) (*core.Record, error) {
 	col, err := o.app.FindCachedCollectionByNameOrId(constants.CollUpdateHistory)
 	if err != nil {
 		return nil, err
 	}
 
+	image := container.GetString("image")
 	rec := core.NewRecord(col)
-	rec.Set("container", containerID)
+	rec.Set("container", container.Id)
 	rec.Set("server", serverID)
-	rec.Set("old_image", oldImage)
-	rec.Set("new_image", newImage)
+	rec.Set("old_image", image)
+	rec.Set("new_image", image)
+	rec.Set("old_digest", container.GetString("running_digest"))
+	rec.Set("origin", origin)
 	rec.Set("status", "pending")
 	rec.Set("started_at", time.Now().UTC())
 
@@ -654,8 +674,11 @@ func (o *UpdateOrchestrator) updateHistoryStatus(rec *core.Record, status string
 	}
 }
 
-func (o *UpdateOrchestrator) completeHistory(rec *core.Record, status string) {
+func (o *UpdateOrchestrator) completeHistory(rec *core.Record, status, newDigest string) {
 	rec.Set("status", status)
+	if newDigest != "" {
+		rec.Set("new_digest", newDigest)
+	}
 	rec.Set("completed_at", time.Now().UTC())
 	if err := o.app.Save(rec); err != nil {
 		slog.Error("complete history failed", "id", rec.Id, "status", status, "error", err)
