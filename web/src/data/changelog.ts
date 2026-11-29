@@ -9,6 +9,12 @@ export const changelog: ChangelogEntry[] = [
 		changes: [
 			{
 				type: "fix",
+				area: "agent",
+				description:
+					"Checked nginx and HAProxy upstreams over TCP, so a route with a down upstream reports degraded, an unverifiable upstream reports unknown, and the instance reflects the worst verified route instead of always showing healthy.",
+			},
+			{
+				type: "fix",
 				area: "manager",
 				description:
 					"Made auto-restart a container-only health check option, so a host app check with a legacy flag is ignored without an unsupported-feature warning.",

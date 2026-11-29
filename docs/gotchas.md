@@ -158,6 +158,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `changed()` grava o hash do payload antes do RPC; se o primeiro report falha (manager fora do ar, por exemplo), o payload estável nunca é reenviado.
 **Correção:** `handleRPCError` apaga o hash do recurso para forçar o retry no próximo ciclo.
 
+## Status de rota de proxy é a alcançabilidade vista pelo agent
+
+**Sintoma:** uma rota nginx/HAProxy aparece `degraded` com o upstream saudável, ou `unknown` com o serviço no ar.
+**Causa:** o coletor de proxies proba o upstream por TCP a partir do host do agent, não do namespace do proxy. Nome de container que só resolve na rede Docker vira `unknown`; um upstream alcançável apenas de dentro da rede, ou bloqueado por firewall para o host, vira `degraded`. Membros `backup`/`down` (nginx) e `backup`/`disabled` (HAProxy) são ignorados de propósito.
+**Correção:** trate o status como sinal de alcançabilidade do agent. Rota de vhost sem `proxy_pass` (redirect, estático) é `unknown` e não rebaixa a instância; a instância só é `degraded` se alguma rota verificada caiu, e só é `healthy` se ao menos uma rota foi verificada. Não volte a fixar `healthy` nem inclua rota `unknown` na agregação.
+
 ## Badge de update não aparece em frota com agent antigo
 
 **Sintoma:** depois de atualizar o manager, nenhum container mostra "Update Available" e o auto-update não roda.
