@@ -10,7 +10,7 @@ import (
 
 const nginxDefaultConfig = "/etc/nginx/nginx.conf"
 
-func (c *Collector) collectNginx(ctx context.Context, app collector.HostApp) *agentpb.ProxyInstanceInfo {
+func (c *Collector) collectNginx(ctx context.Context, app collector.HostApp, health routeHealth) *agentpb.ProxyInstanceInfo {
 	inst := instance("nginx", app.Source, app.Name)
 	inst.ConfigPath = nginxDefaultConfig
 
@@ -20,14 +20,12 @@ func (c *Collector) collectNginx(ctx context.Context, app collector.HostApp) *ag
 		c.logger.Debug("proxies: nginx -T failed", "error", err)
 		return inst
 	}
-	inst.Routes = parseNginxDump(output)
-	if len(inst.Routes) == 0 {
-		inst.Status = "unknown"
-	}
+	inst.Routes = parseNginxDump(output, health)
+	inst.Status = instanceStatus(inst.Routes)
 	return inst
 }
 
-func parseNginxDump(dump string) []*agentpb.ProxyRouteInfo {
+func parseNginxDump(dump string, health routeHealth) []*agentpb.ProxyRouteInfo {
 	upstreams := map[string][]string{}
 	var routes []*agentpb.ProxyRouteInfo
 
@@ -43,6 +41,7 @@ func parseNginxDump(dump string) []*agentpb.ProxyRouteInfo {
 	var locationUpstreams []string
 	var serverRoutes []*agentpb.ProxyRouteInfo
 	tls := false
+	locationProxyPass := false
 
 	emitServerRoute := func() {
 		if len(hosts) == 0 && len(paths) == 0 && len(serverUpstreams) == 0 {
@@ -57,7 +56,7 @@ func parseNginxDump(dump string) []*agentpb.ProxyRouteInfo {
 			Paths:     paths,
 			Upstreams: serverUpstreams,
 			Tls:       tls,
-			Status:    "healthy",
+			Status:    health(serverUpstreams),
 			Provider:  "nginx",
 		})
 	}
@@ -74,9 +73,13 @@ func parseNginxDump(dump string) []*agentpb.ProxyRouteInfo {
 			pendingUpstream = strings.TrimSpace(pendingUpstream)
 			upstreams[pendingUpstream] = nil
 			upstreamDepth = depth
-		case upstreamDepth >= 0 && strings.HasPrefix(line, "server "):
+		case strings.HasPrefix(line, "server ") && upstreamDepth >= 0:
 			addr := strings.TrimSuffix(strings.TrimPrefix(line, "server "), ";")
-			upstreams[pendingUpstream] = append(upstreams[pendingUpstream], strings.Fields(addr)[0])
+			fields := strings.Fields(addr)
+			if len(fields) == 0 || serverDisabled(fields[1:], "backup", "down") {
+				break
+			}
+			upstreams[pendingUpstream] = append(upstreams[pendingUpstream], fields[0])
 		case line == "server {":
 			serverDepth = depth
 			hosts = nil
@@ -101,26 +104,31 @@ func parseNginxDump(dump string) []*agentpb.ProxyRouteInfo {
 			locationDepth = depth
 			locationPath = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(line, "location "), "{"))
 			locationUpstreams = nil
+			locationProxyPass = false
 		case strings.HasPrefix(line, "proxy_pass ") && locationDepth >= 0:
 			target := strings.TrimSuffix(strings.TrimPrefix(line, "proxy_pass "), ";")
-			locationUpstreams = append(locationUpstreams, redactUpstream(resolveNginxUpstream(target, upstreams)))
+			locationProxyPass = true
+			if resolved := resolveNginxUpstream(target, upstreams); resolved != "" {
+				locationUpstreams = append(locationUpstreams, redactUpstream(resolved))
+			}
 		case line == "}":
 			closingDepth := depth - 1
 			switch {
 			case locationDepth >= 0 && closingDepth == locationDepth:
-				if len(locationUpstreams) > 0 {
+				if locationProxyPass {
 					routes = append(routes, &agentpb.ProxyRouteInfo{
 						Name:      routeName(hosts, "nginx"),
 						Hosts:     hosts,
 						Paths:     []string{locationPath},
 						Upstreams: locationUpstreams,
 						Tls:       tls,
-						Status:    "healthy",
+						Status:    health(locationUpstreams),
 						Provider:  "nginx",
 					})
 				}
 				locationDepth = -1
 				locationUpstreams = nil
+				locationProxyPass = false
 			case serverDepth >= 0 && closingDepth == serverDepth:
 				if len(routes) == 0 {
 					emitServerRoute()
@@ -147,7 +155,7 @@ func resolveNginxUpstream(target string, upstreams map[string][]string) string {
 	name := strings.TrimPrefix(target, "http://")
 	name = strings.TrimPrefix(name, "https://")
 	name = strings.TrimSuffix(name, "/")
-	if servers, ok := upstreams[name]; ok && len(servers) > 0 {
+	if servers, ok := upstreams[name]; ok {
 		return strings.Join(servers, ",")
 	}
 	return target

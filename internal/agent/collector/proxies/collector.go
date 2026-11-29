@@ -139,9 +139,10 @@ func (c *Collector) Collect(ctx context.Context) ([]*agentpb.ProxyInstanceInfo, 
 	}
 
 	instances := make([]*agentpb.ProxyInstanceInfo, 0, 4)
+	health := c.routeHealth(ctx)
 
 	if app := findApp(apps, "nginx"); app != nil {
-		instances = append(instances, c.collectNginx(ctx, *app))
+		instances = append(instances, c.collectNginx(ctx, *app, health))
 	}
 	if app := findApp(apps, "caddy"); app != nil {
 		instances = append(instances, c.collectCaddy(ctx, *app))
