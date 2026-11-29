@@ -3557,6 +3557,7 @@ type CreateVolumeRequest struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Driver        string                 `protobuf:"bytes,2,opt,name=driver,proto3" json:"driver,omitempty"`
 	Labels        map[string]string      `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DriverOpts    map[string]string      `protobuf:"bytes,4,rep,name=driver_opts,json=driverOpts,proto3" json:"driver_opts,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3608,6 +3609,13 @@ func (x *CreateVolumeRequest) GetDriver() string {
 func (x *CreateVolumeRequest) GetLabels() map[string]string {
 	if x != nil {
 		return x.Labels
+	}
+	return nil
+}
+
+func (x *CreateVolumeRequest) GetDriverOpts() map[string]string {
+	if x != nil {
+		return x.DriverOpts
 	}
 	return nil
 }
@@ -8900,12 +8908,17 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\x05force\x18\x03 \x01(\bR\x05force\"K\n" +
 	"\x19NetworkDisconnectResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error\"\xc9\x01\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xe2\x02\n" +
 	"\x13CreateVolumeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12K\n" +
-	"\x06labels\x18\x03 \x03(\v23.dockeeper.agent.v1.CreateVolumeRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x03 \x03(\v23.dockeeper.agent.v1.CreateVolumeRequest.LabelsEntryR\x06labels\x12X\n" +
+	"\vdriver_opts\x18\x04 \x03(\v27.dockeeper.agent.v1.CreateVolumeRequest.DriverOptsEntryR\n" +
+	"driverOpts\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +
+	"\x0fDriverOptsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"Z\n" +
 	"\x14CreateVolumeResponse\x12\x12\n" +
@@ -9404,7 +9417,7 @@ func file_dockeeper_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_dockeeper_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_dockeeper_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 115)
+var file_dockeeper_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 116)
 var file_dockeeper_agent_v1_agent_proto_goTypes = []any{
 	(CommandType)(0),                       // 0: dockeeper.agent.v1.CommandType
 	(DataStreamType)(0),                    // 1: dockeeper.agent.v1.DataStreamType
@@ -9521,23 +9534,24 @@ var file_dockeeper_agent_v1_agent_proto_goTypes = []any{
 	nil,                                    // 112: dockeeper.agent.v1.ExecuteCommandRequest.ParamsEntry
 	nil,                                    // 113: dockeeper.agent.v1.CreateNetworkRequest.LabelsEntry
 	nil,                                    // 114: dockeeper.agent.v1.CreateVolumeRequest.LabelsEntry
-	nil,                                    // 115: dockeeper.agent.v1.InspectVolumeResponse.LabelsEntry
-	nil,                                    // 116: dockeeper.agent.v1.HostHealthCheckCommand.HeadersEntry
-	(*timestamppb.Timestamp)(nil),          // 117: google.protobuf.Timestamp
+	nil,                                    // 115: dockeeper.agent.v1.CreateVolumeRequest.DriverOptsEntry
+	nil,                                    // 116: dockeeper.agent.v1.InspectVolumeResponse.LabelsEntry
+	nil,                                    // 117: dockeeper.agent.v1.HostHealthCheckCommand.HeadersEntry
+	(*timestamppb.Timestamp)(nil),          // 118: google.protobuf.Timestamp
 }
 var file_dockeeper_agent_v1_agent_proto_depIdxs = []int32{
 	2,   // 0: dockeeper.agent.v1.EnrollRequest.info:type_name -> dockeeper.agent.v1.ServerInfo
-	117, // 1: dockeeper.agent.v1.EnrollResponse.cert_expires_at:type_name -> google.protobuf.Timestamp
-	117, // 2: dockeeper.agent.v1.RenewCertResponse.expires_at:type_name -> google.protobuf.Timestamp
-	117, // 3: dockeeper.agent.v1.StreamMetricsRequest.timestamp:type_name -> google.protobuf.Timestamp
+	118, // 1: dockeeper.agent.v1.EnrollResponse.cert_expires_at:type_name -> google.protobuf.Timestamp
+	118, // 2: dockeeper.agent.v1.RenewCertResponse.expires_at:type_name -> google.protobuf.Timestamp
+	118, // 3: dockeeper.agent.v1.StreamMetricsRequest.timestamp:type_name -> google.protobuf.Timestamp
 	8,   // 4: dockeeper.agent.v1.StreamMetricsRequest.temperatures:type_name -> dockeeper.agent.v1.TemperatureSensor
 	9,   // 5: dockeeper.agent.v1.StreamMetricsRequest.partitions:type_name -> dockeeper.agent.v1.DiskPartition
-	117, // 6: dockeeper.agent.v1.StreamContainerMetricsRequest.timestamp:type_name -> google.protobuf.Timestamp
+	118, // 6: dockeeper.agent.v1.StreamContainerMetricsRequest.timestamp:type_name -> google.protobuf.Timestamp
 	13,  // 7: dockeeper.agent.v1.ContainerInfo.resource_limits:type_name -> dockeeper.agent.v1.ResourceLimits
-	117, // 8: dockeeper.agent.v1.ContainerInfo.created_at:type_name -> google.protobuf.Timestamp
-	117, // 9: dockeeper.agent.v1.ContainerInfo.started_at:type_name -> google.protobuf.Timestamp
+	118, // 8: dockeeper.agent.v1.ContainerInfo.created_at:type_name -> google.protobuf.Timestamp
+	118, // 9: dockeeper.agent.v1.ContainerInfo.started_at:type_name -> google.protobuf.Timestamp
 	14,  // 10: dockeeper.agent.v1.ReportContainersRequest.containers:type_name -> dockeeper.agent.v1.ContainerInfo
-	117, // 11: dockeeper.agent.v1.ImageInfo.created_at:type_name -> google.protobuf.Timestamp
+	118, // 11: dockeeper.agent.v1.ImageInfo.created_at:type_name -> google.protobuf.Timestamp
 	17,  // 12: dockeeper.agent.v1.ReportImagesRequest.images:type_name -> dockeeper.agent.v1.ImageInfo
 	20,  // 13: dockeeper.agent.v1.ReportNetworksRequest.networks:type_name -> dockeeper.agent.v1.NetworkInfo
 	23,  // 14: dockeeper.agent.v1.ReportVolumesRequest.volumes:type_name -> dockeeper.agent.v1.VolumeInfo
@@ -9545,164 +9559,165 @@ var file_dockeeper_agent_v1_agent_proto_depIdxs = []int32{
 	112, // 16: dockeeper.agent.v1.ExecuteCommandRequest.params:type_name -> dockeeper.agent.v1.ExecuteCommandRequest.ParamsEntry
 	28,  // 17: dockeeper.agent.v1.ExecRequest.start:type_name -> dockeeper.agent.v1.ExecStart
 	29,  // 18: dockeeper.agent.v1.ExecRequest.resize:type_name -> dockeeper.agent.v1.ExecResize
-	117, // 19: dockeeper.agent.v1.StreamLogsResponse.timestamp:type_name -> google.protobuf.Timestamp
+	118, // 19: dockeeper.agent.v1.StreamLogsResponse.timestamp:type_name -> google.protobuf.Timestamp
 	113, // 20: dockeeper.agent.v1.CreateNetworkRequest.labels:type_name -> dockeeper.agent.v1.CreateNetworkRequest.LabelsEntry
 	114, // 21: dockeeper.agent.v1.CreateVolumeRequest.labels:type_name -> dockeeper.agent.v1.CreateVolumeRequest.LabelsEntry
-	115, // 22: dockeeper.agent.v1.InspectVolumeResponse.labels:type_name -> dockeeper.agent.v1.InspectVolumeResponse.LabelsEntry
-	58,  // 23: dockeeper.agent.v1.BackupVolumeRequest.s3:type_name -> dockeeper.agent.v1.S3Config
-	58,  // 24: dockeeper.agent.v1.RestoreVolumeRequest.s3:type_name -> dockeeper.agent.v1.S3Config
-	58,  // 25: dockeeper.agent.v1.BackupAppRequest.s3:type_name -> dockeeper.agent.v1.S3Config
-	58,  // 26: dockeeper.agent.v1.RestoreAppRequest.s3:type_name -> dockeeper.agent.v1.S3Config
-	64,  // 27: dockeeper.agent.v1.ReportTraefikRoutesRequest.routes:type_name -> dockeeper.agent.v1.TraefikRouteInfo
-	77,  // 28: dockeeper.agent.v1.OpenChannelRequest.init:type_name -> dockeeper.agent.v1.ChannelInit
-	78,  // 29: dockeeper.agent.v1.OpenChannelRequest.heartbeat:type_name -> dockeeper.agent.v1.ChannelHeartbeat
-	80,  // 30: dockeeper.agent.v1.OpenChannelRequest.command_result:type_name -> dockeeper.agent.v1.ChannelCommandResult
-	78,  // 31: dockeeper.agent.v1.OpenChannelResponse.heartbeat:type_name -> dockeeper.agent.v1.ChannelHeartbeat
-	79,  // 32: dockeeper.agent.v1.OpenChannelResponse.command:type_name -> dockeeper.agent.v1.ChannelCommand
-	86,  // 33: dockeeper.agent.v1.OpenChannelResponse.open_data_stream:type_name -> dockeeper.agent.v1.OpenDataStreamSignal
-	88,  // 34: dockeeper.agent.v1.OpenChannelResponse.open_exec_stream:type_name -> dockeeper.agent.v1.OpenExecStreamSignal
-	26,  // 35: dockeeper.agent.v1.ChannelCommand.execute_command:type_name -> dockeeper.agent.v1.ExecuteCommandRequest
-	36,  // 36: dockeeper.agent.v1.ChannelCommand.remove_image:type_name -> dockeeper.agent.v1.ImageRemoveRequest
-	38,  // 37: dockeeper.agent.v1.ChannelCommand.prune_images:type_name -> dockeeper.agent.v1.ImagePruneRequest
-	42,  // 38: dockeeper.agent.v1.ChannelCommand.compose_config:type_name -> dockeeper.agent.v1.ComposeConfigRequest
-	44,  // 39: dockeeper.agent.v1.ChannelCommand.create_network:type_name -> dockeeper.agent.v1.CreateNetworkRequest
-	46,  // 40: dockeeper.agent.v1.ChannelCommand.remove_network:type_name -> dockeeper.agent.v1.RemoveNetworkRequest
-	48,  // 41: dockeeper.agent.v1.ChannelCommand.connect_container:type_name -> dockeeper.agent.v1.NetworkConnectRequest
-	50,  // 42: dockeeper.agent.v1.ChannelCommand.disconnect_container:type_name -> dockeeper.agent.v1.NetworkDisconnectRequest
-	52,  // 43: dockeeper.agent.v1.ChannelCommand.create_volume:type_name -> dockeeper.agent.v1.CreateVolumeRequest
-	54,  // 44: dockeeper.agent.v1.ChannelCommand.remove_volume:type_name -> dockeeper.agent.v1.RemoveVolumeRequest
-	56,  // 45: dockeeper.agent.v1.ChannelCommand.inspect_volume:type_name -> dockeeper.agent.v1.InspectVolumeRequest
-	73,  // 46: dockeeper.agent.v1.ChannelCommand.health_check:type_name -> dockeeper.agent.v1.ExecuteHealthCheckRequest
-	84,  // 47: dockeeper.agent.v1.ChannelCommand.host_health_check:type_name -> dockeeper.agent.v1.HostHealthCheckCommand
-	67,  // 48: dockeeper.agent.v1.ChannelCommand.check_image_digest:type_name -> dockeeper.agent.v1.CheckImageDigestRequest
-	82,  // 49: dockeeper.agent.v1.ChannelCommand.host_app_action:type_name -> dockeeper.agent.v1.HostAppActionCommand
-	27,  // 50: dockeeper.agent.v1.ChannelCommandResult.execute_command:type_name -> dockeeper.agent.v1.ExecuteCommandResponse
-	37,  // 51: dockeeper.agent.v1.ChannelCommandResult.remove_image:type_name -> dockeeper.agent.v1.ImageRemoveResponse
-	39,  // 52: dockeeper.agent.v1.ChannelCommandResult.prune_images:type_name -> dockeeper.agent.v1.ImagePruneResponse
-	43,  // 53: dockeeper.agent.v1.ChannelCommandResult.compose_config:type_name -> dockeeper.agent.v1.ComposeConfigResponse
-	45,  // 54: dockeeper.agent.v1.ChannelCommandResult.create_network:type_name -> dockeeper.agent.v1.CreateNetworkResponse
-	47,  // 55: dockeeper.agent.v1.ChannelCommandResult.remove_network:type_name -> dockeeper.agent.v1.RemoveNetworkResponse
-	49,  // 56: dockeeper.agent.v1.ChannelCommandResult.connect_container:type_name -> dockeeper.agent.v1.NetworkConnectResponse
-	51,  // 57: dockeeper.agent.v1.ChannelCommandResult.disconnect_container:type_name -> dockeeper.agent.v1.NetworkDisconnectResponse
-	53,  // 58: dockeeper.agent.v1.ChannelCommandResult.create_volume:type_name -> dockeeper.agent.v1.CreateVolumeResponse
-	55,  // 59: dockeeper.agent.v1.ChannelCommandResult.remove_volume:type_name -> dockeeper.agent.v1.RemoveVolumeResponse
-	57,  // 60: dockeeper.agent.v1.ChannelCommandResult.inspect_volume:type_name -> dockeeper.agent.v1.InspectVolumeResponse
-	74,  // 61: dockeeper.agent.v1.ChannelCommandResult.health_check:type_name -> dockeeper.agent.v1.ExecuteHealthCheckResponse
-	85,  // 62: dockeeper.agent.v1.ChannelCommandResult.host_health_check:type_name -> dockeeper.agent.v1.HostHealthCheckResult
-	68,  // 63: dockeeper.agent.v1.ChannelCommandResult.check_image_digest:type_name -> dockeeper.agent.v1.CheckImageDigestResponse
-	83,  // 64: dockeeper.agent.v1.ChannelCommandResult.host_app_action:type_name -> dockeeper.agent.v1.HostAppActionResult
-	81,  // 65: dockeeper.agent.v1.ChannelCommandResult.error:type_name -> dockeeper.agent.v1.ChannelCommandError
-	116, // 66: dockeeper.agent.v1.HostHealthCheckCommand.headers:type_name -> dockeeper.agent.v1.HostHealthCheckCommand.HeadersEntry
-	1,   // 67: dockeeper.agent.v1.OpenDataStreamSignal.stream_type:type_name -> dockeeper.agent.v1.DataStreamType
-	32,  // 68: dockeeper.agent.v1.OpenDataStreamSignal.stream_logs:type_name -> dockeeper.agent.v1.StreamLogsRequest
-	34,  // 69: dockeeper.agent.v1.OpenDataStreamSignal.pull_image:type_name -> dockeeper.agent.v1.ImagePullRequest
-	40,  // 70: dockeeper.agent.v1.OpenDataStreamSignal.compose_up:type_name -> dockeeper.agent.v1.ComposeRequest
-	40,  // 71: dockeeper.agent.v1.OpenDataStreamSignal.compose_down:type_name -> dockeeper.agent.v1.ComposeRequest
-	40,  // 72: dockeeper.agent.v1.OpenDataStreamSignal.compose_pull:type_name -> dockeeper.agent.v1.ComposeRequest
-	59,  // 73: dockeeper.agent.v1.OpenDataStreamSignal.backup_volume:type_name -> dockeeper.agent.v1.BackupVolumeRequest
-	60,  // 74: dockeeper.agent.v1.OpenDataStreamSignal.restore_volume:type_name -> dockeeper.agent.v1.RestoreVolumeRequest
-	69,  // 75: dockeeper.agent.v1.OpenDataStreamSignal.container_update:type_name -> dockeeper.agent.v1.ExecuteContainerUpdateRequest
-	87,  // 76: dockeeper.agent.v1.OpenDataStreamSignal.update_binary:type_name -> dockeeper.agent.v1.DataStreamUpdateBinaryParams
-	61,  // 77: dockeeper.agent.v1.OpenDataStreamSignal.backup_app:type_name -> dockeeper.agent.v1.BackupAppRequest
-	62,  // 78: dockeeper.agent.v1.OpenDataStreamSignal.restore_app:type_name -> dockeeper.agent.v1.RestoreAppRequest
-	91,  // 79: dockeeper.agent.v1.OpenDataStreamRequest.text:type_name -> dockeeper.agent.v1.DataStreamText
-	92,  // 80: dockeeper.agent.v1.OpenDataStreamRequest.progress:type_name -> dockeeper.agent.v1.DataStreamProgress
-	93,  // 81: dockeeper.agent.v1.OpenDataStreamRequest.complete:type_name -> dockeeper.agent.v1.DataStreamComplete
-	94,  // 82: dockeeper.agent.v1.OpenDataStreamRequest.error:type_name -> dockeeper.agent.v1.DataStreamError
-	95,  // 83: dockeeper.agent.v1.OpenDataStreamResponse.cancel:type_name -> dockeeper.agent.v1.DataStreamCancel
-	117, // 84: dockeeper.agent.v1.DataStreamText.timestamp:type_name -> google.protobuf.Timestamp
-	100, // 85: dockeeper.agent.v1.OpenExecStreamRequest.exit:type_name -> dockeeper.agent.v1.ExecStreamExit
-	98,  // 86: dockeeper.agent.v1.OpenExecStreamResponse.resize:type_name -> dockeeper.agent.v1.ExecStreamResize
-	99,  // 87: dockeeper.agent.v1.OpenExecStreamResponse.close:type_name -> dockeeper.agent.v1.ExecStreamClose
-	101, // 88: dockeeper.agent.v1.ReportHostInventoryRequest.apps:type_name -> dockeeper.agent.v1.HostApp
-	102, // 89: dockeeper.agent.v1.ReportHostInventoryRequest.processes:type_name -> dockeeper.agent.v1.HostProcess
-	103, // 90: dockeeper.agent.v1.ReportHostInventoryRequest.ports:type_name -> dockeeper.agent.v1.HostPort
-	117, // 91: dockeeper.agent.v1.ReportHostInventoryRequest.collected_at:type_name -> google.protobuf.Timestamp
-	117, // 92: dockeeper.agent.v1.ReportConnectivityRequest.collected_at:type_name -> google.protobuf.Timestamp
-	108, // 93: dockeeper.agent.v1.ProxyInstanceInfo.routes:type_name -> dockeeper.agent.v1.ProxyRouteInfo
-	109, // 94: dockeeper.agent.v1.ReportProxyInventoryRequest.instances:type_name -> dockeeper.agent.v1.ProxyInstanceInfo
-	117, // 95: dockeeper.agent.v1.ReportProxyInventoryRequest.collected_at:type_name -> google.protobuf.Timestamp
-	3,   // 96: dockeeper.agent.v1.AgentEnrollmentService.Enroll:input_type -> dockeeper.agent.v1.EnrollRequest
-	5,   // 97: dockeeper.agent.v1.AgentEnrollmentService.RenewCert:input_type -> dockeeper.agent.v1.RenewCertRequest
-	7,   // 98: dockeeper.agent.v1.AgentMetricsService.StreamMetrics:input_type -> dockeeper.agent.v1.StreamMetricsRequest
-	11,  // 99: dockeeper.agent.v1.AgentMetricsService.StreamContainerMetrics:input_type -> dockeeper.agent.v1.StreamContainerMetricsRequest
-	15,  // 100: dockeeper.agent.v1.AgentDiscoveryService.ReportContainers:input_type -> dockeeper.agent.v1.ReportContainersRequest
-	18,  // 101: dockeeper.agent.v1.AgentDiscoveryService.ReportImages:input_type -> dockeeper.agent.v1.ReportImagesRequest
-	21,  // 102: dockeeper.agent.v1.AgentDiscoveryService.ReportNetworks:input_type -> dockeeper.agent.v1.ReportNetworksRequest
-	24,  // 103: dockeeper.agent.v1.AgentDiscoveryService.ReportVolumes:input_type -> dockeeper.agent.v1.ReportVolumesRequest
-	26,  // 104: dockeeper.agent.v1.AgentCommandsService.ExecuteCommand:input_type -> dockeeper.agent.v1.ExecuteCommandRequest
-	30,  // 105: dockeeper.agent.v1.AgentExecService.Exec:input_type -> dockeeper.agent.v1.ExecRequest
-	32,  // 106: dockeeper.agent.v1.AgentLogsService.StreamLogs:input_type -> dockeeper.agent.v1.StreamLogsRequest
-	34,  // 107: dockeeper.agent.v1.AgentImageService.PullImage:input_type -> dockeeper.agent.v1.ImagePullRequest
-	36,  // 108: dockeeper.agent.v1.AgentImageService.RemoveImage:input_type -> dockeeper.agent.v1.ImageRemoveRequest
-	38,  // 109: dockeeper.agent.v1.AgentImageService.PruneImages:input_type -> dockeeper.agent.v1.ImagePruneRequest
-	40,  // 110: dockeeper.agent.v1.AgentComposeService.ComposeUp:input_type -> dockeeper.agent.v1.ComposeRequest
-	40,  // 111: dockeeper.agent.v1.AgentComposeService.ComposeDown:input_type -> dockeeper.agent.v1.ComposeRequest
-	40,  // 112: dockeeper.agent.v1.AgentComposeService.ComposePull:input_type -> dockeeper.agent.v1.ComposeRequest
-	42,  // 113: dockeeper.agent.v1.AgentComposeService.ComposeConfig:input_type -> dockeeper.agent.v1.ComposeConfigRequest
-	44,  // 114: dockeeper.agent.v1.AgentNetworkService.CreateNetwork:input_type -> dockeeper.agent.v1.CreateNetworkRequest
-	46,  // 115: dockeeper.agent.v1.AgentNetworkService.RemoveNetwork:input_type -> dockeeper.agent.v1.RemoveNetworkRequest
-	48,  // 116: dockeeper.agent.v1.AgentNetworkService.ConnectContainer:input_type -> dockeeper.agent.v1.NetworkConnectRequest
-	50,  // 117: dockeeper.agent.v1.AgentNetworkService.DisconnectContainer:input_type -> dockeeper.agent.v1.NetworkDisconnectRequest
-	52,  // 118: dockeeper.agent.v1.AgentVolumeService.CreateVolume:input_type -> dockeeper.agent.v1.CreateVolumeRequest
-	54,  // 119: dockeeper.agent.v1.AgentVolumeService.RemoveVolume:input_type -> dockeeper.agent.v1.RemoveVolumeRequest
-	56,  // 120: dockeeper.agent.v1.AgentVolumeService.InspectVolume:input_type -> dockeeper.agent.v1.InspectVolumeRequest
-	59,  // 121: dockeeper.agent.v1.AgentBackupService.BackupVolume:input_type -> dockeeper.agent.v1.BackupVolumeRequest
-	60,  // 122: dockeeper.agent.v1.AgentBackupService.RestoreVolume:input_type -> dockeeper.agent.v1.RestoreVolumeRequest
-	65,  // 123: dockeeper.agent.v1.AgentTraefikService.ReportTraefikRoutes:input_type -> dockeeper.agent.v1.ReportTraefikRoutesRequest
-	67,  // 124: dockeeper.agent.v1.AgentUpdateService.CheckImageDigest:input_type -> dockeeper.agent.v1.CheckImageDigestRequest
-	69,  // 125: dockeeper.agent.v1.AgentUpdateService.ExecuteContainerUpdate:input_type -> dockeeper.agent.v1.ExecuteContainerUpdateRequest
-	71,  // 126: dockeeper.agent.v1.AgentUpdateService.UpdateAgentBinary:input_type -> dockeeper.agent.v1.UpdateBinaryChunk
-	73,  // 127: dockeeper.agent.v1.AgentHealthService.ExecuteHealthCheck:input_type -> dockeeper.agent.v1.ExecuteHealthCheckRequest
-	75,  // 128: dockeeper.agent.v1.AgentCommandChannelService.OpenChannel:input_type -> dockeeper.agent.v1.OpenChannelRequest
-	89,  // 129: dockeeper.agent.v1.AgentDataStreamService.OpenDataStream:input_type -> dockeeper.agent.v1.OpenDataStreamRequest
-	96,  // 130: dockeeper.agent.v1.AgentExecStreamService.OpenExecStream:input_type -> dockeeper.agent.v1.OpenExecStreamRequest
-	104, // 131: dockeeper.agent.v1.AgentHostService.ReportHostInventory:input_type -> dockeeper.agent.v1.ReportHostInventoryRequest
-	106, // 132: dockeeper.agent.v1.AgentHostService.ReportConnectivity:input_type -> dockeeper.agent.v1.ReportConnectivityRequest
-	110, // 133: dockeeper.agent.v1.AgentHostService.ReportProxyInventory:input_type -> dockeeper.agent.v1.ReportProxyInventoryRequest
-	4,   // 134: dockeeper.agent.v1.AgentEnrollmentService.Enroll:output_type -> dockeeper.agent.v1.EnrollResponse
-	6,   // 135: dockeeper.agent.v1.AgentEnrollmentService.RenewCert:output_type -> dockeeper.agent.v1.RenewCertResponse
-	10,  // 136: dockeeper.agent.v1.AgentMetricsService.StreamMetrics:output_type -> dockeeper.agent.v1.StreamMetricsResponse
-	12,  // 137: dockeeper.agent.v1.AgentMetricsService.StreamContainerMetrics:output_type -> dockeeper.agent.v1.StreamContainerMetricsResponse
-	16,  // 138: dockeeper.agent.v1.AgentDiscoveryService.ReportContainers:output_type -> dockeeper.agent.v1.ReportContainersResponse
-	19,  // 139: dockeeper.agent.v1.AgentDiscoveryService.ReportImages:output_type -> dockeeper.agent.v1.ReportImagesResponse
-	22,  // 140: dockeeper.agent.v1.AgentDiscoveryService.ReportNetworks:output_type -> dockeeper.agent.v1.ReportNetworksResponse
-	25,  // 141: dockeeper.agent.v1.AgentDiscoveryService.ReportVolumes:output_type -> dockeeper.agent.v1.ReportVolumesResponse
-	27,  // 142: dockeeper.agent.v1.AgentCommandsService.ExecuteCommand:output_type -> dockeeper.agent.v1.ExecuteCommandResponse
-	31,  // 143: dockeeper.agent.v1.AgentExecService.Exec:output_type -> dockeeper.agent.v1.ExecResponse
-	33,  // 144: dockeeper.agent.v1.AgentLogsService.StreamLogs:output_type -> dockeeper.agent.v1.StreamLogsResponse
-	35,  // 145: dockeeper.agent.v1.AgentImageService.PullImage:output_type -> dockeeper.agent.v1.ImagePullProgress
-	37,  // 146: dockeeper.agent.v1.AgentImageService.RemoveImage:output_type -> dockeeper.agent.v1.ImageRemoveResponse
-	39,  // 147: dockeeper.agent.v1.AgentImageService.PruneImages:output_type -> dockeeper.agent.v1.ImagePruneResponse
-	41,  // 148: dockeeper.agent.v1.AgentComposeService.ComposeUp:output_type -> dockeeper.agent.v1.ComposeOutput
-	41,  // 149: dockeeper.agent.v1.AgentComposeService.ComposeDown:output_type -> dockeeper.agent.v1.ComposeOutput
-	41,  // 150: dockeeper.agent.v1.AgentComposeService.ComposePull:output_type -> dockeeper.agent.v1.ComposeOutput
-	43,  // 151: dockeeper.agent.v1.AgentComposeService.ComposeConfig:output_type -> dockeeper.agent.v1.ComposeConfigResponse
-	45,  // 152: dockeeper.agent.v1.AgentNetworkService.CreateNetwork:output_type -> dockeeper.agent.v1.CreateNetworkResponse
-	47,  // 153: dockeeper.agent.v1.AgentNetworkService.RemoveNetwork:output_type -> dockeeper.agent.v1.RemoveNetworkResponse
-	49,  // 154: dockeeper.agent.v1.AgentNetworkService.ConnectContainer:output_type -> dockeeper.agent.v1.NetworkConnectResponse
-	51,  // 155: dockeeper.agent.v1.AgentNetworkService.DisconnectContainer:output_type -> dockeeper.agent.v1.NetworkDisconnectResponse
-	53,  // 156: dockeeper.agent.v1.AgentVolumeService.CreateVolume:output_type -> dockeeper.agent.v1.CreateVolumeResponse
-	55,  // 157: dockeeper.agent.v1.AgentVolumeService.RemoveVolume:output_type -> dockeeper.agent.v1.RemoveVolumeResponse
-	57,  // 158: dockeeper.agent.v1.AgentVolumeService.InspectVolume:output_type -> dockeeper.agent.v1.InspectVolumeResponse
-	63,  // 159: dockeeper.agent.v1.AgentBackupService.BackupVolume:output_type -> dockeeper.agent.v1.BackupProgress
-	63,  // 160: dockeeper.agent.v1.AgentBackupService.RestoreVolume:output_type -> dockeeper.agent.v1.BackupProgress
-	66,  // 161: dockeeper.agent.v1.AgentTraefikService.ReportTraefikRoutes:output_type -> dockeeper.agent.v1.ReportTraefikRoutesResponse
-	68,  // 162: dockeeper.agent.v1.AgentUpdateService.CheckImageDigest:output_type -> dockeeper.agent.v1.CheckImageDigestResponse
-	70,  // 163: dockeeper.agent.v1.AgentUpdateService.ExecuteContainerUpdate:output_type -> dockeeper.agent.v1.ContainerUpdateProgress
-	72,  // 164: dockeeper.agent.v1.AgentUpdateService.UpdateAgentBinary:output_type -> dockeeper.agent.v1.UpdateBinaryResponse
-	74,  // 165: dockeeper.agent.v1.AgentHealthService.ExecuteHealthCheck:output_type -> dockeeper.agent.v1.ExecuteHealthCheckResponse
-	76,  // 166: dockeeper.agent.v1.AgentCommandChannelService.OpenChannel:output_type -> dockeeper.agent.v1.OpenChannelResponse
-	90,  // 167: dockeeper.agent.v1.AgentDataStreamService.OpenDataStream:output_type -> dockeeper.agent.v1.OpenDataStreamResponse
-	97,  // 168: dockeeper.agent.v1.AgentExecStreamService.OpenExecStream:output_type -> dockeeper.agent.v1.OpenExecStreamResponse
-	105, // 169: dockeeper.agent.v1.AgentHostService.ReportHostInventory:output_type -> dockeeper.agent.v1.ReportHostInventoryResponse
-	107, // 170: dockeeper.agent.v1.AgentHostService.ReportConnectivity:output_type -> dockeeper.agent.v1.ReportConnectivityResponse
-	111, // 171: dockeeper.agent.v1.AgentHostService.ReportProxyInventory:output_type -> dockeeper.agent.v1.ReportProxyInventoryResponse
-	134, // [134:172] is the sub-list for method output_type
-	96,  // [96:134] is the sub-list for method input_type
-	96,  // [96:96] is the sub-list for extension type_name
-	96,  // [96:96] is the sub-list for extension extendee
-	0,   // [0:96] is the sub-list for field type_name
+	115, // 22: dockeeper.agent.v1.CreateVolumeRequest.driver_opts:type_name -> dockeeper.agent.v1.CreateVolumeRequest.DriverOptsEntry
+	116, // 23: dockeeper.agent.v1.InspectVolumeResponse.labels:type_name -> dockeeper.agent.v1.InspectVolumeResponse.LabelsEntry
+	58,  // 24: dockeeper.agent.v1.BackupVolumeRequest.s3:type_name -> dockeeper.agent.v1.S3Config
+	58,  // 25: dockeeper.agent.v1.RestoreVolumeRequest.s3:type_name -> dockeeper.agent.v1.S3Config
+	58,  // 26: dockeeper.agent.v1.BackupAppRequest.s3:type_name -> dockeeper.agent.v1.S3Config
+	58,  // 27: dockeeper.agent.v1.RestoreAppRequest.s3:type_name -> dockeeper.agent.v1.S3Config
+	64,  // 28: dockeeper.agent.v1.ReportTraefikRoutesRequest.routes:type_name -> dockeeper.agent.v1.TraefikRouteInfo
+	77,  // 29: dockeeper.agent.v1.OpenChannelRequest.init:type_name -> dockeeper.agent.v1.ChannelInit
+	78,  // 30: dockeeper.agent.v1.OpenChannelRequest.heartbeat:type_name -> dockeeper.agent.v1.ChannelHeartbeat
+	80,  // 31: dockeeper.agent.v1.OpenChannelRequest.command_result:type_name -> dockeeper.agent.v1.ChannelCommandResult
+	78,  // 32: dockeeper.agent.v1.OpenChannelResponse.heartbeat:type_name -> dockeeper.agent.v1.ChannelHeartbeat
+	79,  // 33: dockeeper.agent.v1.OpenChannelResponse.command:type_name -> dockeeper.agent.v1.ChannelCommand
+	86,  // 34: dockeeper.agent.v1.OpenChannelResponse.open_data_stream:type_name -> dockeeper.agent.v1.OpenDataStreamSignal
+	88,  // 35: dockeeper.agent.v1.OpenChannelResponse.open_exec_stream:type_name -> dockeeper.agent.v1.OpenExecStreamSignal
+	26,  // 36: dockeeper.agent.v1.ChannelCommand.execute_command:type_name -> dockeeper.agent.v1.ExecuteCommandRequest
+	36,  // 37: dockeeper.agent.v1.ChannelCommand.remove_image:type_name -> dockeeper.agent.v1.ImageRemoveRequest
+	38,  // 38: dockeeper.agent.v1.ChannelCommand.prune_images:type_name -> dockeeper.agent.v1.ImagePruneRequest
+	42,  // 39: dockeeper.agent.v1.ChannelCommand.compose_config:type_name -> dockeeper.agent.v1.ComposeConfigRequest
+	44,  // 40: dockeeper.agent.v1.ChannelCommand.create_network:type_name -> dockeeper.agent.v1.CreateNetworkRequest
+	46,  // 41: dockeeper.agent.v1.ChannelCommand.remove_network:type_name -> dockeeper.agent.v1.RemoveNetworkRequest
+	48,  // 42: dockeeper.agent.v1.ChannelCommand.connect_container:type_name -> dockeeper.agent.v1.NetworkConnectRequest
+	50,  // 43: dockeeper.agent.v1.ChannelCommand.disconnect_container:type_name -> dockeeper.agent.v1.NetworkDisconnectRequest
+	52,  // 44: dockeeper.agent.v1.ChannelCommand.create_volume:type_name -> dockeeper.agent.v1.CreateVolumeRequest
+	54,  // 45: dockeeper.agent.v1.ChannelCommand.remove_volume:type_name -> dockeeper.agent.v1.RemoveVolumeRequest
+	56,  // 46: dockeeper.agent.v1.ChannelCommand.inspect_volume:type_name -> dockeeper.agent.v1.InspectVolumeRequest
+	73,  // 47: dockeeper.agent.v1.ChannelCommand.health_check:type_name -> dockeeper.agent.v1.ExecuteHealthCheckRequest
+	84,  // 48: dockeeper.agent.v1.ChannelCommand.host_health_check:type_name -> dockeeper.agent.v1.HostHealthCheckCommand
+	67,  // 49: dockeeper.agent.v1.ChannelCommand.check_image_digest:type_name -> dockeeper.agent.v1.CheckImageDigestRequest
+	82,  // 50: dockeeper.agent.v1.ChannelCommand.host_app_action:type_name -> dockeeper.agent.v1.HostAppActionCommand
+	27,  // 51: dockeeper.agent.v1.ChannelCommandResult.execute_command:type_name -> dockeeper.agent.v1.ExecuteCommandResponse
+	37,  // 52: dockeeper.agent.v1.ChannelCommandResult.remove_image:type_name -> dockeeper.agent.v1.ImageRemoveResponse
+	39,  // 53: dockeeper.agent.v1.ChannelCommandResult.prune_images:type_name -> dockeeper.agent.v1.ImagePruneResponse
+	43,  // 54: dockeeper.agent.v1.ChannelCommandResult.compose_config:type_name -> dockeeper.agent.v1.ComposeConfigResponse
+	45,  // 55: dockeeper.agent.v1.ChannelCommandResult.create_network:type_name -> dockeeper.agent.v1.CreateNetworkResponse
+	47,  // 56: dockeeper.agent.v1.ChannelCommandResult.remove_network:type_name -> dockeeper.agent.v1.RemoveNetworkResponse
+	49,  // 57: dockeeper.agent.v1.ChannelCommandResult.connect_container:type_name -> dockeeper.agent.v1.NetworkConnectResponse
+	51,  // 58: dockeeper.agent.v1.ChannelCommandResult.disconnect_container:type_name -> dockeeper.agent.v1.NetworkDisconnectResponse
+	53,  // 59: dockeeper.agent.v1.ChannelCommandResult.create_volume:type_name -> dockeeper.agent.v1.CreateVolumeResponse
+	55,  // 60: dockeeper.agent.v1.ChannelCommandResult.remove_volume:type_name -> dockeeper.agent.v1.RemoveVolumeResponse
+	57,  // 61: dockeeper.agent.v1.ChannelCommandResult.inspect_volume:type_name -> dockeeper.agent.v1.InspectVolumeResponse
+	74,  // 62: dockeeper.agent.v1.ChannelCommandResult.health_check:type_name -> dockeeper.agent.v1.ExecuteHealthCheckResponse
+	85,  // 63: dockeeper.agent.v1.ChannelCommandResult.host_health_check:type_name -> dockeeper.agent.v1.HostHealthCheckResult
+	68,  // 64: dockeeper.agent.v1.ChannelCommandResult.check_image_digest:type_name -> dockeeper.agent.v1.CheckImageDigestResponse
+	83,  // 65: dockeeper.agent.v1.ChannelCommandResult.host_app_action:type_name -> dockeeper.agent.v1.HostAppActionResult
+	81,  // 66: dockeeper.agent.v1.ChannelCommandResult.error:type_name -> dockeeper.agent.v1.ChannelCommandError
+	117, // 67: dockeeper.agent.v1.HostHealthCheckCommand.headers:type_name -> dockeeper.agent.v1.HostHealthCheckCommand.HeadersEntry
+	1,   // 68: dockeeper.agent.v1.OpenDataStreamSignal.stream_type:type_name -> dockeeper.agent.v1.DataStreamType
+	32,  // 69: dockeeper.agent.v1.OpenDataStreamSignal.stream_logs:type_name -> dockeeper.agent.v1.StreamLogsRequest
+	34,  // 70: dockeeper.agent.v1.OpenDataStreamSignal.pull_image:type_name -> dockeeper.agent.v1.ImagePullRequest
+	40,  // 71: dockeeper.agent.v1.OpenDataStreamSignal.compose_up:type_name -> dockeeper.agent.v1.ComposeRequest
+	40,  // 72: dockeeper.agent.v1.OpenDataStreamSignal.compose_down:type_name -> dockeeper.agent.v1.ComposeRequest
+	40,  // 73: dockeeper.agent.v1.OpenDataStreamSignal.compose_pull:type_name -> dockeeper.agent.v1.ComposeRequest
+	59,  // 74: dockeeper.agent.v1.OpenDataStreamSignal.backup_volume:type_name -> dockeeper.agent.v1.BackupVolumeRequest
+	60,  // 75: dockeeper.agent.v1.OpenDataStreamSignal.restore_volume:type_name -> dockeeper.agent.v1.RestoreVolumeRequest
+	69,  // 76: dockeeper.agent.v1.OpenDataStreamSignal.container_update:type_name -> dockeeper.agent.v1.ExecuteContainerUpdateRequest
+	87,  // 77: dockeeper.agent.v1.OpenDataStreamSignal.update_binary:type_name -> dockeeper.agent.v1.DataStreamUpdateBinaryParams
+	61,  // 78: dockeeper.agent.v1.OpenDataStreamSignal.backup_app:type_name -> dockeeper.agent.v1.BackupAppRequest
+	62,  // 79: dockeeper.agent.v1.OpenDataStreamSignal.restore_app:type_name -> dockeeper.agent.v1.RestoreAppRequest
+	91,  // 80: dockeeper.agent.v1.OpenDataStreamRequest.text:type_name -> dockeeper.agent.v1.DataStreamText
+	92,  // 81: dockeeper.agent.v1.OpenDataStreamRequest.progress:type_name -> dockeeper.agent.v1.DataStreamProgress
+	93,  // 82: dockeeper.agent.v1.OpenDataStreamRequest.complete:type_name -> dockeeper.agent.v1.DataStreamComplete
+	94,  // 83: dockeeper.agent.v1.OpenDataStreamRequest.error:type_name -> dockeeper.agent.v1.DataStreamError
+	95,  // 84: dockeeper.agent.v1.OpenDataStreamResponse.cancel:type_name -> dockeeper.agent.v1.DataStreamCancel
+	118, // 85: dockeeper.agent.v1.DataStreamText.timestamp:type_name -> google.protobuf.Timestamp
+	100, // 86: dockeeper.agent.v1.OpenExecStreamRequest.exit:type_name -> dockeeper.agent.v1.ExecStreamExit
+	98,  // 87: dockeeper.agent.v1.OpenExecStreamResponse.resize:type_name -> dockeeper.agent.v1.ExecStreamResize
+	99,  // 88: dockeeper.agent.v1.OpenExecStreamResponse.close:type_name -> dockeeper.agent.v1.ExecStreamClose
+	101, // 89: dockeeper.agent.v1.ReportHostInventoryRequest.apps:type_name -> dockeeper.agent.v1.HostApp
+	102, // 90: dockeeper.agent.v1.ReportHostInventoryRequest.processes:type_name -> dockeeper.agent.v1.HostProcess
+	103, // 91: dockeeper.agent.v1.ReportHostInventoryRequest.ports:type_name -> dockeeper.agent.v1.HostPort
+	118, // 92: dockeeper.agent.v1.ReportHostInventoryRequest.collected_at:type_name -> google.protobuf.Timestamp
+	118, // 93: dockeeper.agent.v1.ReportConnectivityRequest.collected_at:type_name -> google.protobuf.Timestamp
+	108, // 94: dockeeper.agent.v1.ProxyInstanceInfo.routes:type_name -> dockeeper.agent.v1.ProxyRouteInfo
+	109, // 95: dockeeper.agent.v1.ReportProxyInventoryRequest.instances:type_name -> dockeeper.agent.v1.ProxyInstanceInfo
+	118, // 96: dockeeper.agent.v1.ReportProxyInventoryRequest.collected_at:type_name -> google.protobuf.Timestamp
+	3,   // 97: dockeeper.agent.v1.AgentEnrollmentService.Enroll:input_type -> dockeeper.agent.v1.EnrollRequest
+	5,   // 98: dockeeper.agent.v1.AgentEnrollmentService.RenewCert:input_type -> dockeeper.agent.v1.RenewCertRequest
+	7,   // 99: dockeeper.agent.v1.AgentMetricsService.StreamMetrics:input_type -> dockeeper.agent.v1.StreamMetricsRequest
+	11,  // 100: dockeeper.agent.v1.AgentMetricsService.StreamContainerMetrics:input_type -> dockeeper.agent.v1.StreamContainerMetricsRequest
+	15,  // 101: dockeeper.agent.v1.AgentDiscoveryService.ReportContainers:input_type -> dockeeper.agent.v1.ReportContainersRequest
+	18,  // 102: dockeeper.agent.v1.AgentDiscoveryService.ReportImages:input_type -> dockeeper.agent.v1.ReportImagesRequest
+	21,  // 103: dockeeper.agent.v1.AgentDiscoveryService.ReportNetworks:input_type -> dockeeper.agent.v1.ReportNetworksRequest
+	24,  // 104: dockeeper.agent.v1.AgentDiscoveryService.ReportVolumes:input_type -> dockeeper.agent.v1.ReportVolumesRequest
+	26,  // 105: dockeeper.agent.v1.AgentCommandsService.ExecuteCommand:input_type -> dockeeper.agent.v1.ExecuteCommandRequest
+	30,  // 106: dockeeper.agent.v1.AgentExecService.Exec:input_type -> dockeeper.agent.v1.ExecRequest
+	32,  // 107: dockeeper.agent.v1.AgentLogsService.StreamLogs:input_type -> dockeeper.agent.v1.StreamLogsRequest
+	34,  // 108: dockeeper.agent.v1.AgentImageService.PullImage:input_type -> dockeeper.agent.v1.ImagePullRequest
+	36,  // 109: dockeeper.agent.v1.AgentImageService.RemoveImage:input_type -> dockeeper.agent.v1.ImageRemoveRequest
+	38,  // 110: dockeeper.agent.v1.AgentImageService.PruneImages:input_type -> dockeeper.agent.v1.ImagePruneRequest
+	40,  // 111: dockeeper.agent.v1.AgentComposeService.ComposeUp:input_type -> dockeeper.agent.v1.ComposeRequest
+	40,  // 112: dockeeper.agent.v1.AgentComposeService.ComposeDown:input_type -> dockeeper.agent.v1.ComposeRequest
+	40,  // 113: dockeeper.agent.v1.AgentComposeService.ComposePull:input_type -> dockeeper.agent.v1.ComposeRequest
+	42,  // 114: dockeeper.agent.v1.AgentComposeService.ComposeConfig:input_type -> dockeeper.agent.v1.ComposeConfigRequest
+	44,  // 115: dockeeper.agent.v1.AgentNetworkService.CreateNetwork:input_type -> dockeeper.agent.v1.CreateNetworkRequest
+	46,  // 116: dockeeper.agent.v1.AgentNetworkService.RemoveNetwork:input_type -> dockeeper.agent.v1.RemoveNetworkRequest
+	48,  // 117: dockeeper.agent.v1.AgentNetworkService.ConnectContainer:input_type -> dockeeper.agent.v1.NetworkConnectRequest
+	50,  // 118: dockeeper.agent.v1.AgentNetworkService.DisconnectContainer:input_type -> dockeeper.agent.v1.NetworkDisconnectRequest
+	52,  // 119: dockeeper.agent.v1.AgentVolumeService.CreateVolume:input_type -> dockeeper.agent.v1.CreateVolumeRequest
+	54,  // 120: dockeeper.agent.v1.AgentVolumeService.RemoveVolume:input_type -> dockeeper.agent.v1.RemoveVolumeRequest
+	56,  // 121: dockeeper.agent.v1.AgentVolumeService.InspectVolume:input_type -> dockeeper.agent.v1.InspectVolumeRequest
+	59,  // 122: dockeeper.agent.v1.AgentBackupService.BackupVolume:input_type -> dockeeper.agent.v1.BackupVolumeRequest
+	60,  // 123: dockeeper.agent.v1.AgentBackupService.RestoreVolume:input_type -> dockeeper.agent.v1.RestoreVolumeRequest
+	65,  // 124: dockeeper.agent.v1.AgentTraefikService.ReportTraefikRoutes:input_type -> dockeeper.agent.v1.ReportTraefikRoutesRequest
+	67,  // 125: dockeeper.agent.v1.AgentUpdateService.CheckImageDigest:input_type -> dockeeper.agent.v1.CheckImageDigestRequest
+	69,  // 126: dockeeper.agent.v1.AgentUpdateService.ExecuteContainerUpdate:input_type -> dockeeper.agent.v1.ExecuteContainerUpdateRequest
+	71,  // 127: dockeeper.agent.v1.AgentUpdateService.UpdateAgentBinary:input_type -> dockeeper.agent.v1.UpdateBinaryChunk
+	73,  // 128: dockeeper.agent.v1.AgentHealthService.ExecuteHealthCheck:input_type -> dockeeper.agent.v1.ExecuteHealthCheckRequest
+	75,  // 129: dockeeper.agent.v1.AgentCommandChannelService.OpenChannel:input_type -> dockeeper.agent.v1.OpenChannelRequest
+	89,  // 130: dockeeper.agent.v1.AgentDataStreamService.OpenDataStream:input_type -> dockeeper.agent.v1.OpenDataStreamRequest
+	96,  // 131: dockeeper.agent.v1.AgentExecStreamService.OpenExecStream:input_type -> dockeeper.agent.v1.OpenExecStreamRequest
+	104, // 132: dockeeper.agent.v1.AgentHostService.ReportHostInventory:input_type -> dockeeper.agent.v1.ReportHostInventoryRequest
+	106, // 133: dockeeper.agent.v1.AgentHostService.ReportConnectivity:input_type -> dockeeper.agent.v1.ReportConnectivityRequest
+	110, // 134: dockeeper.agent.v1.AgentHostService.ReportProxyInventory:input_type -> dockeeper.agent.v1.ReportProxyInventoryRequest
+	4,   // 135: dockeeper.agent.v1.AgentEnrollmentService.Enroll:output_type -> dockeeper.agent.v1.EnrollResponse
+	6,   // 136: dockeeper.agent.v1.AgentEnrollmentService.RenewCert:output_type -> dockeeper.agent.v1.RenewCertResponse
+	10,  // 137: dockeeper.agent.v1.AgentMetricsService.StreamMetrics:output_type -> dockeeper.agent.v1.StreamMetricsResponse
+	12,  // 138: dockeeper.agent.v1.AgentMetricsService.StreamContainerMetrics:output_type -> dockeeper.agent.v1.StreamContainerMetricsResponse
+	16,  // 139: dockeeper.agent.v1.AgentDiscoveryService.ReportContainers:output_type -> dockeeper.agent.v1.ReportContainersResponse
+	19,  // 140: dockeeper.agent.v1.AgentDiscoveryService.ReportImages:output_type -> dockeeper.agent.v1.ReportImagesResponse
+	22,  // 141: dockeeper.agent.v1.AgentDiscoveryService.ReportNetworks:output_type -> dockeeper.agent.v1.ReportNetworksResponse
+	25,  // 142: dockeeper.agent.v1.AgentDiscoveryService.ReportVolumes:output_type -> dockeeper.agent.v1.ReportVolumesResponse
+	27,  // 143: dockeeper.agent.v1.AgentCommandsService.ExecuteCommand:output_type -> dockeeper.agent.v1.ExecuteCommandResponse
+	31,  // 144: dockeeper.agent.v1.AgentExecService.Exec:output_type -> dockeeper.agent.v1.ExecResponse
+	33,  // 145: dockeeper.agent.v1.AgentLogsService.StreamLogs:output_type -> dockeeper.agent.v1.StreamLogsResponse
+	35,  // 146: dockeeper.agent.v1.AgentImageService.PullImage:output_type -> dockeeper.agent.v1.ImagePullProgress
+	37,  // 147: dockeeper.agent.v1.AgentImageService.RemoveImage:output_type -> dockeeper.agent.v1.ImageRemoveResponse
+	39,  // 148: dockeeper.agent.v1.AgentImageService.PruneImages:output_type -> dockeeper.agent.v1.ImagePruneResponse
+	41,  // 149: dockeeper.agent.v1.AgentComposeService.ComposeUp:output_type -> dockeeper.agent.v1.ComposeOutput
+	41,  // 150: dockeeper.agent.v1.AgentComposeService.ComposeDown:output_type -> dockeeper.agent.v1.ComposeOutput
+	41,  // 151: dockeeper.agent.v1.AgentComposeService.ComposePull:output_type -> dockeeper.agent.v1.ComposeOutput
+	43,  // 152: dockeeper.agent.v1.AgentComposeService.ComposeConfig:output_type -> dockeeper.agent.v1.ComposeConfigResponse
+	45,  // 153: dockeeper.agent.v1.AgentNetworkService.CreateNetwork:output_type -> dockeeper.agent.v1.CreateNetworkResponse
+	47,  // 154: dockeeper.agent.v1.AgentNetworkService.RemoveNetwork:output_type -> dockeeper.agent.v1.RemoveNetworkResponse
+	49,  // 155: dockeeper.agent.v1.AgentNetworkService.ConnectContainer:output_type -> dockeeper.agent.v1.NetworkConnectResponse
+	51,  // 156: dockeeper.agent.v1.AgentNetworkService.DisconnectContainer:output_type -> dockeeper.agent.v1.NetworkDisconnectResponse
+	53,  // 157: dockeeper.agent.v1.AgentVolumeService.CreateVolume:output_type -> dockeeper.agent.v1.CreateVolumeResponse
+	55,  // 158: dockeeper.agent.v1.AgentVolumeService.RemoveVolume:output_type -> dockeeper.agent.v1.RemoveVolumeResponse
+	57,  // 159: dockeeper.agent.v1.AgentVolumeService.InspectVolume:output_type -> dockeeper.agent.v1.InspectVolumeResponse
+	63,  // 160: dockeeper.agent.v1.AgentBackupService.BackupVolume:output_type -> dockeeper.agent.v1.BackupProgress
+	63,  // 161: dockeeper.agent.v1.AgentBackupService.RestoreVolume:output_type -> dockeeper.agent.v1.BackupProgress
+	66,  // 162: dockeeper.agent.v1.AgentTraefikService.ReportTraefikRoutes:output_type -> dockeeper.agent.v1.ReportTraefikRoutesResponse
+	68,  // 163: dockeeper.agent.v1.AgentUpdateService.CheckImageDigest:output_type -> dockeeper.agent.v1.CheckImageDigestResponse
+	70,  // 164: dockeeper.agent.v1.AgentUpdateService.ExecuteContainerUpdate:output_type -> dockeeper.agent.v1.ContainerUpdateProgress
+	72,  // 165: dockeeper.agent.v1.AgentUpdateService.UpdateAgentBinary:output_type -> dockeeper.agent.v1.UpdateBinaryResponse
+	74,  // 166: dockeeper.agent.v1.AgentHealthService.ExecuteHealthCheck:output_type -> dockeeper.agent.v1.ExecuteHealthCheckResponse
+	76,  // 167: dockeeper.agent.v1.AgentCommandChannelService.OpenChannel:output_type -> dockeeper.agent.v1.OpenChannelResponse
+	90,  // 168: dockeeper.agent.v1.AgentDataStreamService.OpenDataStream:output_type -> dockeeper.agent.v1.OpenDataStreamResponse
+	97,  // 169: dockeeper.agent.v1.AgentExecStreamService.OpenExecStream:output_type -> dockeeper.agent.v1.OpenExecStreamResponse
+	105, // 170: dockeeper.agent.v1.AgentHostService.ReportHostInventory:output_type -> dockeeper.agent.v1.ReportHostInventoryResponse
+	107, // 171: dockeeper.agent.v1.AgentHostService.ReportConnectivity:output_type -> dockeeper.agent.v1.ReportConnectivityResponse
+	111, // 172: dockeeper.agent.v1.AgentHostService.ReportProxyInventory:output_type -> dockeeper.agent.v1.ReportProxyInventoryResponse
+	135, // [135:173] is the sub-list for method output_type
+	97,  // [97:135] is the sub-list for method input_type
+	97,  // [97:97] is the sub-list for extension type_name
+	97,  // [97:97] is the sub-list for extension extendee
+	0,   // [0:97] is the sub-list for field type_name
 }
 
 func init() { file_dockeeper_agent_v1_agent_proto_init() }
@@ -9801,7 +9816,7 @@ func file_dockeeper_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dockeeper_agent_v1_agent_proto_rawDesc), len(file_dockeeper_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   115,
+			NumMessages:   116,
 			NumExtensions: 0,
 			NumServices:   18,
 		},

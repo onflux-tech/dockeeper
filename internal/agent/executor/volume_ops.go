@@ -3,24 +3,126 @@ package executor
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/docker/docker/api/types/volume"
 )
 
+var (
+	nfsAddrPattern   = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
+	tmpfsSizePattern = regexp.MustCompile(`^[1-9][0-9]*[kKmMgG]?$`)
+)
+
 // CreateVolume creates a Docker volume with the given name, driver and labels.
-func (e *DockerExecutor) CreateVolume(ctx context.Context, name, driver string, labels map[string]string) (string, error) {
-	opts := volume.CreateOptions{
-		Name:   name,
-		Driver: driver,
-		Labels: labels,
+func (e *DockerExecutor) CreateVolume(ctx context.Context, name, driver string, driverOpts, labels map[string]string) (string, error) {
+	driver, opts, err := resolveVolumeDriver(driver, driverOpts)
+	if err != nil {
+		return "", fmt.Errorf("volume create %q: %w", name, err)
 	}
 
-	vol, err := e.cli.VolumeCreate(ctx, opts)
+	vol, err := e.cli.VolumeCreate(ctx, volume.CreateOptions{
+		Name:       name,
+		Driver:     driver,
+		DriverOpts: opts,
+		Labels:     labels,
+	})
 	if err != nil {
 		return "", fmt.Errorf("volume create %q: %w", name, err)
 	}
 
 	return vol.Name, nil
+}
+
+func resolveVolumeDriver(driver string, opts map[string]string) (string, map[string]string, error) {
+	switch driver {
+	case "", "local":
+		if len(opts) > 0 {
+			return "", nil, fmt.Errorf("volume driver %q does not accept driver options", "local")
+		}
+		return "local", nil, nil
+	case "nfs":
+		driverOpts, err := nfsVolumeOptions(opts)
+		if err != nil {
+			return "", nil, err
+		}
+		return "local", driverOpts, nil
+	case "tmpfs":
+		driverOpts, err := tmpfsVolumeOptions(opts)
+		if err != nil {
+			return "", nil, err
+		}
+		return "local", driverOpts, nil
+	default:
+		if len(opts) > 0 {
+			return "", nil, fmt.Errorf("volume driver %q does not accept driver options", driver)
+		}
+		return driver, nil, nil
+	}
+}
+
+func nfsVolumeOptions(opts map[string]string) (map[string]string, error) {
+	if err := rejectUnknownOptions("nfs", opts, "addr", "path"); err != nil {
+		return nil, err
+	}
+
+	addr := opts["addr"]
+	if addr == "" {
+		return nil, fmt.Errorf("volume driver %q requires option %q", "nfs", "addr")
+	}
+	if len(addr) > 255 || !nfsAddrPattern.MatchString(addr) {
+		return nil, fmt.Errorf("volume driver %q option %q is invalid", "nfs", "addr")
+	}
+
+	path := opts["path"]
+	if path == "" {
+		return nil, fmt.Errorf("volume driver %q requires option %q", "nfs", "path")
+	}
+	if len(path) > 1024 || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, ", \t\r\n") {
+		return nil, fmt.Errorf("volume driver %q option %q is invalid", "nfs", "path")
+	}
+
+	return map[string]string{
+		"type":   "nfs",
+		"o":      "addr=" + addr + ",rw",
+		"device": ":" + path,
+	}, nil
+}
+
+func tmpfsVolumeOptions(opts map[string]string) (map[string]string, error) {
+	if err := rejectUnknownOptions("tmpfs", opts, "size"); err != nil {
+		return nil, err
+	}
+
+	size := opts["size"]
+	if size == "" {
+		return nil, fmt.Errorf("volume driver %q requires option %q", "tmpfs", "size")
+	}
+	if !tmpfsSizePattern.MatchString(size) {
+		return nil, fmt.Errorf("volume driver %q option %q is invalid", "tmpfs", "size")
+	}
+
+	return map[string]string{
+		"type":   "tmpfs",
+		"device": "tmpfs",
+		"o":      "size=" + size,
+	}, nil
+}
+
+func rejectUnknownOptions(driver string, opts map[string]string, accepted ...string) error {
+	unknown := make([]string, 0, len(opts))
+	for key := range opts {
+		if !slices.Contains(accepted, key) {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+
+	slices.Sort(unknown)
+	return fmt.Errorf("unsupported option %q for volume driver %q (accepted: %s)", unknown[0], driver, strings.Join(accepted, ", "))
 }
 
 // RemoveVolume removes a Docker volume by name.
