@@ -64,6 +64,9 @@ func newUpdateTestApp(t *testing.T) (*tests.TestApp, *UpdateOrchestrator) {
 		&core.TextField{Name: "server"},
 		&core.TextField{Name: "old_image"},
 		&core.TextField{Name: "new_image"},
+		&core.TextField{Name: "old_digest"},
+		&core.TextField{Name: "new_digest"},
+		&core.TextField{Name: "origin"},
 		&core.TextField{Name: "status"},
 		&core.DateField{Name: "started_at"},
 		&core.DateField{Name: "completed_at"},
@@ -421,6 +424,7 @@ func TestApplyPendingUpdatesUsesUpdateAvailable(t *testing.T) {
 	rows := waitForHistoryCount(t, app)
 	require.Len(t, rows, 1)
 	assert.Equal(t, pending.Id, rows[0].GetString("container"))
+	assert.Equal(t, "auto", rows[0].GetString("origin"))
 }
 
 func TestPendingAutoUpdatesDeduplicates(t *testing.T) {
@@ -828,6 +832,104 @@ func TestUpdateSagaTimeoutFor(t *testing.T) {
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, updateSagaTimeoutFor(tc.origin, tc.count), tc.origin)
 	}
+}
+
+func TestExecuteUpdateRecordsDigestsAndOrigin(t *testing.T) {
+	cases := []struct {
+		name       string
+		resolver   digestResolver
+		wantDigest string
+	}{
+		{
+			name:       "registry",
+			resolver:   &fakeDigestResolver{digests: map[string]string{"repo:a": "sha256:pulled"}},
+			wantDigest: "sha256:pulled",
+		},
+		{
+			name:       "fallback",
+			resolver:   &fakeDigestResolver{errs: map[string]error{"repo:a": errors.New("registry down")}},
+			wantDigest: "sha256:target",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			rec.Set("running_digest", "sha256:running")
+			rec.Set("update_digest", "sha256:target")
+			require.NoError(t, app.Save(rec))
+
+			orch.digests = tc.resolver
+			orch.openUpdateStream = completingUpdateStream(nil)
+
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{
+				Origin: UpdateOriginManual, UserID: "user-1", IP: "10.0.0.1",
+			}))
+
+			rows, err := app.FindRecordsByFilter("update_history", "container = {:id}", "", 0, 0, map[string]any{"id": rec.Id})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "sha256:running", rows[0].GetString("old_digest"))
+			assert.Equal(t, tc.wantDigest, rows[0].GetString("new_digest"))
+			assert.Equal(t, "manual", rows[0].GetString("origin"))
+			assert.Equal(t, "repo:a", rows[0].GetString("old_image"))
+			assert.Equal(t, "repo:a", rows[0].GetString("new_image"))
+		})
+	}
+}
+
+func TestExecuteUpdateRollbackStoresOldDigest(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+
+	server := addOnlineUpdateServer(t, app)
+	rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+	rec.Set("running_digest", "sha256:running")
+	require.NoError(t, app.Save(rec))
+
+	orch.openUpdateStream = func(context.Context, string, *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+		ch := make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1)
+		ch <- &fakeUpdateStream{msgs: []*agentpb.OpenDataStreamRequest{
+			{Payload: &agentpb.OpenDataStreamRequest_Text{
+				Text: &agentpb.DataStreamText{Line: "[rolledback] back"},
+			}},
+		}}
+		return ch, nil
+	}
+
+	err := orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginManual})
+	require.Error(t, err)
+
+	rows, err := app.FindRecordsByFilter("update_history", "container = {:id}", "", 0, 0, map[string]any{"id": rec.Id})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "rolledback", rows[0].GetString("status"))
+	assert.Equal(t, "sha256:running", rows[0].GetString("new_digest"))
+}
+
+type ctxAwareDigestResolver struct {
+	digest string
+}
+
+func (r *ctxAwareDigestResolver) GetLatestDigest(ctx context.Context, _ string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return r.digest, nil
+}
+
+func TestResolveUpdatedDigestIgnoresCanceledSaga(t *testing.T) {
+	_, orch := newUpdateTestApp(t)
+	orch.digests = &ctxAwareDigestResolver{digest: "sha256:pulled"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	assert.Equal(t, "sha256:pulled", orch.resolveUpdatedDigest(ctx, "repo:a", "sha256:fallback"))
 }
 
 func TestExecuteUpdateSendsEncodedRegistryAuth(t *testing.T) {

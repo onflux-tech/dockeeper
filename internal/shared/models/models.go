@@ -219,6 +219,22 @@ type UpdatePolicy struct {
 	Updated            types.DateTime `json:"updated"`
 }
 
+type UpdateHistory struct {
+	ID          string         `json:"id"`
+	Container   string         `json:"container"`
+	Server      string         `json:"server"`
+	OldImage    string         `json:"old_image"`
+	NewImage    string         `json:"new_image"`
+	OldDigest   string         `json:"old_digest"`
+	NewDigest   string         `json:"new_digest"`
+	Origin      string         `json:"origin"`
+	Status      string         `json:"status"`
+	StartedAt   types.DateTime `json:"started_at"`
+	CompletedAt types.DateTime `json:"completed_at"`
+	Error       string         `json:"error"`
+	Created     types.DateTime `json:"created"`
+}
+
 type BackupPolicy struct {
 	ID            string         `json:"id"`
 	Volume        string         `json:"volume"`
