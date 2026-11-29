@@ -25,6 +25,7 @@ import type {
 	HostAppRecord,
 	NotificationChannelRecord,
 } from "@/types/pocketbase";
+import { EVENT_TYPES } from "./event-types";
 
 const METRICS = [
 	{ value: "cpu_percent", label: "CPU %" },
@@ -56,20 +57,6 @@ const OPERATORS = [
 	{ value: "gte", label: ">= (greater or equal)" },
 	{ value: "lte", label: "<= (less or equal)" },
 	{ value: "eq", label: "= (equal)" },
-] as const;
-
-const EVENT_TYPES = [
-	{ value: "container.crashed", label: "Container Crashed" },
-	{ value: "container.stopped", label: "Container Stopped" },
-	{ value: "container.started", label: "Container Started" },
-	{ value: "container.oom_killed", label: "Container OOM Killed" },
-	{ value: "server.offline", label: "Server Offline" },
-	{ value: "server.online", label: "Server Online" },
-	{ value: "host_app.action", label: "Host App Action" },
-	{ value: "host_app.health.degraded", label: "Host App Degraded" },
-	{ value: "host_app.health.recovered", label: "Host App Recovered" },
-	{ value: "server.connectivity.degraded", label: "Connectivity Degraded" },
-	{ value: "server.connectivity.recovered", label: "Connectivity Recovered" },
 ] as const;
 
 interface RuleDialogProps {
