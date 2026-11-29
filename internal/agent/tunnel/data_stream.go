@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/onflux-tech/dockeeper/internal/agent/executor"
+	grpchandlers "github.com/onflux-tech/dockeeper/internal/agent/grpc_handlers"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
 
@@ -302,12 +303,7 @@ func (c *Client) streamImagePull(ctx context.Context, req *agentpb.ImagePullRequ
 
 func (c *Client) streamCompose(ctx context.Context, op string, req *agentpb.ComposeRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
 	runner := executor.NewComposeRunner(c.dataDir)
-	spec := executor.ComposeSpec{
-		ProjectName: req.GetProjectName(),
-		WorkingDir:  req.GetWorkingDir(),
-		Files:       req.GetFiles(),
-		YAMLContent: req.GetYamlContent(),
-	}
+	spec := grpchandlers.ComposeSpecFromRequest(req)
 
 	var outCh <-chan executor.ComposeOutputLine
 	var doneCh <-chan executor.ComposeResult
