@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -21,16 +22,27 @@ const (
 	healthVerifyTimeout  = 60 * time.Second
 	maxConcurrentPerHost = 2
 	defaultCheckSchedule = "0 */6 * * *"
+
+	UpdateOriginManual = "manual"
+	UpdateOriginAuto   = "auto"
 )
+
+type UpdateTrigger struct {
+	Origin string
+	UserID string
+	IP     string
+}
 
 // UpdateOrchestrator coordinates container image update checks and saga execution.
 type UpdateOrchestrator struct {
-	app              core.App
-	registryAdapter  *RegistryAdapter
-	digests          digestResolver
-	registry         *channel.Registry
-	bus              *events.Bus
-	openUpdateStream updateStreamOpener
+	app                core.App
+	registryAdapter    *RegistryAdapter
+	digests            digestResolver
+	registry           *channel.Registry
+	bus                *events.Bus
+	backups            backupRunner
+	backupPollInterval time.Duration
+	openUpdateStream   updateStreamOpener
 
 	// Per-host semaphores to limit concurrent updates.
 	hostSem sync.Map // serverID → chan struct{}
@@ -38,6 +50,10 @@ type UpdateOrchestrator struct {
 
 type digestResolver interface {
 	GetLatestDigest(ctx context.Context, imageRef string) (string, error)
+}
+
+type backupRunner interface {
+	TriggerBackup(ctx context.Context, policyID, userID, ip string) (string, error)
 }
 
 type updateStreamOpener func(ctx context.Context, serverID string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error)
@@ -48,13 +64,16 @@ func NewUpdateOrchestrator(
 	registryAdapter *RegistryAdapter,
 	channelReg *channel.Registry,
 	bus *events.Bus,
+	backups backupRunner,
 ) *UpdateOrchestrator {
 	o := &UpdateOrchestrator{
-		app:             app,
-		registryAdapter: registryAdapter,
-		digests:         registryAdapter,
-		registry:        channelReg,
-		bus:             bus,
+		app:                app,
+		registryAdapter:    registryAdapter,
+		digests:            registryAdapter,
+		registry:           channelReg,
+		bus:                bus,
+		backups:            backups,
+		backupPollInterval: 2 * time.Second,
 	}
 	o.openUpdateStream = o.defaultOpenUpdateStream
 	return o
@@ -192,10 +211,11 @@ func (o *UpdateOrchestrator) ApplyPendingUpdates(ctx context.Context) {
 	for _, container := range pending {
 		containerID := container.Id
 		go func() {
-			sagaCtx, cancel := context.WithTimeout(context.Background(), updateSagaTimeout)
-			defer cancel()
-
-			if err := o.ExecuteUpdate(sagaCtx, containerID); err != nil {
+			if err := o.ExecuteUpdate(context.Background(), containerID, UpdateTrigger{
+				Origin: UpdateOriginAuto,
+				UserID: "system",
+				IP:     "auto-update",
+			}); err != nil {
 				slog.Error("auto-update failed", "container", containerID, "error", err)
 			}
 		}()
@@ -246,7 +266,7 @@ func countUnknownDigests(results []CheckResult) int {
 }
 
 // ExecuteUpdate performs the full update saga for a single container.
-func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID string) error {
+func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID string, trigger UpdateTrigger) error {
 	container, err := o.app.FindRecordById(constants.CollContainers, containerID)
 	if err != nil {
 		return fmt.Errorf("find container: %w", err)
@@ -262,6 +282,11 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		return fmt.Errorf("server %s is offline", serverID)
 	}
 
+	backupPolicies, err := o.matchedBackupPolicies(container, serverID, trigger.Origin)
+	if err != nil {
+		return fmt.Errorf("resolve update backups: %w", err)
+	}
+
 	// Acquire per-host semaphore.
 	sem := o.getHostSem(serverID)
 	select {
@@ -269,6 +294,12 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 		defer func() { <-sem }()
 	case <-ctx.Done():
 		return fmt.Errorf("timeout waiting for host semaphore: %w", ctx.Err())
+	}
+
+	if timeout := updateSagaTimeoutFor(trigger.Origin, len(backupPolicies)); timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
 	}
 
 	dockerContainerID := container.GetString("container_id")
@@ -284,6 +315,12 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 	historyRec, err := o.createHistoryRecord(containerID, serverID, oldImage, newImage)
 	if err != nil {
 		return fmt.Errorf("create history: %w", err)
+	}
+
+	if err := o.runBackups(ctx, backupPolicies, trigger); err != nil {
+		err = fmt.Errorf("backup before update: %w", err)
+		o.failHistory(historyRec, err.Error())
+		return err
 	}
 
 	// Signal the agent to open a DataStream for the container update.
@@ -442,6 +479,144 @@ func (o *UpdateOrchestrator) getHostSem(serverID string) chan struct{} {
 		return val.(chan struct{})
 	}
 	return val.(chan struct{})
+}
+
+func updateSagaTimeoutFor(origin string, backupCount int) time.Duration {
+	if origin != UpdateOriginAuto && backupCount == 0 {
+		return 0
+	}
+	return updateSagaTimeout + time.Duration(backupCount)*backupOperationTimeout
+}
+
+func containerVolumeNames(container *core.Record) []string {
+	raw := container.GetString("volumes")
+	if raw == "" {
+		return nil
+	}
+
+	var mounts []MountPoint
+	if err := json.Unmarshal([]byte(raw), &mounts); err != nil {
+		slog.Warn("parse container volumes for update backup failed", "container", container.Id, "error", err)
+		return nil
+	}
+
+	names := make([]string, 0, len(mounts))
+	for _, mount := range mounts {
+		if mount.Type == "volume" && mount.Name != "" {
+			names = append(names, mount.Name)
+		}
+	}
+	return names
+}
+
+func (o *UpdateOrchestrator) matchedBackupPolicies(container *core.Record, serverID, origin string) ([]*core.Record, error) {
+	filter := "container = {:id} && enabled = true && backup_before_update = true"
+	if origin == UpdateOriginAuto {
+		filter += " && mode = 'auto'"
+	}
+
+	updatePolicies, err := o.app.FindRecordsByFilter(
+		constants.CollUpdatePolicies,
+		filter,
+		"", 1, 0,
+		map[string]any{"id": container.Id},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load update policy: %w", err)
+	}
+	if len(updatePolicies) == 0 {
+		return nil, nil
+	}
+	if o.backups == nil {
+		return nil, fmt.Errorf("backup runner is not configured")
+	}
+
+	volumeNames := containerVolumeNames(container)
+	if len(volumeNames) == 0 {
+		slog.Debug("update backup skipped: container has no volumes", "container", container.Id)
+		return nil, nil
+	}
+
+	volumeSet := make(map[string]bool, len(volumeNames))
+	for _, name := range volumeNames {
+		volumeSet[name] = true
+	}
+
+	backupPolicies, err := o.app.FindRecordsByFilter(
+		constants.CollBackupPolicies,
+		"server = {:server} && enabled = true",
+		"-updated", 0, 0,
+		map[string]any{"server": serverID},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load backup policies: %w", err)
+	}
+
+	covered := make(map[string]bool, len(volumeNames))
+	matched := make([]*core.Record, 0, len(volumeNames))
+	for _, policy := range backupPolicies {
+		targetType := policy.GetString("target_type")
+		if targetType != "" && targetType != "volume" {
+			continue
+		}
+		volume := policy.GetString("volume")
+		if !volumeSet[volume] || covered[volume] {
+			continue
+		}
+		covered[volume] = true
+		matched = append(matched, policy)
+	}
+
+	var uncovered []string
+	for _, name := range volumeNames {
+		if !covered[name] {
+			uncovered = append(uncovered, name)
+		}
+	}
+	if len(uncovered) > 0 {
+		slog.Warn("update backup has no volume policy", "container", container.Id, "volumes", uncovered)
+	}
+	if len(matched) == 0 {
+		return nil, nil
+	}
+	return matched, nil
+}
+
+func (o *UpdateOrchestrator) runBackups(ctx context.Context, policies []*core.Record, trigger UpdateTrigger) error {
+	for _, policy := range policies {
+		recordID, err := o.backups.TriggerBackup(ctx, policy.Id, trigger.UserID, trigger.IP)
+		if err != nil {
+			return fmt.Errorf("policy %s (%s): %w", policy.Id, policy.GetString("volume"), err)
+		}
+		if err := o.waitBackupRecord(ctx, recordID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o *UpdateOrchestrator) waitBackupRecord(ctx context.Context, recordID string) error {
+	ticker := time.NewTicker(o.backupPollInterval)
+	defer ticker.Stop()
+
+	for {
+		rec, err := o.app.FindRecordById(constants.CollBackupRecords, recordID)
+		if err != nil {
+			return fmt.Errorf("backup record %s: %w", recordID, err)
+		}
+		switch rec.GetString("status") {
+		case "success":
+			return nil
+		case "failed":
+			return fmt.Errorf("backup %s failed: %s", recordID, rec.GetString("error"))
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("backup %s did not finish: %w", recordID, ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 func (o *UpdateOrchestrator) resolveServerName(serverID string) string {

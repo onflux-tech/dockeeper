@@ -45,6 +45,7 @@ func newUpdateTestApp(t *testing.T) (*tests.TestApp, *UpdateOrchestrator) {
 		&core.TextField{Name: "update_digest"},
 		&core.BoolField{Name: "update_available"},
 		&core.DateField{Name: "last_update_check"},
+		&core.JSONField{Name: "volumes"},
 	)
 	require.NoError(t, app.Save(containers))
 
@@ -53,6 +54,7 @@ func newUpdateTestApp(t *testing.T) (*tests.TestApp, *UpdateOrchestrator) {
 		&core.TextField{Name: "container"},
 		&core.BoolField{Name: "enabled"},
 		&core.TextField{Name: "mode"},
+		&core.BoolField{Name: "backup_before_update"},
 	)
 	require.NoError(t, app.Save(policies))
 
@@ -69,7 +71,28 @@ func newUpdateTestApp(t *testing.T) (*tests.TestApp, *UpdateOrchestrator) {
 	)
 	require.NoError(t, app.Save(history))
 
-	orch := NewUpdateOrchestrator(app, NewRegistryAdapter(""), channel.NewRegistry(app, nil), nil)
+	backupPolicies := core.NewBaseCollection("backup_policies")
+	backupPolicies.Fields.Add(
+		&core.TextField{Name: "server"},
+		&core.TextField{Name: "volume"},
+		&core.TextField{Name: "target_type"},
+		&core.BoolField{Name: "enabled"},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	require.NoError(t, app.Save(backupPolicies))
+
+	backupRecords := core.NewBaseCollection("backup_records")
+	backupRecords.Fields.Add(
+		&core.TextField{Name: "policy"},
+		&core.TextField{Name: "status"},
+		&core.TextField{Name: "error"},
+		&core.DateField{Name: "started_at"},
+		&core.DateField{Name: "completed_at"},
+	)
+	require.NoError(t, app.Save(backupRecords))
+
+	orch := NewUpdateOrchestrator(app, NewRegistryAdapter(""), channel.NewRegistry(app, nil), nil, nil)
+	orch.digests = &fakeDigestResolver{}
 	return app, orch
 }
 
@@ -99,6 +122,98 @@ type hookDigestResolver struct {
 
 func (f *hookDigestResolver) GetLatestDigest(_ context.Context, imageRef string) (string, error) {
 	return f.resolve(imageRef)
+}
+
+type backupCall struct {
+	policyID string
+	userID   string
+	ip       string
+}
+
+type fakeBackupRunner struct {
+	app       core.App
+	status    string
+	flipTo    string
+	flipAfter time.Duration
+	err       error
+	cancel    context.CancelFunc
+	order     *[]string
+	calls     []backupCall
+}
+
+func (f *fakeBackupRunner) TriggerBackup(_ context.Context, policyID, userID, ip string) (string, error) {
+	f.calls = append(f.calls, backupCall{policyID: policyID, userID: userID, ip: ip})
+	if f.order != nil {
+		*f.order = append(*f.order, "backup")
+	}
+	if f.err != nil {
+		return "", f.err
+	}
+	if f.cancel != nil {
+		f.cancel()
+	}
+	col, err := f.app.FindCachedCollectionByNameOrId("backup_records")
+	if err != nil {
+		return "", err
+	}
+	rec := core.NewRecord(col)
+	rec.Set("policy", policyID)
+	rec.Set("status", f.status)
+	if f.status == "failed" {
+		rec.Set("error", "disk full")
+	}
+	rec.Set("started_at", time.Now().UTC())
+	if err := f.app.Save(rec); err != nil {
+		return "", err
+	}
+	if f.flipTo != "" {
+		recordID := rec.Id
+		time.AfterFunc(f.flipAfter, func() {
+			flipped, err := f.app.FindRecordById("backup_records", recordID)
+			if err != nil {
+				return
+			}
+			flipped.Set("status", f.flipTo)
+			if f.flipTo == "failed" {
+				flipped.Set("error", "disk full")
+			}
+			_ = f.app.Save(flipped)
+		})
+	}
+	return rec.Id, nil
+}
+
+func addUpdatePolicyRecord(t *testing.T, app *tests.TestApp, policies *core.Collection, containerID, mode string, enabled, backup bool) *core.Record {
+	t.Helper()
+
+	policy := core.NewRecord(policies)
+	policy.Set("container", containerID)
+	policy.Set("enabled", enabled)
+	policy.Set("mode", mode)
+	policy.Set("backup_before_update", backup)
+	require.NoError(t, app.Save(policy))
+	return policy
+}
+
+func addBackupPolicy(t *testing.T, app *tests.TestApp, serverID, volume string) *core.Record {
+	t.Helper()
+
+	col, err := app.FindCollectionByNameOrId("backup_policies")
+	require.NoError(t, err)
+	policy := core.NewRecord(col)
+	policy.Set("server", serverID)
+	policy.Set("volume", volume)
+	policy.Set("target_type", "volume")
+	policy.Set("enabled", true)
+	require.NoError(t, app.Save(policy))
+	return policy
+}
+
+func setContainerVolumes(t *testing.T, app *tests.TestApp, rec *core.Record, mounts ...map[string]any) {
+	t.Helper()
+
+	rec.Set("volumes", mounts)
+	require.NoError(t, app.Save(rec))
 }
 
 type fakeUpdateStream struct {
@@ -383,6 +498,338 @@ func TestCountUnknownDigests(t *testing.T) {
 	assert.Equal(t, 1, countUnknownDigests(results))
 }
 
+func addOnlineUpdateServer(t *testing.T, app *tests.TestApp) *core.Record {
+	t.Helper()
+
+	servers := updateCollection(t, app, "servers")
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+	return server
+}
+
+func completingUpdateStream(onOpen func()) updateStreamOpener {
+	return func(context.Context, string, *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+		if onOpen != nil {
+			onOpen()
+		}
+		ch := make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1)
+		ch <- &fakeUpdateStream{msgs: []*agentpb.OpenDataStreamRequest{
+			{Payload: &agentpb.OpenDataStreamRequest_Complete{
+				Complete: &agentpb.DataStreamComplete{Summary: "ok"},
+			}},
+		}}
+		return ch, nil
+	}
+}
+
+func TestExecuteUpdateRunsBackupBeforePull(t *testing.T) {
+	cases := []struct {
+		name    string
+		trigger UpdateTrigger
+		mode    string
+	}{
+		{
+			name:    "manual",
+			trigger: UpdateTrigger{Origin: UpdateOriginManual, UserID: "user-1", IP: "10.0.0.1"},
+			mode:    "monitor",
+		},
+		{
+			name:    "auto",
+			trigger: UpdateTrigger{Origin: UpdateOriginAuto, UserID: "system", IP: "auto-update"},
+			mode:    "auto",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			policies := updateCollection(t, app, "update_policies")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+			addUpdatePolicyRecord(t, app, policies, rec.Id, tc.mode, true, true)
+			backupPolicy := addBackupPolicy(t, app, server.Id, "data")
+
+			var order []string
+			runner := &fakeBackupRunner{app: app, status: "success", order: &order}
+			orch.backups = runner
+			orch.openUpdateStream = completingUpdateStream(func() {
+				order = append(order, "stream")
+			})
+
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, tc.trigger))
+
+			assert.Equal(t, []string{"backup", "stream"}, order)
+			require.Len(t, runner.calls, 1)
+			assert.Equal(t, backupPolicy.Id, runner.calls[0].policyID)
+			assert.Equal(t, tc.trigger.UserID, runner.calls[0].userID)
+			assert.Equal(t, tc.trigger.IP, runner.calls[0].ip)
+		})
+	}
+}
+
+func TestExecuteUpdateAbortsWhenBackupFails(t *testing.T) {
+	cases := []struct {
+		name   string
+		status string
+		err    error
+		cancel bool
+	}{
+		{name: "trigger error", err: errors.New("s3 down")},
+		{name: "record failed", status: "failed"},
+		{name: "wait canceled", status: "running", cancel: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			policies := updateCollection(t, app, "update_policies")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+			addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, true)
+			addBackupPolicy(t, app, server.Id, "data")
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			runner := &fakeBackupRunner{app: app, status: tc.status, err: tc.err}
+			if tc.cancel {
+				runner.cancel = cancel
+			}
+			orch.backups = runner
+
+			streamCalled := false
+			orch.openUpdateStream = completingUpdateStream(func() {
+				streamCalled = true
+			})
+
+			err := orch.ExecuteUpdate(ctx, rec.Id, UpdateTrigger{
+				Origin: UpdateOriginAuto, UserID: "system", IP: "auto-update",
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "backup before update")
+			assert.False(t, streamCalled)
+
+			reloaded, err := app.FindRecordById("containers", rec.Id)
+			require.NoError(t, err)
+			assert.Equal(t, "running", reloaded.GetString("status"))
+			assert.Equal(t, "docker-a", reloaded.GetString("container_id"))
+
+			rows, err := app.FindRecordsByFilter("update_history", "container = {:id}", "", 0, 0, map[string]any{"id": rec.Id})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, "failed", rows[0].GetString("status"))
+			assert.Contains(t, rows[0].GetString("error"), "backup before update")
+		})
+	}
+}
+
+func TestExecuteUpdateSkipsBackupWithoutApplicablePolicy(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	policies := updateCollection(t, app, "update_policies")
+
+	server := addOnlineUpdateServer(t, app)
+	rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+	setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+	addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, true)
+
+	runner := &fakeBackupRunner{app: app, status: "success"}
+	orch.backups = runner
+	streamCalled := false
+	orch.openUpdateStream = completingUpdateStream(func() {
+		streamCalled = true
+	})
+
+	require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginAuto}))
+	assert.Empty(t, runner.calls)
+	assert.True(t, streamCalled)
+}
+
+func TestExecuteUpdateSkipsBackupForEmptyOrInvalidVolumes(t *testing.T) {
+	cases := []struct {
+		name    string
+		volumes any
+		setup   func(t *testing.T, app *tests.TestApp, rec *core.Record)
+	}{
+		{name: "empty"},
+		{
+			name: "invalid",
+			setup: func(t *testing.T, app *tests.TestApp, rec *core.Record) {
+				rec.Set("volumes", "not-a-list")
+				require.NoError(t, app.Save(rec))
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			policies := updateCollection(t, app, "update_policies")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			if tc.setup != nil {
+				tc.setup(t, app, rec)
+			}
+			addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, true)
+			addBackupPolicy(t, app, server.Id, "data")
+
+			runner := &fakeBackupRunner{app: app, status: "success"}
+			orch.backups = runner
+			orch.openUpdateStream = completingUpdateStream(nil)
+
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginAuto}))
+			assert.Empty(t, runner.calls)
+		})
+	}
+}
+
+func TestExecuteUpdateSkipsBackupWhenFlagDisabled(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	policies := updateCollection(t, app, "update_policies")
+
+	server := addOnlineUpdateServer(t, app)
+	rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+	setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+	addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, false)
+	addBackupPolicy(t, app, server.Id, "data")
+
+	runner := &fakeBackupRunner{app: app, status: "success"}
+	orch.backups = runner
+	orch.openUpdateStream = completingUpdateStream(nil)
+
+	require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginAuto}))
+	assert.Empty(t, runner.calls)
+}
+
+func TestExecuteUpdateSelectsPolicyByOrigin(t *testing.T) {
+	cases := []struct {
+		name           string
+		origin         string
+		monitorEnabled bool
+		withAutoPolicy bool
+		autoFlag       bool
+		want           int
+	}{
+		{name: "auto ignores monitor flag", origin: UpdateOriginAuto, monitorEnabled: true, withAutoPolicy: true, autoFlag: false, want: 0},
+		{name: "manual uses monitor flag", origin: UpdateOriginManual, monitorEnabled: true, withAutoPolicy: true, autoFlag: false, want: 1},
+		{name: "manual ignores disabled monitor", origin: UpdateOriginManual, monitorEnabled: false, want: 0},
+		{name: "auto any matching policy wins", origin: UpdateOriginAuto, monitorEnabled: false, withAutoPolicy: true, autoFlag: true, want: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			policies := updateCollection(t, app, "update_policies")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+			addUpdatePolicyRecord(t, app, policies, rec.Id, "monitor", tc.monitorEnabled, true)
+			if tc.withAutoPolicy {
+				addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, tc.autoFlag)
+			}
+			addBackupPolicy(t, app, server.Id, "data")
+
+			runner := &fakeBackupRunner{app: app, status: "success"}
+			orch.backups = runner
+			orch.openUpdateStream = completingUpdateStream(nil)
+
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: tc.origin}))
+			assert.Len(t, runner.calls, tc.want)
+		})
+	}
+}
+
+func TestExecuteUpdateWaitsForBackupCompletion(t *testing.T) {
+	cases := []struct {
+		name       string
+		flipTo     string
+		wantStream bool
+	}{
+		{name: "success", flipTo: "success", wantStream: true},
+		{name: "failed", flipTo: "failed", wantStream: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, orch := newUpdateTestApp(t)
+			containers := updateCollection(t, app, "containers")
+			policies := updateCollection(t, app, "update_policies")
+
+			server := addOnlineUpdateServer(t, app)
+			rec := createUpdateContainer(t, app, containers, server.Id, "a", true, "running", "")
+			setContainerVolumes(t, app, rec, map[string]any{"Type": "volume", "Name": "data"})
+			addUpdatePolicyRecord(t, app, policies, rec.Id, "auto", true, true)
+			addBackupPolicy(t, app, server.Id, "data")
+
+			orch.backups = &fakeBackupRunner{
+				app:       app,
+				status:    "running",
+				flipTo:    tc.flipTo,
+				flipAfter: 15 * time.Millisecond,
+			}
+			orch.backupPollInterval = 5 * time.Millisecond
+
+			streamCalled := false
+			orch.openUpdateStream = func(context.Context, string, *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+				streamCalled = true
+				rows, err := app.FindRecordsByFilter("backup_records", "", "", 1, 0)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, tc.flipTo, rows[0].GetString("status"))
+
+				ch := make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1)
+				ch <- &fakeUpdateStream{msgs: []*agentpb.OpenDataStreamRequest{
+					{Payload: &agentpb.OpenDataStreamRequest_Complete{
+						Complete: &agentpb.DataStreamComplete{Summary: "ok"},
+					}},
+				}}
+				return ch, nil
+			}
+
+			err := orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginAuto})
+			if tc.wantStream {
+				require.NoError(t, err)
+				assert.True(t, streamCalled)
+				return
+			}
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "backup before update")
+			assert.False(t, streamCalled)
+		})
+	}
+}
+
+func TestUpdateSagaTimeoutFor(t *testing.T) {
+	cases := []struct {
+		origin string
+		count  int
+		want   time.Duration
+	}{
+		{origin: UpdateOriginManual, count: 0, want: 0},
+		{origin: UpdateOriginManual, count: 2, want: updateSagaTimeout + 2*backupOperationTimeout},
+		{origin: UpdateOriginAuto, count: 0, want: updateSagaTimeout},
+		{origin: UpdateOriginAuto, count: 2, want: updateSagaTimeout + 2*backupOperationTimeout},
+	}
+
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, updateSagaTimeoutFor(tc.origin, tc.count), tc.origin)
+	}
+}
+
 func TestExecuteUpdateSendsEncodedRegistryAuth(t *testing.T) {
 	app, orch := newUpdateTestApp(t)
 	containers := updateCollection(t, app, "containers")
@@ -418,7 +865,7 @@ func TestExecuteUpdateSendsEncodedRegistryAuth(t *testing.T) {
 		return ch, nil
 	}
 
-	require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id))
+	require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginManual}))
 	require.NotNil(t, captured)
 
 	cfg, err := dockerregistry.DecodeAuthConfig(captured.GetContainerUpdate().GetRegistryAuth())
@@ -515,7 +962,7 @@ func TestExecuteUpdateClearsUpdateAvailableOnSuccess(t *testing.T) {
 				return ch, nil
 			}
 
-			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id))
+			require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id, UpdateTrigger{Origin: UpdateOriginManual}))
 
 			reloaded, err := app.FindRecordById("containers", rec.Id)
 			require.NoError(t, err)
