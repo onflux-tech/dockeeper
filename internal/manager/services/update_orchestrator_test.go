@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	dockerregistry "github.com/docker/docker/api/types/registry"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/stretchr/testify/assert"
@@ -380,6 +381,50 @@ func TestCountUnknownDigests(t *testing.T) {
 		{DigestKnown: true},
 	}
 	assert.Equal(t, 1, countUnknownDigests(results))
+}
+
+func TestExecuteUpdateSendsEncodedRegistryAuth(t *testing.T) {
+	app, orch := newUpdateTestApp(t)
+	containers := updateCollection(t, app, "containers")
+	servers := updateCollection(t, app, "servers")
+
+	server := core.NewRecord(servers)
+	server.Set("name", "host")
+	server.Set("hostname", "host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	rec := core.NewRecord(containers)
+	rec.Set("server", server.Id)
+	rec.Set("container_id", "c1")
+	rec.Set("name", "app")
+	rec.Set("image", "user/repo")
+	rec.Set("status", "running")
+	require.NoError(t, app.Save(rec))
+
+	orch.registryAdapter.SetCredentials(map[string]RegistryCredential{
+		"registry-1.docker.io": {Username: "alice", Password: "secret"},
+	})
+
+	var captured *agentpb.OpenDataStreamSignal
+	orch.openUpdateStream = func(_ context.Context, _ string, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+		captured = signal
+		ch := make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1)
+		ch <- &fakeUpdateStream{msgs: []*agentpb.OpenDataStreamRequest{
+			{Payload: &agentpb.OpenDataStreamRequest_Complete{
+				Complete: &agentpb.DataStreamComplete{Summary: "ok"},
+			}},
+		}}
+		return ch, nil
+	}
+
+	require.NoError(t, orch.ExecuteUpdate(context.Background(), rec.Id))
+	require.NotNil(t, captured)
+
+	cfg, err := dockerregistry.DecodeAuthConfig(captured.GetContainerUpdate().GetRegistryAuth())
+	require.NoError(t, err)
+	assert.Equal(t, "alice", cfg.Username)
+	assert.Equal(t, "secret", cfg.Password)
 }
 
 func TestCheckForUpdatesKeepsConcurrentDiscoveryChanges(t *testing.T) {
