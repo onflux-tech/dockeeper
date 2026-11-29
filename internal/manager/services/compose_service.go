@@ -121,7 +121,11 @@ func (s *ComposeService) importedComposeLocation(stackID string) (string, []stri
 		"-updated", 1, 0,
 		map[string]any{"sid": stackID},
 	)
-	if err != nil || len(containers) == 0 {
+	if err != nil {
+		slog.Warn("resolve imported compose location", "stack", stackID, "error", err)
+		return "", nil
+	}
+	if len(containers) == 0 {
 		return "", nil
 	}
 	return composeLocationFromLabels(containers[0].GetString("labels"))
