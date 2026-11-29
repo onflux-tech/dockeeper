@@ -108,6 +108,63 @@ func TestHostInventoryAggregatesSameNameProcesses(t *testing.T) {
 	require.Equal(t, 4.0, inv.Apps[0].CPUPercent)
 }
 
+func TestHostInventorySumsDiskIOAcrossPIDs(t *testing.T) {
+	processes := []ProcessInfo{
+		{PID: 300, Name: "node", CPU: 1, Mem: 100 << 20},
+		{PID: 301, Name: "node", CPU: 1, Mem: 100 << 20},
+	}
+	ports := []ListeningPort{
+		{Port: 3000, PID: 300, Protocol: "tcp", Address: "0.0.0.0"},
+		{Port: 8080, PID: 301, Protocol: "tcp", Address: "0.0.0.0"},
+	}
+	c := newFixtureCollector(nil, nil, processes, ports)
+	c.processes = fixtureProcesses{
+		procs: processes,
+		ports: ports,
+		diskIO: map[uint32]ProcessDiskIO{
+			300: {ReadBytes: 10, WriteBytes: 20},
+			301: {ReadBytes: 5, WriteBytes: 7},
+		},
+	}
+
+	inv, err := c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Len(t, inv.Apps, 1)
+	require.Equal(t, uint64(15), inv.Apps[0].DiskReadBytes)
+	require.Equal(t, uint64(27), inv.Apps[0].DiskWriteBytes)
+}
+
+func TestHostInventoryDiskIOIgnoresMissingPID(t *testing.T) {
+	processes := []ProcessInfo{
+		{PID: 300, Name: "node"},
+		{PID: 301, Name: "node"},
+	}
+	ports := []ListeningPort{
+		{Port: 3000, PID: 300, Protocol: "tcp", Address: "0.0.0.0"},
+		{Port: 8080, PID: 301, Protocol: "tcp", Address: "0.0.0.0"},
+	}
+	c := newFixtureCollector(nil, nil, processes, ports)
+	c.processes = fixtureProcesses{
+		procs: processes,
+		ports: ports,
+		diskIO: map[uint32]ProcessDiskIO{
+			300: {ReadBytes: 10, WriteBytes: 20},
+		},
+	}
+
+	inv, err := c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Len(t, inv.Apps, 1)
+	require.Equal(t, uint64(10), inv.Apps[0].DiskReadBytes)
+	require.Equal(t, uint64(20), inv.Apps[0].DiskWriteBytes)
+}
+
+func TestParseProcIO(t *testing.T) {
+	counters := parseProcIO([]byte("rchar: 10\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 1\n"))
+	require.Equal(t, uint64(4096), counters.ReadBytes)
+	require.Equal(t, uint64(8192), counters.WriteBytes)
+}
+
 type fixtureSystemd struct {
 	units []SystemdUnit
 	err   error
@@ -129,6 +186,7 @@ func (f fixturePM2) ListApps(context.Context) ([]PM2App, error) {
 type fixtureProcesses struct {
 	procs    []ProcessInfo
 	ports    []ListeningPort
+	diskIO   map[uint32]ProcessDiskIO
 	err      error
 	portsErr error
 }
@@ -141,6 +199,10 @@ func (f fixtureProcesses) ListListeningPorts(context.Context) ([]ListeningPort, 
 	return f.ports, f.portsErr
 }
 
+func (f fixtureProcesses) ReadProcessDiskIO(context.Context, []uint32) map[uint32]ProcessDiskIO {
+	return f.diskIO
+}
+
 type failingProcessSource struct{}
 
 func (failingProcessSource) ListProcesses(context.Context) ([]ProcessInfo, error) {
@@ -149,6 +211,10 @@ func (failingProcessSource) ListProcesses(context.Context) ([]ProcessInfo, error
 
 func (failingProcessSource) ListListeningPorts(context.Context) ([]ListeningPort, error) {
 	return nil, nil
+}
+
+func (failingProcessSource) ReadProcessDiskIO(context.Context, []uint32) map[uint32]ProcessDiskIO {
+	return nil
 }
 
 func newFixtureCollector(units []SystemdUnit, apps []PM2App, procs []ProcessInfo, ports []ListeningPort) *HostInventoryCollector {
