@@ -18,7 +18,7 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 
 **Sintoma:** depois de atualizar o manager, Compose Up falha com `no configuration file provided: not found`.
 **Causa:** o manager novo envia `ComposeRequest.yaml_content` (campo 4), mas o agent antigo ignora o campo e roda `docker compose` sem `-f`.
-**Correção:** atualize o agent de cada servidor antes de usar Compose Up e Pull. O campo é aditivo; um manager antigo continua funcionando com um agent novo.
+**Correção:** atualize o manager e o agent juntos antes de usar Compose Up e Pull. O campo é aditivo, mas o agent novo recusa um request sem `yaml_content` ou caminho; um agent novo com manager antigo falha com `has no yaml content or working directory`, e um manager novo com agent antigo falha com `no configuration file provided`.
 
 ## Rota sem RBAC
 
