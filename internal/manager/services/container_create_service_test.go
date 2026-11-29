@@ -16,10 +16,12 @@ import (
 )
 
 type recordingCreateDispatcher struct {
-	req *agentpb.ExecuteCommandRequest
+	serverID string
+	req      *agentpb.ExecuteCommandRequest
 }
 
-func (d *recordingCreateDispatcher) Dispatch(_ context.Context, _ string, req *agentpb.ExecuteCommandRequest) (*agentpb.ExecuteCommandResponse, error) {
+func (d *recordingCreateDispatcher) Dispatch(_ context.Context, serverID string, req *agentpb.ExecuteCommandRequest) (*agentpb.ExecuteCommandResponse, error) {
+	d.serverID = serverID
 	d.req = req
 	return &agentpb.ExecuteCommandResponse{Success: true}, nil
 }
@@ -83,6 +85,7 @@ func TestCreateContainerSendsRegistryAuth(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.NotNil(t, dispatcher.req)
+	assert.Equal(t, serverID, dispatcher.serverID)
 
 	auth := dispatcher.req.GetParams()["registry_auth"]
 	require.NotEmpty(t, auth)
@@ -106,6 +109,7 @@ func TestCreateContainerWithoutCredentialOmitsRegistryAuth(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, dispatcher.req)
+	assert.Equal(t, serverID, dispatcher.serverID)
 	_, ok := dispatcher.req.GetParams()["registry_auth"]
 	assert.False(t, ok)
 }
