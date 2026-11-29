@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -279,7 +278,7 @@ func (o *UpdateOrchestrator) ExecuteUpdate(ctx context.Context, containerID stri
 	serverName := server.GetString("hostname")
 
 	// Resolve registry auth.
-	registryAuth := o.resolveRegistryAuth(oldImage)
+	registryAuth := o.registryAdapter.AuthFor(oldImage)
 
 	// Create update_history record.
 	historyRec, err := o.createHistoryRecord(containerID, serverID, oldImage, newImage)
@@ -451,24 +450,6 @@ func (o *UpdateOrchestrator) resolveServerName(serverID string) string {
 		return ""
 	}
 	return rec.GetString("hostname")
-}
-
-func (o *UpdateOrchestrator) resolveRegistryAuth(imageRef string) string {
-	ref := ParseImageRef(imageRef)
-
-	o.registryAdapter.mu.RLock()
-	cred, ok := o.registryAdapter.credentials[ref.Registry]
-	o.registryAdapter.mu.RUnlock()
-
-	if !ok || cred.Username == "" {
-		return ""
-	}
-
-	authJSON, _ := json.Marshal(map[string]string{
-		"username": cred.Username,
-		"password": cred.Password,
-	})
-	return string(authJSON)
 }
 
 func (o *UpdateOrchestrator) createHistoryRecord(containerID, serverID, oldImage, newImage string) (*core.Record, error) {

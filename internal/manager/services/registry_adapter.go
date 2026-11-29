@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	dockerregistry "github.com/docker/docker/api/types/registry"
+
 	"github.com/onflux-tech/dockeeper/internal/shared/crypto"
 )
 
@@ -50,6 +52,29 @@ func (r *RegistryAdapter) SetCredentials(creds map[string]RegistryCredential) {
 	r.mu.Lock()
 	r.credentials = creds
 	r.mu.Unlock()
+}
+
+// AuthFor returns the base64url Docker auth config for the image reference.
+func (r *RegistryAdapter) AuthFor(imageRef string) string {
+	ref := ParseImageRef(imageRef)
+
+	r.mu.RLock()
+	cred, ok := r.credentials[ref.Registry]
+	r.mu.RUnlock()
+
+	if !ok || cred.Username == "" {
+		return ""
+	}
+
+	encoded, err := dockerregistry.EncodeAuthConfig(dockerregistry.AuthConfig{
+		Username: cred.Username,
+		Password: cred.Password,
+	})
+	if err != nil {
+		slog.Warn("failed to encode registry auth", "error", err)
+		return ""
+	}
+	return encoded
 }
 
 // LoadCredential decrypts a stored credential config.
@@ -94,6 +119,17 @@ func (r *RegistryAdapter) GetLatestDigest(ctx context.Context, imageRef string) 
 	return digest, nil
 }
 
+// NormalizeRegistryHost returns the canonical host used for credential lookup.
+func NormalizeRegistryHost(host string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	switch host {
+	case "docker.io", "index.docker.io", "registry-1.docker.io":
+		return "registry-1.docker.io"
+	default:
+		return host
+	}
+}
+
 // ParseImageRef parses a Docker image reference into its components.
 func ParseImageRef(imageRef string) ImageRef {
 	ref := ImageRef{Tag: "latest"}
@@ -122,7 +158,7 @@ func ParseImageRef(imageRef string) ImageRef {
 		ref.Repository = "library/" + parts[0]
 	} else if strings.Contains(parts[0], ".") || strings.Contains(parts[0], ":") {
 		// First part looks like a hostname
-		ref.Registry = parts[0]
+		ref.Registry = NormalizeRegistryHost(parts[0])
 		ref.Repository = parts[1]
 	} else {
 		// User image like "user/repo"
