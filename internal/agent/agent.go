@@ -181,6 +181,7 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	tc := tunnel.NewClient(
 		a.cfg.ServerID,
+		Version,
 		a.client.Conn(),
 		commandExecutor,
 		orch,

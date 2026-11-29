@@ -671,6 +671,8 @@ message OpenChannelResponse {
 // First message the agent sends to identify itself.
 message ChannelInit {
   string server_id = 1;
+  string agent_version = 2;
+  string runtime = 3; // host | docker
 }
 
 // Keepalive ping/pong (15s interval).
