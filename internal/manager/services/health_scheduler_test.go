@@ -1,7 +1,9 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -203,6 +205,45 @@ func TestHostAppFailureUsesHostAppEvent(t *testing.T) {
 	require.Equal(t, "nginx.service", published[0].ContainerName)
 	require.Equal(t, "systemd", published[0].Details["source"])
 	require.Equal(t, "nginx.service", published[0].Details["name"])
+}
+
+func TestHostAppAutoRestartIsIgnored(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+	check := newHostAppHealthCheck(t, app, serverID)
+	check.Set("failure_threshold", 1)
+	check.Set("status", "healthy")
+	check.Set("auto_restart", true)
+	require.NoError(t, app.Save(check))
+
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	bus := events.NewBus()
+	var published []events.Event
+	bus.Subscribe(events.HandlerFunc(func(event events.Event) {
+		published = append(published, event)
+	}))
+
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, bus)
+	scheduler.handleFailure(context.Background(), check, check.Id, 0, 0, "boom")
+	bus.Close()
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	require.Equal(t, "unhealthy", reloaded.GetString("status"))
+	require.True(t, reloaded.GetBool("enabled"))
+	require.Empty(t, scheduler.restarts)
+	require.NotContains(t, logs.String(), "auto_restart is not supported for host apps")
+
+	types := make([]events.EventType, 0, len(published))
+	for _, event := range published {
+		types = append(types, event.Type)
+	}
+	require.Contains(t, types, events.HostAppHealthDegraded)
+	require.NotContains(t, types, events.HealthRestart)
+	require.NotContains(t, types, events.HealthGaveUp)
 }
 
 func TestHealthSchedulerHostAppTarget(t *testing.T) {

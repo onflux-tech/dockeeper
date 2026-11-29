@@ -454,12 +454,8 @@ func (s *HealthScheduler) handleFailure(ctx context.Context, rec *core.Record, c
 		})
 
 		// Auto-restart logic.
-		if rec.GetBool("auto_restart") {
-			if rec.GetString("target_type") == "host_app" {
-				slog.Warn("health check: auto_restart is not supported for host apps", "check_id", checkID)
-			} else {
-				s.tryRestart(ctx, rec, checkID, consecutiveFailures)
-			}
+		if rec.GetBool("auto_restart") && rec.GetString("target_type") != "host_app" {
+			s.tryRestart(ctx, rec, checkID, consecutiveFailures)
 		}
 	} else {
 		_ = s.store.UpdateCheckStatus(checkID, rec.GetString("status"), consecutiveFailures, 0, now, nextCheck)
