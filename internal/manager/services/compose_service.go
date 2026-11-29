@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -187,20 +188,32 @@ func (s *ComposeService) MarkStackStatus(stackID, status string, servicesCount i
 	}
 }
 
-// ImportedStack holds info about a single imported stack.
-type ImportedStack struct {
-	ID            string   `json:"id"`
+const (
+	StackImportImported = "imported"
+	StackImportSkipped  = "skipped"
+	StackImportFailed   = "failed"
+)
+
+type StackImportResult struct {
+	ID            string   `json:"id,omitempty"`
 	Name          string   `json:"name"`
+	Status        string   `json:"status"`
 	ServicesCount int      `json:"services_count"`
 	Services      []string `json:"services"`
+	Error         string   `json:"error,omitempty"`
 }
 
 // ImportStacks scans containers for a server and imports compose stacks
 // based on Docker Compose labels.
-func (s *ComposeService) ImportStacks(serverID string) ([]ImportedStack, error) {
+func (s *ComposeService) ImportStacks(serverID string) ([]StackImportResult, error) {
 	// Validate server exists and is online.
 	if err := s.resolveServer(serverID); err != nil {
 		return nil, err
+	}
+
+	ch, ok := s.registry.Get(serverID)
+	if !ok {
+		return nil, ErrServerOffline
 	}
 
 	// Fetch all containers for this server.
@@ -244,7 +257,7 @@ func (s *ComposeService) ImportStacks(serverID string) ([]ImportedStack, error) 
 	}
 
 	if len(projects) == 0 {
-		return []ImportedStack{}, nil
+		return []StackImportResult{}, nil
 	}
 
 	stackCol, err := s.app.FindCollectionByNameOrId(constants.CollComposeStacks)
@@ -252,19 +265,37 @@ func (s *ComposeService) ImportStacks(serverID string) ([]ImportedStack, error) 
 		return nil, fmt.Errorf("find compose_stacks collection: %w", err)
 	}
 
-	// Get channel to fetch YAML content from agent via SendCommand.
-	ch, hasChannel := s.registry.Get(serverID)
+	names := make([]string, 0, len(projects))
+	for name := range projects {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 
-	var imported []ImportedStack
+	results := make([]StackImportResult, 0, len(names))
+	for _, projectName := range names {
+		pi := projects[projectName]
+		result := StackImportResult{
+			Name:          projectName,
+			ServicesCount: len(pi.svcs),
+			Services:      make([]string, 0, len(pi.svcs)),
+		}
+		for _, si := range pi.svcs {
+			result.Services = append(result.Services, si.service)
+		}
 
-	for projectName, pi := range projects {
-		// Upsert compose_stacks record.
 		existing, _ := s.app.FindRecordsByFilter(
 			constants.CollComposeStacks,
 			"server = {:sid} && name = {:name}",
 			"", 1, 0,
 			map[string]any{"sid": serverID, "name": projectName},
 		)
+
+		if len(existing) > 0 && existing[0].GetString("source") != StackImportImported {
+			result.ID = existing[0].Id
+			result.Status = StackImportSkipped
+			results = append(results, result)
+			continue
+		}
 
 		var rec *core.Record
 		if len(existing) > 0 {
@@ -275,60 +306,73 @@ func (s *ComposeService) ImportStacks(serverID string) ([]ImportedStack, error) 
 			rec.Set("name", projectName)
 			rec.Set("status", "running")
 		}
-
-		rec.Set("source", "imported")
+		result.ID = rec.Id
+		rec.Set("source", StackImportImported)
 		rec.Set("services_count", len(pi.svcs))
 
-		// Fetch compose YAML from agent via SendCommand.
-		if hasChannel {
-			ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-			result, err := ch.SendCommand(ctx, &agentpb.ChannelCommand{
-				RequestId: channel.NewRequestID(),
-				Priority:  2,
-				Command: &agentpb.ChannelCommand_ComposeConfig{ComposeConfig: &agentpb.ComposeConfigRequest{
-					ProjectName: projectName,
-					WorkingDir:  pi.workingDir,
-					Files:       pi.files,
-				}},
-			})
-			cancel()
-			if err == nil {
-				if configResp := result.GetComposeConfig(); configResp != nil && configResp.GetYamlContent() != "" {
-					rec.Set("yaml_content", configResp.GetYamlContent())
-				}
-			} else {
-				slog.Warn("import stack: compose config failed", "project", projectName, "error", err)
-			}
+		config, configErr := fetchComposeConfig(ch, projectName, pi.workingDir, pi.files)
+		if configErr != nil {
+			result.Error = configErr.Error()
+		} else {
+			rec.Set("yaml_content", config)
 		}
 
 		if err := s.app.Save(rec); err != nil {
-			slog.Error("import stack: save failed", "project", projectName, "error", err)
+			result.Status = StackImportFailed
+			result.Error = fmt.Sprintf("save compose stack: %v", err)
+			results = append(results, result)
 			continue
 		}
+		result.ID = rec.Id
 
-		// Link containers to this stack.
-		serviceNames := make([]string, 0, len(pi.svcs))
 		for _, si := range pi.svcs {
-			serviceNames = append(serviceNames, si.service)
 			cRec, findErr := s.app.FindRecordById(constants.CollContainers, si.recordID)
 			if findErr != nil {
 				continue
 			}
 			if cRec.GetString("compose_stack") != rec.Id {
 				cRec.Set("compose_stack", rec.Id)
-				_ = s.app.Save(cRec)
+				if saveErr := s.app.Save(cRec); saveErr != nil {
+					slog.Warn("import stack: link container failed", "container", si.recordID, "error", saveErr)
+				}
 			}
 		}
 
-		imported = append(imported, ImportedStack{
-			ID:            rec.Id,
-			Name:          projectName,
-			ServicesCount: len(pi.svcs),
-			Services:      serviceNames,
-		})
+		if result.Error != "" {
+			result.Status = StackImportFailed
+		} else {
+			result.Status = StackImportImported
+		}
+		results = append(results, result)
 	}
 
-	return imported, nil
+	return results, nil
+}
+
+func fetchComposeConfig(ch *channel.AgentChannel, projectName, workingDir string, files []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+
+	result, err := ch.SendCommand(ctx, &agentpb.ChannelCommand{
+		RequestId: channel.NewRequestID(),
+		Priority:  2,
+		Command: &agentpb.ChannelCommand_ComposeConfig{ComposeConfig: &agentpb.ComposeConfigRequest{
+			ProjectName: projectName,
+			WorkingDir:  workingDir,
+			Files:       files,
+		}},
+	})
+	if err != nil {
+		return "", fmt.Errorf("compose config: %w", err)
+	}
+	if errPayload := result.GetError(); errPayload != nil {
+		return "", fmt.Errorf("compose config: %s", errPayload.GetMessage())
+	}
+	configResp := result.GetComposeConfig()
+	if configResp == nil || configResp.GetYamlContent() == "" {
+		return "", fmt.Errorf("compose config returned no yaml")
+	}
+	return configResp.GetYamlContent(), nil
 }
 
 func (s *ComposeService) resolveServer(serverID string) error {
