@@ -14,12 +14,12 @@ import (
 func RegisterTagRoutes(se *core.ServeEvent, tagSvc *services.TagService, rbac *middleware.RBAC) {
 	group := se.Router.Group("/api/dk/tags")
 
-	group.GET("", handleListTags(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersView))
-	group.GET("/names", handleListTagNames(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersView))
-	group.POST("", handleApplyTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
-	group.DELETE("/{id}", handleRemoveTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
-	group.POST("/bulk", handleBulkApplyTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
-	group.DELETE("/bulk", handleBulkRemoveTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
+	group.GET("", handleListTags(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsView))
+	group.GET("/names", handleListTagNames(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsView))
+	group.POST("", handleApplyTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsManage))
+	group.DELETE("/{id}", handleRemoveTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsManage))
+	group.POST("/bulk", handleBulkApplyTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsManage))
+	group.DELETE("/bulk", handleBulkRemoveTag(tagSvc)).BindFunc(rbac.RequireCapability(constants.CapTagsManage))
 }
 
 func handleListTags(svc *services.TagService) func(e *core.RequestEvent) error {
