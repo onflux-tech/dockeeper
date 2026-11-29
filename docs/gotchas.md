@@ -98,6 +98,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** a rota recusa `auto_restart` para `host_app` (`routes/health_checks.go`), o formulário esconde o controle e o scheduler só aplica a flag a container. Registros legados podem manter o flag.
 **Correção:** trate `auto_restart` como container-only; o scheduler ignora o flag em host app sem warning e o badge da lista só aparece para container. Restart de host app, se vier, deve passar pelo `HostActionService`. Um `PUT /api/dk/health-checks/{id}` que omita `auto_restart` num registro legado continua reprovando na validação; envie `auto_restart: false` para limpar o flag.
 
+## Uptime e CPU de unit systemd sempre zero
+
+**Sintoma:** `host_apps.uptime_seconds` e `cpu_percent` de app systemd ficam sempre em 0, mesmo com a unit `active`.
+**Causa:** `GetUnitTypePropertiesContext(..., "Service")` devolve só propriedades da interface `Service`; `ActiveEnterTimestamp` e `ActiveEnterTimestampMonotonic` pertencem à interface `Unit`. A chave não existe no mapa, o valor cai em 0 e `readCgroupUsage` só calcula CPU quando `UptimeSeconds > 0`, então o CPU também fica 0.
+**Correção:** use `GetAllPropertiesContext` (GetAll com interface vazia) para ler `MainPID`, `User` e `ActiveEnterTimestampMonotonic` no mesmo mapa. Calcule uptime só para `Active == "active"`, com `hostUptime - monotonic/1e6`; no fallback `systemctl`, peça `ActiveEnterTimestampMonotonic` e aplique as propriedades antes de `readCgroupUsage`. Não use `--timestamp` para isso: a flag só existe no systemd 247+ e o monotonic já vem em microssegundos.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.

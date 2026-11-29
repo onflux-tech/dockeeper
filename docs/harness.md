@@ -70,6 +70,7 @@ No processo completo, antes do `/review`:
 | 2026-11-29 | Gotchas de compose: `source` vazio é a forma de managed e `SendCommand` entrega erro do agent como payload, não como erro Go. |
 | 2026-11-29 | Health check sem canal vira `unknown` sem log, alerta ou restart; alerta em firing sobrevive à janela `unknown` até um novo ciclo `unhealthy → healthy`. |
 | 2026-11-29 | `auto_restart` é container-only: host app legado é ignorado sem warning e sem badge na lista. |
+| 2026-11-29 | Propriedade de systemd é por interface: uptime e CPU de host app systemd vêm de `ActiveEnterTimestampMonotonic` e só para unit `active`. |
 
 ## Cadência
 
