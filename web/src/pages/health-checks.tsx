@@ -173,8 +173,8 @@ export default function HealthChecksPage() {
 						<Card key={check.id}>
 							<CardContent className="flex items-center justify-between gap-4 py-0">
 								<div className="flex flex-col gap-1 min-w-0">
-									<div className="flex items-center gap-2">
-										<span className="font-medium truncate">{check.name}</span>
+									<div className="flex flex-wrap items-center gap-2">
+										<span className="font-medium truncate min-w-0">{check.name}</span>
 										<StatusBadge status={check.status} />
 										{!check.enabled && <Badge variant="secondary">Disabled</Badge>}
 										{check.target_type === "host_app" && (
@@ -183,7 +183,7 @@ export default function HealthChecksPage() {
 											</Badge>
 										)}
 									</div>
-									<div className="flex items-center gap-3 text-xs text-muted-foreground">
+									<div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
 										<span>Port {check.port}</span>
 										<span>{check.url_path || "/"}</span>
 										<span>Every {check.interval_seconds}s</span>
