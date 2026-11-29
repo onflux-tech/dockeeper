@@ -138,7 +138,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 		// Image management routes.
 		imageSvc := services.NewImageService(app, auditStore, registry)
-		routes.RegisterImageRoutes(se, app, imageSvc, registry, rbac)
+		routes.RegisterImageRoutes(se, app, imageSvc, registry, registryAdapter, rbac)
 
 		// Compose stack management routes.
 		composeSvc := services.NewComposeService(app, auditStore, registry)

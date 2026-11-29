@@ -19,7 +19,7 @@ import (
 )
 
 // RegisterImageRoutes adds image management endpoints.
-func RegisterImageRoutes(se *core.ServeEvent, app core.App, svc *services.ImageService, registry *channel.Registry, rbac *middleware.RBAC) {
+func RegisterImageRoutes(se *core.ServeEvent, app core.App, svc *services.ImageService, registry *channel.Registry, registryAdapter *services.RegistryAdapter, rbac *middleware.RBAC) {
 	images := se.Router.Group("/api/dk/images")
 
 	images.GET("", func(e *core.RequestEvent) error {
@@ -27,7 +27,7 @@ func RegisterImageRoutes(se *core.ServeEvent, app core.App, svc *services.ImageS
 	}).BindFunc(rbac.RequireCapability(constants.CapImagesView))
 
 	images.GET("/pull", func(e *core.RequestEvent) error {
-		return handlePullImageSSE(e, svc, registry)
+		return handlePullImageSSE(e, svc, registry, registryAdapter)
 	}).BindFunc(rbac.RequireCapability(constants.CapImagesManage))
 
 	images.DELETE("/{id}", func(e *core.RequestEvent) error {
@@ -95,7 +95,7 @@ type pullProgressEvent struct {
 }
 
 // handlePullImageSSE streams image pull progress via SSE using the reverse tunnel DataStream.
-func handlePullImageSSE(e *core.RequestEvent, svc *services.ImageService, registry *channel.Registry) error {
+func handlePullImageSSE(e *core.RequestEvent, svc *services.ImageService, registry *channel.Registry, registryAdapter *services.RegistryAdapter) error {
 	serverID := e.Request.URL.Query().Get("server_id")
 	imageRef := e.Request.URL.Query().Get("image")
 
@@ -122,7 +122,10 @@ func handlePullImageSSE(e *core.RequestEvent, svc *services.ImageService, regist
 	signal := &agentpb.OpenDataStreamSignal{
 		StreamId:   streamID,
 		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_IMAGE_PULL,
-		Params:     &agentpb.OpenDataStreamSignal_PullImage{PullImage: &agentpb.ImagePullRequest{ImageRef: imageRef}},
+		Params: &agentpb.OpenDataStreamSignal_PullImage{PullImage: &agentpb.ImagePullRequest{
+			ImageRef:     imageRef,
+			RegistryAuth: registryAdapter.AuthFor(imageRef),
+		}},
 	}
 
 	ctx := e.Request.Context()

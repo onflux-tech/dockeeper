@@ -2483,6 +2483,7 @@ func (x *StreamLogsResponse) GetMessage() string {
 type ImagePullRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ImageRef      string                 `protobuf:"bytes,1,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
+	RegistryAuth  string                 `protobuf:"bytes,2,opt,name=registry_auth,json=registryAuth,proto3" json:"registry_auth,omitempty"` // base64-encoded JSON auth config
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2520,6 +2521,13 @@ func (*ImagePullRequest) Descriptor() ([]byte, []int) {
 func (x *ImagePullRequest) GetImageRef() string {
 	if x != nil {
 		return x.ImageRef
+	}
+	return ""
+}
+
+func (x *ImagePullRequest) GetRegistryAuth() string {
+	if x != nil {
+		return x.RegistryAuth
 	}
 	return ""
 }
@@ -8828,9 +8836,10 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\x12StreamLogsResponse\x128\n" +
 	"\ttimestamp\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x18\n" +
-	"\amessage\x18\x03 \x01(\tR\amessage\"/\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"T\n" +
 	"\x10ImagePullRequest\x12\x1b\n" +
-	"\timage_ref\x18\x01 \x01(\tR\bimageRef\"\x95\x01\n" +
+	"\timage_ref\x18\x01 \x01(\tR\bimageRef\x12#\n" +
+	"\rregistry_auth\x18\x02 \x01(\tR\fregistryAuth\"\x95\x01\n" +
 	"\x11ImagePullProgress\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
