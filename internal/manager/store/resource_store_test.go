@@ -147,6 +147,18 @@ func TestUpsertVolumesDeletesStale(t *testing.T) {
 	assert.Equal(t, "vol-a", records[0].GetString("name"))
 }
 
+func TestUpsertVolumesStoresSize(t *testing.T) {
+	s := newTestResourceStore(t)
+
+	_, err := s.UpsertVolumes("srv1", []*agentpb.VolumeInfo{{Name: "vol-a", Size: 4096}})
+	require.NoError(t, err)
+
+	records, err := s.app.FindRecordsByFilter("volumes", "server = {:sid}", "", 0, 0, map[string]any{"sid": "srv1"})
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, 4096, records[0].GetInt("size"))
+}
+
 func TestUpsertContainersClearsUpdateAvailableOnNewDigest(t *testing.T) {
 	s := newTestResourceStore(t)
 

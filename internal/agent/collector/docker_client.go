@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
@@ -64,7 +65,16 @@ type DockerClient struct {
 	statsMu      sync.Mutex
 	lastCPU      map[string]container.CPUStats
 	imageDigests sync.Map
+
+	volumeUsageMu sync.Mutex
+	volumeUsage   map[string]uint64
+	volumeUsageAt time.Time
 }
+
+const (
+	volumeUsageTTL     = 5 * time.Minute
+	volumeUsageTimeout = 10 * time.Second
+)
 
 // NewDockerClient creates a Docker client from environment settings.
 func NewDockerClient() (*DockerClient, error) {
@@ -375,6 +385,7 @@ func (d *DockerClient) ListVolumes(ctx context.Context) ([]*agentpb.VolumeInfo, 
 
 	// Build set of volumes in use.
 	usedVolumes := d.usedVolumeNames(ctx)
+	sizes := d.volumeSizes(ctx)
 
 	result := make([]*agentpb.VolumeInfo, 0, len(resp.Volumes))
 	for _, v := range resp.Volumes {
@@ -382,11 +393,54 @@ func (d *DockerClient) ListVolumes(ctx context.Context) ([]*agentpb.VolumeInfo, 
 			Name:       v.Name,
 			Driver:     v.Driver,
 			Mountpoint: v.Mountpoint,
+			Size:       sizes[v.Name],
 			LabelsJson: marshalJSON(v.Labels),
 			InUse:      usedVolumes[v.Name],
 		})
 	}
 	return result, nil
+}
+
+func (d *DockerClient) volumeSizes(ctx context.Context) map[string]uint64 {
+	d.volumeUsageMu.Lock()
+	if !d.volumeUsageAt.IsZero() && time.Since(d.volumeUsageAt) < volumeUsageTTL {
+		usage := d.volumeUsage
+		d.volumeUsageMu.Unlock()
+		return usage
+	}
+	d.volumeUsageMu.Unlock()
+
+	usage, err := d.fetchVolumeSizes(ctx)
+	if err != nil {
+		slog.Warn("docker volume usage unavailable", "error", err)
+	}
+
+	d.volumeUsageMu.Lock()
+	defer d.volumeUsageMu.Unlock()
+	if err == nil {
+		d.volumeUsage = usage
+	}
+	d.volumeUsageAt = time.Now()
+	return d.volumeUsage
+}
+
+func (d *DockerClient) fetchVolumeSizes(ctx context.Context) (map[string]uint64, error) {
+	usageCtx, cancel := context.WithTimeout(ctx, volumeUsageTimeout)
+	defer cancel()
+
+	usage, err := d.cli.DiskUsage(usageCtx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})
+	if err != nil {
+		return nil, err
+	}
+
+	sizes := make(map[string]uint64, len(usage.Volumes))
+	for _, v := range usage.Volumes {
+		if v == nil || v.UsageData == nil || v.UsageData.Size <= 0 {
+			continue
+		}
+		sizes[v.Name] = uint64(v.UsageData.Size)
+	}
+	return sizes, nil
 }
 
 // ContainerLogs returns a reader for container logs and whether the container uses TTY mode.
