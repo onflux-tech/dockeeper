@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -26,20 +27,24 @@ const (
 type Option func(*Collector)
 
 type Collector struct {
-	logger        *slog.Logger
-	hostApps      func() []collector.HostApp
-	runCommand    func(ctx context.Context, name string, args ...string) (string, error)
-	httpClient    *http.Client
-	traefikAPIURL func(ctx context.Context) string
-	labelRoutes   func(ctx context.Context) []*agentpb.TraefikRouteInfo
+	logger            *slog.Logger
+	hostApps          func() []collector.HostApp
+	runCommand        func(ctx context.Context, name string, args ...string) (string, error)
+	httpClient        *http.Client
+	dial              func(ctx context.Context, network, address string) (net.Conn, error)
+	haproxyConfigPath string
+	traefikAPIURL     func(ctx context.Context) string
+	labelRoutes       func(ctx context.Context) []*agentpb.TraefikRouteInfo
 }
 
 func New(logger *slog.Logger, hostApps func() []collector.HostApp, opts ...Option) *Collector {
 	c := &Collector{
-		logger:     logger,
-		hostApps:   hostApps,
-		runCommand: runCommand,
-		httpClient: &http.Client{Timeout: httpTimeout},
+		logger:            logger,
+		hostApps:          hostApps,
+		runCommand:        runCommand,
+		httpClient:        &http.Client{Timeout: httpTimeout},
+		dial:              (&net.Dialer{Timeout: upstreamProbeTimeout}).DialContext,
+		haproxyConfigPath: haproxyDefaultConfig,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -68,6 +73,12 @@ func WithCommandRunner(runner func(ctx context.Context, name string, args ...str
 func WithHTTPClient(client *http.Client) Option {
 	return func(c *Collector) {
 		c.httpClient = client
+	}
+}
+
+func WithHAProxyConfigPath(path string) Option {
+	return func(c *Collector) {
+		c.haproxyConfigPath = path
 	}
 }
 
