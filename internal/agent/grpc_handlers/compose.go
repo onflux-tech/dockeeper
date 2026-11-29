@@ -28,7 +28,7 @@ type composeSender interface {
 	Send(*agentpb.ComposeOutput) error
 }
 
-func composeSpecFromRequest(req *agentpb.ComposeRequest) executor.ComposeSpec {
+func ComposeSpecFromRequest(req *agentpb.ComposeRequest) executor.ComposeSpec {
 	return executor.ComposeSpec{
 		ProjectName: req.GetProjectName(),
 		WorkingDir:  req.GetWorkingDir(),
@@ -40,21 +40,21 @@ func composeSpecFromRequest(req *agentpb.ComposeRequest) executor.ComposeSpec {
 // ComposeUp runs `docker compose up -d` and streams output.
 func (h *ComposeHandler) ComposeUp(req *agentpb.ComposeRequest, stream agentpb.AgentComposeService_ComposeUpServer) error {
 	h.logger.Info("compose up", "project", req.GetProjectName(), "dir", req.GetWorkingDir())
-	outCh, doneCh := h.runner.Up(stream.Context(), composeSpecFromRequest(req))
+	outCh, doneCh := h.runner.Up(stream.Context(), ComposeSpecFromRequest(req))
 	return h.forward(stream, outCh, doneCh)
 }
 
 // ComposeDown runs `docker compose down` and streams output.
 func (h *ComposeHandler) ComposeDown(req *agentpb.ComposeRequest, stream agentpb.AgentComposeService_ComposeDownServer) error {
 	h.logger.Info("compose down", "project", req.GetProjectName(), "dir", req.GetWorkingDir())
-	outCh, doneCh := h.runner.Down(stream.Context(), composeSpecFromRequest(req))
+	outCh, doneCh := h.runner.Down(stream.Context(), ComposeSpecFromRequest(req))
 	return h.forward(stream, outCh, doneCh)
 }
 
 // ComposePull runs `docker compose pull` and streams output.
 func (h *ComposeHandler) ComposePull(req *agentpb.ComposeRequest, stream agentpb.AgentComposeService_ComposePullServer) error {
 	h.logger.Info("compose pull", "project", req.GetProjectName(), "dir", req.GetWorkingDir())
-	outCh, doneCh := h.runner.Pull(stream.Context(), composeSpecFromRequest(req))
+	outCh, doneCh := h.runner.Pull(stream.Context(), ComposeSpecFromRequest(req))
 	return h.forward(stream, outCh, doneCh)
 }
 
