@@ -33,6 +33,7 @@ type RegistryCredential struct {
 // RegistryAdapter checks OCI registries for image digest updates.
 type RegistryAdapter struct {
 	mu          sync.RWMutex
+	reloadMu    sync.Mutex
 	credentials map[string]RegistryCredential // registry host → creds
 	httpClient  *http.Client
 	encKey      string

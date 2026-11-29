@@ -7,12 +7,13 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/middleware"
+	"github.com/onflux-tech/dockeeper/internal/manager/services"
 	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 	"github.com/onflux-tech/dockeeper/internal/shared/crypto"
 )
 
 // RegisterRegistryCredentialRoutes adds registry credential management endpoints.
-func RegisterRegistryCredentialRoutes(se *core.ServeEvent, app core.App, encKey string, rbac *middleware.RBAC) {
+func RegisterRegistryCredentialRoutes(se *core.ServeEvent, app core.App, encKey string, adapter *services.RegistryAdapter, rbac *middleware.RBAC) {
 	creds := se.Router.Group("/api/dk/registry-credentials")
 
 	creds.GET("", func(e *core.RequestEvent) error {
@@ -20,15 +21,15 @@ func RegisterRegistryCredentialRoutes(se *core.ServeEvent, app core.App, encKey 
 	}).BindFunc(rbac.RequireCapability(constants.CapSettingsView))
 
 	creds.POST("", func(e *core.RequestEvent) error {
-		return handleCreateRegistryCredential(e, app, encKey)
+		return handleCreateRegistryCredential(e, app, encKey, adapter)
 	}).BindFunc(rbac.RequireCapability(constants.CapSettingsManage))
 
 	creds.PUT("/{id}", func(e *core.RequestEvent) error {
-		return handleUpdateRegistryCredential(e, app, encKey)
+		return handleUpdateRegistryCredential(e, app, encKey, adapter)
 	}).BindFunc(rbac.RequireCapability(constants.CapSettingsManage))
 
 	creds.DELETE("/{id}", func(e *core.RequestEvent) error {
-		return handleDeleteRegistryCredential(e, app)
+		return handleDeleteRegistryCredential(e, app, adapter)
 	}).BindFunc(rbac.RequireCapability(constants.CapSettingsManage))
 }
 
@@ -65,7 +66,7 @@ type registryCredentialBody struct {
 	Password     string `json:"password"`
 }
 
-func handleCreateRegistryCredential(e *core.RequestEvent, app core.App, encKey string) error {
+func handleCreateRegistryCredential(e *core.RequestEvent, app core.App, encKey string, adapter *services.RegistryAdapter) error {
 	var body registryCredentialBody
 	if err := json.NewDecoder(e.Request.Body).Decode(&body); err != nil {
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
@@ -104,6 +105,8 @@ func handleCreateRegistryCredential(e *core.RequestEvent, app core.App, encKey s
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
+	services.ReloadRegistryCredentials(app, adapter)
+
 	return e.JSON(http.StatusCreated, map[string]any{
 		"id":            rec.Id,
 		"name":          body.Name,
@@ -112,7 +115,7 @@ func handleCreateRegistryCredential(e *core.RequestEvent, app core.App, encKey s
 	})
 }
 
-func handleUpdateRegistryCredential(e *core.RequestEvent, app core.App, encKey string) error {
+func handleUpdateRegistryCredential(e *core.RequestEvent, app core.App, encKey string, adapter *services.RegistryAdapter) error {
 	id := e.Request.PathValue("id")
 
 	rec, err := app.FindRecordById(constants.CollRegistryCredentials, id)
@@ -155,6 +158,8 @@ func handleUpdateRegistryCredential(e *core.RequestEvent, app core.App, encKey s
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
+	services.ReloadRegistryCredentials(app, adapter)
+
 	return e.JSON(http.StatusOK, map[string]any{
 		"id":            rec.Id,
 		"name":          rec.GetString("name"),
@@ -163,7 +168,7 @@ func handleUpdateRegistryCredential(e *core.RequestEvent, app core.App, encKey s
 	})
 }
 
-func handleDeleteRegistryCredential(e *core.RequestEvent, app core.App) error {
+func handleDeleteRegistryCredential(e *core.RequestEvent, app core.App, adapter *services.RegistryAdapter) error {
 	id := e.Request.PathValue("id")
 
 	rec, err := app.FindRecordById(constants.CollRegistryCredentials, id)
@@ -174,6 +179,8 @@ func handleDeleteRegistryCredential(e *core.RequestEvent, app core.App) error {
 	if err := app.Delete(rec); err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+
+	services.ReloadRegistryCredentials(app, adapter)
 
 	return e.JSON(http.StatusOK, map[string]string{"status": "deleted"})
 }
