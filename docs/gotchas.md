@@ -14,6 +14,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** editou `proto/dockeeper/agent/v1/agent.proto` e não rodou `make proto-gen`.
 **Correção:** rode `make proto-gen` antes de buildar. Nunca edite `proto/gen/*.pb.go`.
 
+## Compose Up com agent antigo
+
+**Sintoma:** depois de atualizar o manager, Compose Up falha com `no configuration file provided: not found`.
+**Causa:** o manager novo envia `ComposeRequest.yaml_content` (campo 4), mas o agent antigo ignora o campo e roda `docker compose` sem `-f`.
+**Correção:** atualize o agent de cada servidor antes de usar Compose Up e Pull. O campo é aditivo; um manager antigo continua funcionando com um agent novo.
+
 ## Rota sem RBAC
 
 **Sintoma:** endpoint responde para qualquer usuário autenticado, ou sem auth dependendo do middleware.
