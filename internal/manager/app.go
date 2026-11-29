@@ -24,7 +24,6 @@ import (
 	"github.com/onflux-tech/dockeeper/internal/manager/routes"
 	"github.com/onflux-tech/dockeeper/internal/manager/services"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
-	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 )
 
 const grpcAddr = ":50051"
@@ -88,7 +87,9 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		if encKey == "" {
 			encKey = ensureEncryptionKey(app.DataDir())
 		}
-		routes.RegisterRegistryCredentialRoutes(se, app, encKey, rbac)
+		registryAdapter := services.NewRegistryAdapter(encKey)
+		services.ReloadRegistryCredentials(app, registryAdapter)
+		routes.RegisterRegistryCredentialRoutes(se, app, encKey, registryAdapter, rbac)
 
 		// Container action routes.
 		auditStore := store.NewAuditStore(app)
@@ -200,9 +201,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterBatchRoutes(se, batchRunner, batchStore, tagSvc, rbac)
 		routes.RegisterTagRoutes(se, tagSvc, rbac)
 
-		// Update orchestrator + registry adapter + cron.
-		registryAdapter := services.NewRegistryAdapter(encKey)
-		loadRegistryCredentials(app, registryAdapter)
+		// Update orchestrator + cron.
 		updateOrch := services.NewUpdateOrchestrator(app, registryAdapter, registry, eventBus)
 		routes.RegisterUpdateRoutes(se, updateOrch, rbac)
 		registerUpdateCron(app, updateOrch)
@@ -313,37 +312,6 @@ func registerFrontendHandler(se *core.ServeEvent, frontendFS embed.FS) {
 		fileServer.ServeHTTP(e.Response, e.Request)
 		return nil
 	})
-}
-
-// loadRegistryCredentials populates the RegistryAdapter's credential cache
-// from the registry_credentials collection.
-func loadRegistryCredentials(app core.App, adapter *services.RegistryAdapter) {
-	records, err := app.FindRecordsByFilter(
-		constants.CollRegistryCredentials,
-		"", "", 0, 0,
-	)
-	if err != nil {
-		slog.Warn("failed to load registry credentials", "error", err)
-		return
-	}
-
-	creds := make(map[string]services.RegistryCredential, len(records))
-	for _, r := range records {
-		encConfig := r.GetString("config")
-		cred, err := adapter.LoadCredential(encConfig)
-		if err != nil {
-			slog.Warn("failed to decrypt registry credential",
-				"id", r.Id,
-				"host", r.GetString("registry_host"),
-				"error", err,
-			)
-			continue
-		}
-		creds[r.GetString("registry_host")] = *cred
-	}
-
-	adapter.SetCredentials(creds)
-	slog.Info("registry credentials loaded", "count", len(creds))
 }
 
 // registerUpdateCron registers the update check cron job.
