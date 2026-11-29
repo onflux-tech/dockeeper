@@ -13,6 +13,7 @@ type Server struct {
 	Arch                  string         `json:"arch"`
 	DockerVersion         string         `json:"docker_version"`
 	AgentVersion          string         `json:"agent_version"`
+	AgentRuntime          string         `json:"agent_runtime"`
 	Status                string         `json:"status"`       // online | offline | error
 	Orchestrator          string         `json:"orchestrator"` // docker | podman | kubernetes
 	LastSeen              types.DateTime `json:"last_seen"`

@@ -50,6 +50,7 @@ func newEnrollmentTestApp(t *testing.T) (*tests.TestApp, *core.Collection) {
 		&core.TextField{Name: "arch"},
 		&core.TextField{Name: "docker_version"},
 		&core.TextField{Name: "agent_version"},
+		&core.TextField{Name: "agent_runtime"},
 		&core.TextField{Name: "orchestrator"},
 		&core.TextField{Name: "status"},
 		&core.TextField{Name: "enrollment_token"},
