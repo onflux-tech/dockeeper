@@ -12,35 +12,20 @@ func TestDetectAgentRuntime(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "dockerenv")
 	require.NoError(t, os.WriteFile(marker, nil, 0o644))
-	cgroup := filepath.Join(dir, "cgroup")
-	require.NoError(t, os.WriteFile(cgroup, []byte("0::/kubepods/burstable/pod1\n"), 0o644))
+	cgroupV1 := filepath.Join(dir, "cgroup-v1")
+	require.NoError(t, os.WriteFile(cgroupV1, []byte("0::/kubepods/burstable/pod1\n"), 0o644))
+	cgroupV2 := filepath.Join(dir, "cgroup-v2")
+	require.NoError(t, os.WriteFile(cgroupV2, []byte("0::/kubepods.slice/kubepods-burstable.slice/cri-containerd-abc.scope\n"), 0o644))
 
-	oldMarkers, oldPaths, oldCgroupMarkers := containerMarkers, containerCgroupPaths, containerCgroupMarkers
-	t.Cleanup(func() {
-		containerMarkers, containerCgroupPaths, containerCgroupMarkers = oldMarkers, oldPaths, oldCgroupMarkers
-	})
-
-	containerMarkers = []string{marker}
-	containerCgroupPaths = nil
-	require.Equal(t, AgentRuntimeDocker, detectAgentRuntime())
-
-	containerMarkers = nil
-	containerCgroupPaths = []string{cgroup}
-	require.Equal(t, AgentRuntimeDocker, detectAgentRuntime())
-
-	containerCgroupPaths = []string{filepath.Join(dir, "missing")}
-	require.Equal(t, AgentRuntimeHost, detectAgentRuntime())
+	require.Equal(t, AgentRuntimeDocker, detectAgentRuntimeFrom([]string{marker}, nil, containerCgroupMarkers))
+	require.Equal(t, AgentRuntimeDocker, detectAgentRuntimeFrom(nil, []string{cgroupV1}, containerCgroupMarkers))
+	require.Equal(t, AgentRuntimeDocker, detectAgentRuntimeFrom(nil, []string{cgroupV2}, containerCgroupMarkers))
+	require.Equal(t, AgentRuntimeHost, detectAgentRuntimeFrom(nil, []string{filepath.Join(dir, "missing")}, containerCgroupMarkers))
 }
 
 func TestChannelInitCarriesVersionAndRuntime(t *testing.T) {
-	oldMarkers, oldPaths, oldCgroupMarkers := containerMarkers, containerCgroupPaths, containerCgroupMarkers
-	t.Cleanup(func() {
-		containerMarkers, containerCgroupPaths, containerCgroupMarkers = oldMarkers, oldPaths, oldCgroupMarkers
-	})
-	containerMarkers = []string{filepath.Join(t.TempDir(), "missing")}
-	containerCgroupPaths = []string{filepath.Join(t.TempDir(), "missing")}
+	c := &Client{serverID: "srv1", version: "v0.10.0", runtime: AgentRuntimeHost}
 
-	c := &Client{serverID: "srv1", version: "v0.10.0"}
 	init := c.channelInit()
 	require.Equal(t, "srv1", init.GetServerId())
 	require.Equal(t, "v0.10.0", init.GetAgentVersion())

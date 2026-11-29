@@ -171,18 +171,22 @@ func handleAgentUpdatePlan(app core.App, svc agentUpdateService) func(e *core.Re
 }
 
 func agentUpdateEvent(step string, plan services.AgentUpdatePlan, message string) map[string]any {
-	data := map[string]any{
-		"step":          step,
+	data := agentUpdatePlanFields(plan)
+	data["step"] = step
+	if message != "" {
+		data["message"] = message
+	}
+	return data
+}
+
+func agentUpdatePlanFields(plan services.AgentUpdatePlan) map[string]any {
+	return map[string]any{
 		"source":        plan.Source,
 		"from_version":  plan.FromVersion,
 		"to_version":    plan.ToVersion,
 		"available":     plan.Available,
 		"agent_runtime": plan.AgentRuntime,
 	}
-	if message != "" {
-		data["message"] = message
-	}
-	return data
 }
 
 func loadAgentUpdateBinary(svc agentUpdateService, plan services.AgentUpdatePlan, goos, goarch, installed string) ([]byte, string, string, string, error) {
@@ -200,10 +204,11 @@ func loadAgentUpdateBinary(svc agentUpdateService, plan services.AgentUpdatePlan
 		releaseErr = err
 	}
 
+	_, bundledErr := localAgentBinaryPath(goos, goarch)
 	fallback := services.ResolveAgentUpdate(services.AgentUpdateInput{
 		InstalledVersion: installed,
 		BundledVersion:   svc.CurrentVersion(),
-		BundledAvailable: true,
+		BundledAvailable: bundledErr == nil,
 	})
 	if !fallback.Available || fallback.Source != services.AgentUpdateSourceBundled {
 		return nil, "", "", "", releaseErr
@@ -234,14 +239,9 @@ func handleAgentUpdate(app core.App, svc agentUpdateService) func(e *core.Reques
 			return e.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
 		}
 		if !plan.Available {
-			return e.JSON(http.StatusOK, map[string]any{
-				"message":       "agent already up to date",
-				"source":        plan.Source,
-				"from_version":  plan.FromVersion,
-				"to_version":    plan.ToVersion,
-				"available":     plan.Available,
-				"agent_runtime": plan.AgentRuntime,
-			})
+			data := agentUpdatePlanFields(plan)
+			data["message"] = "agent already up to date"
+			return e.JSON(http.StatusOK, data)
 		}
 
 		w := e.Response

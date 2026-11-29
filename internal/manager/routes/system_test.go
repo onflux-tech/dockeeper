@@ -83,6 +83,13 @@ func useBundledAgentBinary(t *testing.T) {
 	t.Cleanup(func() { agentBinaryDirs = old })
 }
 
+func useNoBundledAgentBinary(t *testing.T) {
+	t.Helper()
+	old := agentBinaryDirs
+	agentBinaryDirs = []string{t.TempDir()}
+	t.Cleanup(func() { agentBinaryDirs = old })
+}
+
 func doAgentRequest(t *testing.T, app core.App, handler func(e *core.RequestEvent) error, method, serverID string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, "/api/dk/system/update/agent/"+serverID, nil)
@@ -112,6 +119,21 @@ func sseEvent(t *testing.T, body, step string) (string, map[string]any) {
 	}
 	t.Fatalf("event with step %q not found in body:\n%s", step, body)
 	return "", nil
+}
+
+func sseNamedEvent(t *testing.T, body, name string) map[string]any {
+	t.Helper()
+	for _, block := range strings.Split(body, "\n\n") {
+		lines := strings.Split(block, "\n")
+		if len(lines) < 2 || lines[0] != "event: "+name {
+			continue
+		}
+		var data map[string]any
+		require.NoError(t, json.Unmarshal([]byte(strings.TrimPrefix(lines[1], "data: ")), &data))
+		return data
+	}
+	t.Fatalf("event %q not found in body:\n%s", name, body)
+	return nil
 }
 
 func TestAgentUpdatePlanRoute(t *testing.T) {
@@ -260,4 +282,49 @@ func TestAgentUpdatePostFallsBackToBundled(t *testing.T) {
 	require.Equal(t, "v0.9.0", data["from_version"])
 	require.Equal(t, "v0.10.0", data["to_version"])
 	require.Equal(t, "v0.10.0", svc.updatedTo)
+}
+
+func TestAgentUpdatePostReportsDownloadErrorWithoutBundled(t *testing.T) {
+	app := newSystemTestApp(t)
+	useNoBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "host")
+	svc := &fakeAgentUpdateService{
+		current:  "v0.10.0",
+		release:  &services.Release{TagName: "v0.11.0"},
+		hasAsset: true,
+		assetErr: errors.New("download failed"),
+	}
+
+	rec := doAgentRequest(t, app, handleAgentUpdate(app, svc), http.MethodPost, server.Id)
+
+	data := sseNamedEvent(t, rec.Body.String(), "error")
+	require.Equal(t, "download failed", data["message"])
+}
+
+func TestAgentUpdatePlanRouteNoBinary(t *testing.T) {
+	app := newSystemTestApp(t)
+	useNoBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "host")
+	svc := &fakeAgentUpdateService{current: "v0.9.0"}
+
+	rec := doAgentRequest(t, app, handleAgentUpdatePlan(app, svc), http.MethodGet, server.Id)
+
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "no agent binary available for linux/amd64", body["error"])
+}
+
+func TestAgentUpdatePostNoBinary(t *testing.T) {
+	app := newSystemTestApp(t)
+	useNoBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "host")
+	svc := &fakeAgentUpdateService{current: "v0.9.0"}
+
+	rec := doAgentRequest(t, app, handleAgentUpdate(app, svc), http.MethodPost, server.Id)
+
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "no agent binary available for linux/amd64", body["error"])
 }

@@ -672,7 +672,7 @@ message OpenChannelResponse {
 message ChannelInit {
   string server_id = 1;
   string agent_version = 2;
-  string runtime = 3; // host | docker
+  string runtime = 3;
 }
 
 // Keepalive ping/pong (15s interval).
