@@ -11,6 +11,24 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "agent",
 				description:
+					"Created nfs and tmpfs volumes with the local Docker driver and the type, o and device options instead of passing a driver that does not exist, and returned a clear error for a missing or invalid option.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Refused to remove a volume that containers still mount, naming the containers in the error instead of relying on Docker's force flag.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported the disk usage size of local volumes in the volume list, refreshed every five minutes so discovery is not delayed.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
 					"Checked nginx and HAProxy upstreams over TCP, so a route with a down upstream reports degraded, an unverifiable upstream reports unknown, and the instance reflects the worst verified route instead of always showing healthy.",
 			},
 			{
