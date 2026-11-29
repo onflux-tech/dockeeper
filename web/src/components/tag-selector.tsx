@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
@@ -42,6 +42,10 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 	// Tags applied to this resource.
 	const appliedTags = allTags.filter((t) => t.resource_id === resourceId);
 	const appliedNames = new Set(appliedTags.map((t) => t.name));
+	const trimmedSearch = search.trim();
+	const appliedMatch = appliedTags.find(
+		(t) => t.name.toLowerCase() === trimmedSearch.toLowerCase(),
+	);
 
 	// Filter suggestions.
 	const filtered = tagNames.filter(
@@ -49,8 +53,9 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 	);
 
 	const canCreate =
-		search.trim() !== "" &&
-		!tagNames.some((t) => t.name.toLowerCase() === search.trim().toLowerCase());
+		trimmedSearch !== "" &&
+		!tagNames.some((t) => t.name.toLowerCase() === trimmedSearch.toLowerCase()) &&
+		!appliedMatch;
 
 	function handleApply(name: string, color: string) {
 		applyTag.mutate({
@@ -98,6 +103,13 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 					/>
 
 					<div className="max-h-40 overflow-y-auto">
+						{appliedMatch && (
+							<p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+								<Check className="h-3 w-3" />
+								Already applied.
+							</p>
+						)}
+
 						{filtered.map((t) => (
 							<button
 								key={t.name}
@@ -115,14 +127,14 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 							<button
 								type="button"
 								className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
-								onClick={() => handleApply(search.trim(), newColor)}
+								onClick={() => handleApply(trimmedSearch, newColor)}
 							>
 								<Plus className="h-3 w-3" />
-								Create &quot;{search.trim()}&quot;
+								Create &quot;{trimmedSearch}&quot;
 							</button>
 						)}
 
-						{filtered.length === 0 && !canCreate && (
+						{filtered.length === 0 && !canCreate && !appliedMatch && (
 							<p className="py-2 text-center text-xs text-muted-foreground">No tags found.</p>
 						)}
 					</div>
