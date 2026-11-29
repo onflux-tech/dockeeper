@@ -21,6 +21,12 @@ export const changelog: ChangelogEntry[] = [
 			},
 			{
 				type: "fix",
+				area: "web",
+				description:
+					"Listed every event type the manager emits in the alert rule dialog, dropped the never-emitted container.oom_killed, and aligned the blackout window types with server_ids, recurrence_rule and duration_minutes.",
+			},
+			{
+				type: "fix",
 				area: "manager",
 				description:
 					"Granted the missing RBAC capabilities to the Administrators, Operators and Viewers presets, added networks.view and volumes.view, and let dk_users read the networks and volumes collections while writes stay manage-gated. Volume inspect now requires volumes.view, so API keys and custom groups with only containers.view must add it.",
