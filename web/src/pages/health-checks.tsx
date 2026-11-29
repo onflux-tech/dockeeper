@@ -187,7 +187,7 @@ export default function HealthChecksPage() {
 										<span>Port {check.port}</span>
 										<span>{check.url_path || "/"}</span>
 										<span>Every {check.interval_seconds}s</span>
-										{check.auto_restart && (
+										{check.auto_restart && check.target_type !== "host_app" && (
 											<Badge variant="outline" className="text-[10px]">
 												Auto-restart
 											</Badge>
