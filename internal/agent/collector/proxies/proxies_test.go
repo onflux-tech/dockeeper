@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -129,7 +132,7 @@ func TestParseCaddyJSON(t *testing.T) {
 }
 
 func TestParseHAProxyConfig(t *testing.T) {
-	routes := parseHAProxyConfig(haproxyFixture)
+	routes := parseHAProxyConfig(haproxyFixture, healthyRoutes)
 	require.Len(t, routes, 1)
 	require.Equal(t, "web", routes[0].Name)
 	require.Equal(t, []string{"app.example.com"}, routes[0].Hosts)
@@ -415,6 +418,102 @@ func TestCollectorNginxRouteHealth(t *testing.T) {
 	instances, err := c.Collect(context.Background())
 	require.NoError(t, err)
 	require.Len(t, instances, 1)
+	require.Equal(t, "healthy", instances[0].Status)
+	require.Equal(t, "healthy", instances[0].Routes[0].Status)
+
+	require.NoError(t, listener.Close())
+
+	instances, err = c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, "degraded", instances[0].Status)
+	require.Equal(t, "degraded", instances[0].Routes[0].Status)
+}
+
+func TestParseHAProxyConfigUsesRouteHealth(t *testing.T) {
+	routes := parseHAProxyConfig(haproxyFixture, func(upstreams []string) string {
+		require.Equal(t, []string{"127.0.0.1:3000"}, upstreams)
+		return "degraded"
+	})
+	require.Len(t, routes, 1)
+	require.Equal(t, "degraded", routes[0].Status)
+}
+
+func TestParseHAProxyConfigSkipsDisabledServers(t *testing.T) {
+	config := `frontend web
+    bind *:80
+    default_backend app
+
+backend app
+    server app1 127.0.0.1:3000
+    server app2 127.0.0.1:3001 backup
+    server app3 127.0.0.1:3002 disabled
+`
+	routes := parseHAProxyConfig(config, healthyRoutes)
+	require.Len(t, routes, 1)
+	require.Equal(t, []string{"127.0.0.1:3000"}, routes[0].Upstreams)
+}
+
+func TestParseHAProxyConfigDisabledBackendKeepsRouteUnknown(t *testing.T) {
+	config := `frontend web
+    bind *:80
+    default_backend app
+
+backend app
+    server app1 127.0.0.1:3001 disabled
+`
+	routes := parseHAProxyConfig(config, func(upstreams []string) string {
+		require.Empty(t, upstreams)
+		return "unknown"
+	})
+	require.Len(t, routes, 1)
+	require.Empty(t, routes[0].Upstreams)
+	require.Equal(t, "unknown", routes[0].Status)
+}
+
+func TestParseHAProxyConfigSkipsListenWithoutServers(t *testing.T) {
+	config := `listen stats
+    bind *:8404
+    stats enable
+`
+	routes := parseHAProxyConfig(config, healthyRoutes)
+	require.Empty(t, routes)
+}
+
+func TestCollectorHAProxyRouteHealth(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	port := listener.Addr().(*net.TCPAddr).Port
+
+	path := filepath.Join(t.TempDir(), "haproxy.cfg")
+	config := fmt.Sprintf(`frontend web
+    bind *:80
+    default_backend app
+
+backend app
+    server app1 127.0.0.1:%d
+`, port)
+	require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
+
+	apps := []collector.HostApp{
+		{Name: "haproxy.service", Source: "systemd", Unit: "haproxy.service"},
+	}
+	var validated string
+	c := New(
+		slog.Default(),
+		func() []collector.HostApp { return apps },
+		WithCommandRunner(func(_ context.Context, _ string, args ...string) (string, error) {
+			validated = strings.Join(args, " ")
+			return "", nil
+		}),
+		WithHAProxyConfigPath(path),
+	)
+
+	instances, err := c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+	require.Equal(t, path, instances[0].ConfigPath)
+	require.Contains(t, validated, path)
 	require.Equal(t, "healthy", instances[0].Status)
 	require.Equal(t, "healthy", instances[0].Routes[0].Status)
 
