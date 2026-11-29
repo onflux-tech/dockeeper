@@ -19,30 +19,29 @@ type haproxyFrontend struct {
 	tls     bool
 }
 
-func (c *Collector) collectHAProxy(ctx context.Context, app collector.HostApp) *agentpb.ProxyInstanceInfo {
+func (c *Collector) collectHAProxy(ctx context.Context, app collector.HostApp, health routeHealth) *agentpb.ProxyInstanceInfo {
 	inst := instance("haproxy", app.Source, app.Name)
-	inst.ConfigPath = haproxyDefaultConfig
+	inst.ConfigPath = c.haproxyConfigPath
 
-	if _, err := c.runCommand(ctx, "haproxy", "-c", "-f", haproxyDefaultConfig); err != nil {
+	if _, err := c.runCommand(ctx, "haproxy", "-c", "-f", c.haproxyConfigPath); err != nil {
 		inst.Status = "unknown"
 		c.logger.Debug("proxies: haproxy validation failed", "error", err)
 		return inst
 	}
 
-	data, err := os.ReadFile(haproxyDefaultConfig)
+	data, err := os.ReadFile(c.haproxyConfigPath)
 	if err != nil {
 		inst.Status = "unknown"
 		return inst
 	}
-	inst.Routes = parseHAProxyConfig(string(data))
-	if len(inst.Routes) == 0 {
-		inst.Status = "unknown"
-	}
+	inst.Routes = parseHAProxyConfig(string(data), health)
+	inst.Status = instanceStatus(inst.Routes)
 	return inst
 }
 
-func parseHAProxyConfig(config string) []*agentpb.ProxyRouteInfo {
+func parseHAProxyConfig(config string, health routeHealth) []*agentpb.ProxyRouteInfo {
 	backends := map[string][]string{}
+	backendServers := map[string]bool{}
 	var frontends []*haproxyFrontend
 	var current *haproxyFrontend
 	currentBackend := ""
@@ -93,6 +92,15 @@ func parseHAProxyConfig(config string) []*agentpb.ProxyRouteInfo {
 			if len(fields) < 3 {
 				continue
 			}
+			switch section {
+			case "backend":
+				backendServers[currentBackend] = true
+			case "listen":
+				backendServers[current.name] = true
+			}
+			if serverDisabled(fields[3:], "backup", "disabled") {
+				continue
+			}
 			address := redactUpstream(strings.Trim(fields[2], "\"'"))
 			switch section {
 			case "backend":
@@ -110,7 +118,7 @@ func parseHAProxyConfig(config string) []*agentpb.ProxyRouteInfo {
 			backend = frontend.name
 		}
 		upstreams := backends[backend]
-		if len(upstreams) == 0 && len(frontend.hosts) == 0 {
+		if len(upstreams) == 0 && len(frontend.hosts) == 0 && !backendServers[backend] {
 			continue
 		}
 		routes = append(routes, &agentpb.ProxyRouteInfo{
@@ -119,7 +127,7 @@ func parseHAProxyConfig(config string) []*agentpb.ProxyRouteInfo {
 			Paths:     []string{"/"},
 			Upstreams: upstreams,
 			Tls:       frontend.tls,
-			Status:    "healthy",
+			Status:    health(upstreams),
 			Provider:  "haproxy",
 		})
 	}

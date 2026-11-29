@@ -148,7 +148,7 @@ func (c *Collector) Collect(ctx context.Context) ([]*agentpb.ProxyInstanceInfo, 
 		instances = append(instances, c.collectCaddy(ctx, *app))
 	}
 	if app := findApp(apps, "haproxy"); app != nil {
-		instances = append(instances, c.collectHAProxy(ctx, *app))
+		instances = append(instances, c.collectHAProxy(ctx, *app, health))
 	}
 	if app := findApp(apps, "envoy"); app != nil {
 		instances = append(instances, c.collectEnvoy(ctx, *app))
