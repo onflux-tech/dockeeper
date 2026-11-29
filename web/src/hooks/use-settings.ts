@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
 import pb from "@/lib/pb";
-import type { SettingRecord } from "@/types/pocketbase";
+import type { BlackoutWindowRecord, SettingRecord } from "@/types/pocketbase";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -139,21 +139,8 @@ export function useRegenerateEnrollmentToken() {
 
 // ── Blackout Windows ──────────────────────────────────────
 
-export interface BlackoutWindow {
-	id: string;
-	server: string;
-	name: string;
-	start_time: string;
-	end_time: string;
-	recurring: boolean;
-	weekdays: number[];
-	time_start: string;
-	time_end: string;
-	enabled: boolean;
-}
-
 export function useBlackoutWindows() {
-	return useQuery<BlackoutWindow[]>({
+	return useQuery<BlackoutWindowRecord[]>({
 		queryKey: ["blackout-windows"],
 		queryFn: () => fetchJson("/api/dk/blackout-windows", { headers: authHeaders() }),
 	});

@@ -282,14 +282,13 @@ export interface NotificationChannelRecord extends BaseRecord {
 }
 
 export interface BlackoutWindowRecord extends BaseRecord {
-	server: string;
 	name: string;
 	start_time: string;
 	end_time: string;
 	recurring: boolean;
-	weekdays: number[];
-	time_start: string;
-	time_end: string;
+	recurrence_rule: string;
+	duration_minutes: number;
+	server_ids: string[];
 	enabled: boolean;
 }
 
