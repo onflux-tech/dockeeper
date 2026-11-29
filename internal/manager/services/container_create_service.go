@@ -76,7 +76,6 @@ func (s *ContainerCreateService) CreateContainer(
 	}
 
 	// 6. Build gRPC request.
-	agentAddr := server.GetString("ip_address")
 	params := map[string]string{
 		"spec": string(specJSON),
 	}
@@ -90,7 +89,7 @@ func (s *ContainerCreateService) CreateContainer(
 	}
 
 	// 7. Dispatch to agent.
-	resp, err := s.dispatcher.Dispatch(ctx, agentAddr, req)
+	resp, err := s.dispatcher.Dispatch(ctx, spec.ServerID, req)
 
 	// 8. Audit log.
 	details := map[string]any{
