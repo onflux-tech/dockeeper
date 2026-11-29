@@ -92,6 +92,7 @@ type pm2Source interface {
 type processSource interface {
 	ListProcesses(ctx context.Context) ([]ProcessInfo, error)
 	ListListeningPorts(ctx context.Context) ([]ListeningPort, error)
+	ReadProcessDiskIO(ctx context.Context, pids []uint32) map[uint32]ProcessDiskIO
 }
 
 type HostInventoryCollector struct {
@@ -136,7 +137,27 @@ func (c *HostInventoryCollector) Collect(ctx context.Context) (*HostInventory, e
 		c.logger.Warn("host uptime unavailable", "error", err)
 	}
 
-	return mergeHostInventory(units, pm2Apps, processes, ports, uptime, time.Now()), nil
+	inventory := mergeHostInventory(units, pm2Apps, processes, ports, uptime, time.Now())
+	fillAppDiskIO(inventory, c.processes.ReadProcessDiskIO(ctx, appPIDs(inventory)))
+	return inventory, nil
+}
+
+func appPIDs(inventory *HostInventory) []uint32 {
+	pids := make([]uint32, 0, len(inventory.Apps))
+	for _, app := range inventory.Apps {
+		pids = append(pids, app.PIDs...)
+	}
+	return pids
+}
+
+func fillAppDiskIO(inventory *HostInventory, ioByPID map[uint32]ProcessDiskIO) {
+	for index := range inventory.Apps {
+		for _, pid := range inventory.Apps[index].PIDs {
+			counters := ioByPID[pid]
+			inventory.Apps[index].DiskReadBytes += counters.ReadBytes
+			inventory.Apps[index].DiskWriteBytes += counters.WriteBytes
+		}
+	}
 }
 
 func (c *HostInventoryCollector) Run(ctx context.Context, interval time.Duration, report func(*HostInventory) error) {
