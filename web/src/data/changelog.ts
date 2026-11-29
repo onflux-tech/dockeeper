@@ -11,6 +11,18 @@ export const changelog: ChangelogEntry[] = [
 				type: "fix",
 				area: "manager",
 				description:
+					"Moved the tag routes from containers.view/containers.manage to tags.view/tags.manage. API keys and custom groups that only have the container capabilities must add tags.view/tags.manage to keep using tags.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Told when a tag is already applied instead of showing No tags found, and documented the tag route capabilities in the API reference.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
 					"Granted the missing RBAC capabilities to the Administrators, Operators and Viewers presets, added networks.view and volumes.view, and let dk_users read the networks and volumes collections while writes stay manage-gated. Volume inspect now requires volumes.view, so API keys and custom groups with only containers.view must add it.",
 			},
 			{
