@@ -125,7 +125,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterContainerEnvRoutes(se, containerSvc, rbac)
 
 		// Container creation route.
-		containerCreateSvc := services.NewContainerCreateService(app, dispatcher, auditStore)
+		containerCreateSvc := services.NewContainerCreateService(app, dispatcher, auditStore, registryAdapter)
 		routes.RegisterContainerCreateRoutes(se, containerCreateSvc, rbac)
 
 		// Container logs SSE streaming route.
