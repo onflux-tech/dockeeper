@@ -82,7 +82,7 @@ type HostInventory struct {
 }
 
 type systemdSource interface {
-	ListUnits(ctx context.Context) ([]SystemdUnit, error)
+	ListUnits(ctx context.Context, hostUptime uint64) ([]SystemdUnit, error)
 }
 
 type pm2Source interface {
@@ -112,7 +112,12 @@ func NewHostInventoryCollector(logger *slog.Logger) *HostInventoryCollector {
 }
 
 func (c *HostInventoryCollector) Collect(ctx context.Context) (*HostInventory, error) {
-	units, err := c.systemd.ListUnits(ctx)
+	uptime, err := host.UptimeWithContext(ctx)
+	if err != nil {
+		c.logger.Warn("host uptime unavailable", "error", err)
+	}
+
+	units, err := c.systemd.ListUnits(ctx, uptime)
 	if err != nil {
 		return nil, fmt.Errorf("list systemd units: %w", err)
 	}
@@ -130,11 +135,6 @@ func (c *HostInventoryCollector) Collect(ctx context.Context) (*HostInventory, e
 	ports, err := c.processes.ListListeningPorts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list host listening ports: %w", err)
-	}
-
-	uptime, err := host.UptimeWithContext(ctx)
-	if err != nil {
-		c.logger.Warn("host uptime unavailable", "error", err)
 	}
 
 	inventory := mergeHostInventory(units, pm2Apps, processes, ports, uptime, time.Now())
