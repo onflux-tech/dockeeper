@@ -1,9 +1,11 @@
 package services
 
+import "github.com/onflux-tech/dockeeper/internal/shared/constants"
+
 const (
-	AgentRuntimeUnknown = "unknown"
-	AgentRuntimeHost    = "host"
-	AgentRuntimeDocker  = "docker"
+	AgentRuntimeUnknown = constants.AgentRuntimeUnknown
+	AgentRuntimeHost    = constants.AgentRuntimeHost
+	AgentRuntimeDocker  = constants.AgentRuntimeDocker
 )
 
 func NormalizeAgentRuntime(raw string) string {

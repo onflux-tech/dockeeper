@@ -31,6 +31,7 @@ const (
 type Client struct {
 	serverID string
 	version  string
+	runtime  string
 	conn     *grpc.ClientConn
 
 	cc agentpb.AgentCommandChannelServiceClient
@@ -78,6 +79,7 @@ func NewClient(
 	c := &Client{
 		serverID: serverID,
 		version:  version,
+		runtime:  detectAgentRuntime(),
 		conn:     conn,
 		cc:       agentpb.NewAgentCommandChannelServiceClient(conn),
 		ds:       agentpb.NewAgentDataStreamServiceClient(conn),
@@ -140,7 +142,7 @@ func (c *Client) channelInit() *agentpb.ChannelInit {
 	return &agentpb.ChannelInit{
 		ServerId:     c.serverID,
 		AgentVersion: c.version,
-		Runtime:      detectAgentRuntime(),
+		Runtime:      c.runtime,
 	}
 }
 
