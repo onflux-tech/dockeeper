@@ -315,6 +315,23 @@ func TestAgentUpdatePlanRouteNoBinary(t *testing.T) {
 	require.Equal(t, "no agent binary available for linux/amd64", body["error"])
 }
 
+func TestAgentUpdatePlanRouteReleaseErrorNoBinary(t *testing.T) {
+	app := newSystemTestApp(t)
+	useNoBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "host")
+	svc := &fakeAgentUpdateService{
+		current:    "v0.9.0",
+		releaseErr: errors.New("github down"),
+	}
+
+	rec := doAgentRequest(t, app, handleAgentUpdatePlan(app, svc), http.MethodGet, server.Id)
+
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "no agent binary available for linux/amd64", body["error"])
+}
+
 func TestAgentUpdatePostNoBinary(t *testing.T) {
 	app := newSystemTestApp(t)
 	useNoBundledAgentBinary(t)
