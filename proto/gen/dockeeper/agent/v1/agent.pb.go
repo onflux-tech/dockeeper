@@ -2853,6 +2853,7 @@ type ComposeRequest struct {
 	ProjectName   string                 `protobuf:"bytes,1,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
 	WorkingDir    string                 `protobuf:"bytes,2,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"`
 	Files         []string               `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	YamlContent   string                 `protobuf:"bytes,4,opt,name=yaml_content,json=yamlContent,proto3" json:"yaml_content,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2906,6 +2907,13 @@ func (x *ComposeRequest) GetFiles() []string {
 		return x.Files
 	}
 	return nil
+}
+
+func (x *ComposeRequest) GetYamlContent() string {
+	if x != nil {
+		return x.YamlContent
+	}
+	return ""
 }
 
 type ComposeOutput struct {
@@ -8837,12 +8845,13 @@ const file_dockeeper_agent_v1_agent_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x18\n" +
 	"\adeleted\x18\x03 \x03(\tR\adeleted\x12'\n" +
-	"\x0fspace_reclaimed\x18\x04 \x01(\x04R\x0espaceReclaimed\"j\n" +
+	"\x0fspace_reclaimed\x18\x04 \x01(\x04R\x0espaceReclaimed\"\x8d\x01\n" +
 	"\x0eComposeRequest\x12!\n" +
 	"\fproject_name\x18\x01 \x01(\tR\vprojectName\x12\x1f\n" +
 	"\vworking_dir\x18\x02 \x01(\tR\n" +
 	"workingDir\x12\x14\n" +
-	"\x05files\x18\x03 \x03(\tR\x05files\"\x82\x01\n" +
+	"\x05files\x18\x03 \x03(\tR\x05files\x12!\n" +
+	"\fyaml_content\x18\x04 \x01(\tR\vyamlContent\"\x82\x01\n" +
 	"\rComposeOutput\x12\x12\n" +
 	"\x04line\x18\x01 \x01(\tR\x04line\x12\x16\n" +
 	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x12\n" +

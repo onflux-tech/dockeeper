@@ -360,6 +360,7 @@ message ComposeRequest {
   string project_name = 1;
   string working_dir = 2;
   repeated string files = 3;
+  string yaml_content = 4;
 }
 
 message ComposeOutput {
