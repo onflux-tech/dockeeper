@@ -19,6 +19,12 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Added a shared query state component with loading skeletons, empty states and retryable errors for the redesign pages.",
 			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt the shell with a collapsible sidebar, breadcrumb header and a scoped command palette, and moved networks, volumes, compose and proxies to server routes with legacy redirects.",
+			},
 		],
 	},
 	{
