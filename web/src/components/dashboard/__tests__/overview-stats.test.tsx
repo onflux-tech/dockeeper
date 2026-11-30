@@ -75,7 +75,10 @@ describe("OverviewStats", () => {
 		const { container } = render(
 			<OverviewStats
 				counts={counts()}
-				sources={sources({ alerts: { pending: false, error: true }, containers: { pending: true, error: false } })}
+				sources={sources({
+					alerts: { pending: false, error: true },
+					containers: { pending: true, error: false },
+				})}
 				staleAt={null}
 				range="24h"
 			/>,
