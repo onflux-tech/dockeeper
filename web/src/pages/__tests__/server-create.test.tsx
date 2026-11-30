@@ -102,6 +102,7 @@ describe("AddServerSheet", () => {
 			refetch: vi.fn(),
 		} as never);
 		vi.mocked(useServers).mockReturnValue({ data: [] } as never);
+		vi.mocked(useQuickInstallCommand).mockClear();
 		Object.defineProperty(navigator, "clipboard", {
 			value: { writeText },
 			configurable: true,
@@ -112,6 +113,8 @@ describe("AddServerSheet", () => {
 	it("requires a name and provisions the server", async () => {
 		const user = userEvent.setup();
 		renderSheet();
+
+		expect(vi.mocked(useQuickInstallCommand)).toHaveBeenLastCalledWith(false);
 
 		const create = screen.getByRole("button", { name: "Create server" });
 		expect(create).toBeDisabled();
@@ -258,6 +261,7 @@ describe("AddServerSheet", () => {
 
 		await user.click(screen.getByRole("button", { name: "Quick install" }));
 		expect(screen.getByText(/One command for any number of servers/)).toBeInTheDocument();
+		expect(vi.mocked(useQuickInstallCommand)).toHaveBeenLastCalledWith(true);
 
 		await user.click(screen.getByRole("button", { name: "Name it first" }));
 		expect(screen.getByText("Run this on edge-01")).toBeInTheDocument();
@@ -275,5 +279,12 @@ describe("AddServerSheet", () => {
 		expect(screen.queryByText(/Open Settings › System/)).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Create server" })).not.toBeInTheDocument();
 		expect(screen.getAllByRole("button", { name: "Close" }).length).toBeGreaterThan(0);
+	});
+
+	it("shows the settings link with settings.view", () => {
+		vi.mocked(useHasCapability).mockReturnValue(true);
+		renderSheet("quick");
+
+		expect(screen.getByRole("link", { name: /Open Settings › System/ })).toBeInTheDocument();
 	});
 });

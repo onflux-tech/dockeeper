@@ -127,14 +127,15 @@ function runsLabel(orchestrator: string): string {
 }
 
 function Meter({ value }: { value: number }) {
-	if (value == null || value <= 0) return <span className="text-xs text-muted-foreground">—</span>;
-	const percent = Math.min(100, value);
+	if (value == null || Number.isNaN(value))
+		return <span className="text-xs text-muted-foreground">—</span>;
+	const percent = Math.min(100, Math.max(0, value));
 	return (
 		<div className="flex items-center gap-2">
 			<div className="h-1 w-12 overflow-hidden rounded-full bg-secondary">
 				<div
 					className={`h-1 rounded-full ${percentTone(percent)}`}
-					style={{ width: `${Math.max(4, percent)}%` }}
+					style={{ width: `${percent}%` }}
 				/>
 			</div>
 			<span className="font-mono text-xs">{percent.toFixed(1)}%</span>
@@ -291,7 +292,7 @@ export default function ServersPage() {
 	const visible = filtered.slice(start, start + filters.perPage);
 	const hasFilters = filters.search.trim() !== "" || tagValue !== "all";
 	const partial = serversQuery.isError && servers.length > 0;
-	const offlineServer = servers.find((server) => server.status === "offline");
+	const offlineServer = filtered.find((server) => server.status === "offline");
 	const note = agentVersionNote(servers, version.data?.version);
 	const tags = tagNames.data?.items ?? [];
 
