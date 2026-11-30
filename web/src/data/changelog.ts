@@ -8,6 +8,65 @@ export const changelog: ChangelogEntry[] = [
 		summary: "Work in progress.",
 		changes: [
 			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Included host applications and proxy routes in the global search, gated by host.apps.view and proxies.view, and limited every group to one server with ?server=<id>.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description: "Fixed the proxy route list search, which returned a 500 for any query.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Updated a server's orchestrator when its agent reconnects with Docker available, so a host-only server starts using Docker without a new enrollment.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Reported the agent version and whether it runs in Docker when connecting, so the manager can tell that an update inside a container is reverted on recreate.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Chose the agent update binary between the manager's embedded copy and the latest release by version, and exposed the source, the current and target versions, availability and agent runtime in the update plan.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Ran the volume backup before an image update when backup_before_update is set, and aborted the update when the backup fails or cannot be confirmed.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Recorded the old and new image digest and whether an update was manual or automatic in the update history.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Sent the stored registry credentials on every image pull, including Images › Pull and the auto-pull when creating a container, and reloaded the cache when a credential is saved or removed. An agent older than this release ignores the credentials on pull.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Normalized docker.io to registry-1.docker.io, so a credential saved for docker.io applies to user/repo images.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Dispatched container create to the agent by server id and allowed the auto-pull enough time to finish.",
+			},
+			{
 				type: "fix",
 				area: "agent",
 				description:
@@ -33,6 +92,18 @@ export const changelog: ChangelogEntry[] = [
 			},
 			{
 				type: "fix",
+				area: "agent",
+				description:
+					"Filled host app disk read and write counters from /proc/<pid>/io on Linux so they no longer report zero.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported systemd unit uptime only while the unit is active, instead of showing stale uptime for a stopped unit.",
+			},
+			{
+				type: "fix",
 				area: "manager",
 				description:
 					"Made auto-restart a container-only health check option, so a host app check with a legacy flag is ignored without an unsupported-feature warning.",
@@ -47,6 +118,24 @@ export const changelog: ChangelogEntry[] = [
 				area: "manager",
 				description:
 					"Marked a health check as unknown when its server has no agent channel, so an offline server no longer counts as unhealthy, logs a failure, raises an alert, or triggers an auto-restart.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Stopped importing a compose file from overwriting managed stacks or replacing their saved YAML, and returned the result for each stack so one failure no longer hides the others.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Ran Compose Up and Pull from the YAML saved in the Dockeeper, written to a per-stack file on the agent, instead of the file present on the host.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Reported a compose stream error as a failed exit code instead of a silent success.",
 			},
 			{
 				type: "fix",
