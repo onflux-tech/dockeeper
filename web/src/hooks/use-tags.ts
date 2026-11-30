@@ -50,13 +50,14 @@ export function useTags(resourceType?: string) {
 	});
 }
 
-export function useTagNames(resourceType: string = "container") {
+export function useTagNames(resourceType: string = "container", enabled = true) {
 	return useQuery<{ items: TagNameCount[] }>({
 		queryKey: ["tag-names", resourceType],
 		queryFn: () =>
 			fetchJson(`/api/dk/tags/names?resource_type=${resourceType}`, {
 				headers: authHeaders(),
 			}),
+		enabled,
 	});
 }
 

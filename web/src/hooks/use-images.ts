@@ -1,7 +1,37 @@
 import { useCallback, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
+
+// ── List ────────────────────────────────────────────
+
+export interface ImageListItem {
+	id: string;
+	server: string;
+	image_id: string;
+	tags: unknown;
+	size: number;
+	in_use: boolean;
+	created_at: string;
+}
+
+export function useImagesList(enabled = true) {
+	return useQuery<ImageListItem[]>({
+		queryKey: ["images-list"],
+		queryFn: async () => {
+			const token = getAccessToken();
+			const res = await fetch("/api/dk/images", {
+				headers: token ? { Authorization: token } : {},
+			});
+			if (!res.ok) {
+				const body = await res.json().catch(() => ({ error: res.statusText }));
+				throw new Error(body.error || res.statusText);
+			}
+			return res.json();
+		},
+		enabled,
+	});
+}
 
 // ── Pull with SSE progress ──────────────────────────
 
