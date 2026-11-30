@@ -35,11 +35,12 @@ const statusVariant: Record<string, "default" | "secondary" | "destructive"> = {
 	partial: "destructive",
 };
 
-export default function ComposePage() {
+export default function ComposePage({ serverId }: { serverId?: string }) {
 	const { filters, setSearch, setPage, setPerPage, setCustom, pbOptions } = useListFilters({
 		defaultSort: "-created",
 		searchFields: ["name"],
 		customFilters: { server: "server" },
+		lockedFilters: serverId ? { server: serverId } : undefined,
 	});
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -95,7 +96,13 @@ export default function ComposePage() {
 						{importStacks.isPending ? "Importing..." : "Import Stacks"}
 					</Button>
 					<Button size="sm" asChild>
-						<Link to="/compose/create">
+						<Link
+							to={
+								serverFilter !== "all"
+									? `/compose/create?server=${encodeURIComponent(serverFilter)}`
+									: "/compose/create"
+							}
+						>
 							<Plus className="mr-1.5 h-3.5 w-3.5" />
 							Create Stack
 						</Link>
@@ -105,24 +112,26 @@ export default function ComposePage() {
 
 			{/* Filters */}
 			<div className="flex items-center gap-3">
-				<Select
-					value={serverFilter}
-					onValueChange={(value) => {
-						setCustom("server", value !== "all" ? value : "");
-					}}
-				>
-					<SelectTrigger className="w-48">
-						<SelectValue placeholder="All Servers" />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All Servers</SelectItem>
-						{servers.map((s) => (
-							<SelectItem key={s.id} value={s.id}>
-								{s.hostname}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				{!serverId && (
+					<Select
+						value={serverFilter}
+						onValueChange={(value) => {
+							setCustom("server", value !== "all" ? value : "");
+						}}
+					>
+						<SelectTrigger className="w-48">
+							<SelectValue placeholder="All Servers" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All Servers</SelectItem>
+							{servers.map((s) => (
+								<SelectItem key={s.id} value={s.id}>
+									{s.hostname}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				)}
 				<div className="relative w-64">
 					<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 					<Input

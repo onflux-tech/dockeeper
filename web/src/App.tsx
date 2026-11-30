@@ -1,7 +1,8 @@
 import { Suspense, lazy } from "react";
 import { Loader2 } from "lucide-react";
-import { Routes, Route, Navigate } from "react-router";
+import { Routes, Route, Navigate, useParams } from "react-router";
 import { RequireCapability } from "@/components/layout/require-capability";
+import { LegacyResourceRedirect } from "@/components/layout/legacy-resource-redirect";
 
 const ProtectedRoute = lazy(() => import("@/components/layout/protected-route"));
 const AppLayout = lazy(() => import("@/components/layout/app-layout"));
@@ -41,6 +42,12 @@ function RouteFallback() {
 /** Helper to wrap a page with a capability check. */
 function Cap({ cap, children }: { cap: string; children: React.ReactNode }) {
 	return <RequireCapability capability={cap}>{children}</RequireCapability>;
+}
+
+function ServerResourceRoute({ children }: { children: (serverId: string) => React.ReactNode }) {
+	const { id } = useParams();
+	if (!id) return <Navigate to="/servers" replace />;
+	return <>{children(id)}</>;
 }
 
 function App() {
@@ -126,14 +133,6 @@ function App() {
 								}
 							/>
 							<Route
-								path="compose"
-								element={
-									<Cap cap="compose.view">
-										<ComposePage />
-									</Cap>
-								}
-							/>
-							<Route
 								path="compose/create"
 								element={
 									<Cap cap="compose.manage">
@@ -142,18 +141,42 @@ function App() {
 								}
 							/>
 							<Route
-								path="networks"
+								path="servers/:id/networks"
 								element={
 									<Cap cap="networks.view">
-										<NetworksPage />
+										<ServerResourceRoute>
+											{(id) => <NetworksPage key={id} serverId={id} />}
+										</ServerResourceRoute>
 									</Cap>
 								}
 							/>
 							<Route
-								path="volumes"
+								path="servers/:id/volumes"
 								element={
 									<Cap cap="volumes.view">
-										<VolumesPage />
+										<ServerResourceRoute>
+											{(id) => <VolumesPage key={id} serverId={id} />}
+										</ServerResourceRoute>
+									</Cap>
+								}
+							/>
+							<Route
+								path="servers/:id/compose"
+								element={
+									<Cap cap="compose.view">
+										<ServerResourceRoute>
+											{(id) => <ComposePage key={id} serverId={id} />}
+										</ServerResourceRoute>
+									</Cap>
+								}
+							/>
+							<Route
+								path="servers/:id/proxies"
+								element={
+									<Cap cap="proxies.view">
+										<ServerResourceRoute>
+											{(id) => <ProxiesPage key={id} serverId={id} />}
+										</ServerResourceRoute>
 									</Cap>
 								}
 							/>
@@ -182,14 +205,25 @@ function App() {
 								}
 							/>
 							<Route
-								path="proxies"
-								element={
-									<Cap cap="proxies.view">
-										<ProxiesPage />
-									</Cap>
-								}
+								path="networks"
+								element={<LegacyResourceRedirect resource="networks" />}
 							/>
-							<Route path="traefik" element={<Navigate to="/proxies" replace />} />
+							<Route
+								path="volumes"
+								element={<LegacyResourceRedirect resource="volumes" />}
+							/>
+							<Route
+								path="compose"
+								element={<LegacyResourceRedirect resource="compose" />}
+							/>
+							<Route
+								path="proxies"
+								element={<LegacyResourceRedirect resource="proxies" />}
+							/>
+							<Route
+								path="traefik"
+								element={<LegacyResourceRedirect resource="proxies" />}
+							/>
 							<Route
 								path="settings"
 								element={

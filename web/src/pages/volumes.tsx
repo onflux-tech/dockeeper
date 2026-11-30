@@ -48,11 +48,12 @@ function formatSize(bytes: number): string {
 	return `${size.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
-export default function VolumesPage() {
+export default function VolumesPage({ serverId }: { serverId?: string }) {
 	const { filters, setSearch, setPage, setPerPage, setCustom, pbOptions } = useListFilters({
 		defaultSort: "name",
 		searchFields: ["name", "driver"],
 		customFilters: { server: "server" },
+		lockedFilters: serverId ? { server: serverId } : undefined,
 	});
 	const [createOpen, setCreateOpen] = useState(false);
 	const [removeTarget, setRemoveTarget] = useState<VolumeRecord | null>(null);
@@ -106,24 +107,26 @@ export default function VolumesPage() {
 
 			{/* Filters */}
 			<div className="flex items-center gap-3">
-				<Select
-					value={serverFilter}
-					onValueChange={(value) => {
-						setCustom("server", value !== "all" ? value : "");
-					}}
-				>
-					<SelectTrigger className="w-48">
-						<SelectValue placeholder="All Servers" />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All Servers</SelectItem>
-						{servers.map((s) => (
-							<SelectItem key={s.id} value={s.id}>
-								{s.hostname}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				{!serverId && (
+					<Select
+						value={serverFilter}
+						onValueChange={(value) => {
+							setCustom("server", value !== "all" ? value : "");
+						}}
+					>
+						<SelectTrigger className="w-48">
+							<SelectValue placeholder="All Servers" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All Servers</SelectItem>
+							{servers.map((s) => (
+								<SelectItem key={s.id} value={s.id}>
+									{s.hostname}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				)}
 				<div className="relative w-64">
 					<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 					<Input
