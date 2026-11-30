@@ -194,14 +194,26 @@ export function useOverview(range: OverviewRange): OverviewData {
 	}
 
 	const sources: OverviewData["sources"] = {
-		servers: { pending: serversQuery.isPending, error: serversQuery.isError && serversQuery.data === undefined },
+		servers: {
+			pending: serversQuery.isPending,
+			error: serversQuery.isError && serversQuery.data === undefined,
+		},
 		containers: {
 			pending: containersQuery.isPending,
 			error: containersQuery.isError && containersQuery.data === undefined,
 		},
-		alerts: { pending: alertsQuery.isPending, error: alertsQuery.isError && alertsQuery.data === undefined },
-		health: { pending: healthQuery.isPending, error: healthQuery.isError && healthQuery.data === undefined },
-		events: { pending: eventsQuery.isPending, error: eventsQuery.isError && eventsQuery.data === undefined },
+		alerts: {
+			pending: alertsQuery.isPending,
+			error: alertsQuery.isError && alertsQuery.data === undefined,
+		},
+		health: {
+			pending: healthQuery.isPending,
+			error: healthQuery.isError && healthQuery.data === undefined,
+		},
+		events: {
+			pending: eventsQuery.isPending,
+			error: eventsQuery.isError && eventsQuery.data === undefined,
+		},
 		backups: {
 			pending: backupsQuery.isPending,
 			error: backupsQuery.isError && backupsQuery.data === undefined,

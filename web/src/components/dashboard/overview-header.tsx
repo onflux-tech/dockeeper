@@ -46,18 +46,14 @@ export function OverviewHeader({
 						<DropdownMenuContent align="end" className="w-64">
 							<DropdownMenuLabel>Show the last</DropdownMenuLabel>
 							{OVERVIEW_RANGES.map((option) => (
-								<DropdownMenuItem
-									key={option.value}
-									onSelect={() => onRangeChange(option.value)}
-								>
+								<DropdownMenuItem key={option.value} onSelect={() => onRangeChange(option.value)}>
 									<span className="flex-1">{option.label}</span>
 									{range === option.value ? <Check aria-hidden /> : null}
 								</DropdownMenuItem>
 							))}
 							<DropdownMenuSeparator />
 							<p className="px-2 py-1.5 text-[11px] leading-[16px] text-subtle">
-								Changes the backup count, firing alerts and Activity. Raw metrics are kept 7
-								days.
+								Changes the backup count, firing alerts and Activity. Raw metrics are kept 7 days.
 							</p>
 						</DropdownMenuContent>
 					</DropdownMenu>
