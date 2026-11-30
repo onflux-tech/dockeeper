@@ -37,6 +37,36 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Rebuilt the overview with derived attention, servers, activity and up-next panels, a first-run checklist and explicit loading, partial, stale and offline states.",
 			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt Servers with the six fleet tabs, search, tag pills, sort, the responsive table, and explicit loading, empty, error, no-match, partial and offline states.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Replaced the Add server wizard with a sheet offering Name it first and Quick install, with masked commands, polling by server id and a route that closes back to the list.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt the server delete dialog with the curated cascade impact, the exact-name confirmation, the systemd and Docker uninstall commands and the enrollment rejection copy.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Redacted the per-server enrollment token from the server list and added a host app summary route for capability-gated fleet counts.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Counted every collection in the server cascade preview, including host apps, proxies, health checks and host app backups and alerts, and deleted host app alert rules and notification logs explicitly.",
+			},
 		],
 	},
 	{
