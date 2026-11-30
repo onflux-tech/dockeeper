@@ -1,106 +1,193 @@
-import { Link, useNavigate } from "react-router";
-import { BookOpen, LogOut, Menu, PanelLeft, PanelLeftClose, Search, User } from "lucide-react";
+import { Link, useLocation } from "react-router";
+import { BookOpen, ChevronRight, Menu, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { useAuthStore } from "@/stores/auth-store";
+	Breadcrumb,
+	BreadcrumbItem,
+	BreadcrumbLink,
+	BreadcrumbList,
+	BreadcrumbPage,
+	BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { useServerScope } from "@/hooks/use-server-scope";
 import { useSidebar } from "./sidebar-context";
 import { useCommandMenu } from "./use-command-menu";
 
-export function Header() {
-	const { admin, logout } = useAuthStore();
-	const { collapsed, setCollapsed, setMobileOpen } = useSidebar();
-	const { open: openCommand } = useCommandMenu();
-	const navigate = useNavigate();
+type Crumb = { label: string; href?: string };
 
-	const initials = admin?.email ? admin.email.substring(0, 2).toUpperCase() : "DK";
+const ROUTE_LABELS: Record<string, string> = {
+	"/containers": "Containers",
+	"/images": "Images",
+	"/apps": "Apps",
+	"/compose": "Compose",
+	"/backups": "Backups",
+	"/health-checks": "Health checks",
+	"/users": "Users",
+	"/docs": "Docs",
+};
+
+const SETTINGS_TABS: Record<string, string> = {
+	system: "System",
+	retention: "Retention",
+	blackout: "Blackout",
+	profile: "Profile",
+	about: "About",
+	registry: "Registry",
+};
+
+const RESOURCE_LABELS: Record<string, string> = {
+	networks: "Network & proxy",
+	proxies: "Network & proxy",
+	volumes: "Storage",
+	compose: "Compose",
+};
+
+function breadcrumbFor(
+	pathname: string,
+	search: string,
+	serverId?: string,
+	serverName?: string,
+): Crumb[] {
+	if (pathname === "/") {
+		return [{ label: "Fleet", href: "/" }, { label: "Overview" }];
+	}
+
+	if (pathname === "/servers" || pathname === "/servers/create") {
+		return [{ label: "Fleet", href: "/" }, { label: "Servers" }];
+	}
+
+	if (pathname.startsWith("/servers/")) {
+		const resource = pathname.split("/")[3];
+		const resourceLabel = resource ? RESOURCE_LABELS[resource] : undefined;
+		const server: Crumb = {
+			label: serverName || "Server",
+			href: serverId ? `/servers/${serverId}` : undefined,
+		};
+
+		if (resourceLabel) {
+			return [{ label: "Servers", href: "/servers" }, server, { label: resourceLabel }];
+		}
+
+		return [{ label: "Servers", href: "/servers" }, { label: serverName || "Server" }];
+	}
+
+	if (pathname.startsWith("/alerts")) {
+		return [{ label: "Fleet", href: "/" }, { label: "Alerts" }];
+	}
+
+	if (pathname.startsWith("/events") || pathname.startsWith("/audit-logs")) {
+		return [{ label: "Fleet", href: "/" }, { label: "Activity" }];
+	}
+
+	if (pathname.startsWith("/settings")) {
+		const tab = new URLSearchParams(search).get("tab");
+		const label = tab ? SETTINGS_TABS[tab] : undefined;
+		return label
+			? [
+					{ label: "Manager", href: "/settings" },
+					{ label: "Settings", href: "/settings" },
+					{ label },
+				]
+			: [
+					{ label: "Manager", href: "/settings" },
+					{ label: "Settings" },
+				];
+	}
+
+	const first = `/${pathname.split("/")[1]}`;
+	const label = ROUTE_LABELS[first];
+	return label
+		? [{ label: "Fleet", href: "/" }, { label }]
+		: [{ label: "Fleet", href: "/" }, { label: "Overview" }];
+}
+
+function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
+	return (
+		<Breadcrumb className="hidden min-w-0 md:flex">
+			<BreadcrumbList className="flex-nowrap gap-2 text-[13px]">
+				{crumbs.map((crumb, index) => {
+					const isLast = index === crumbs.length - 1;
+					return (
+						<BreadcrumbItem key={`${crumb.label}-${index}`} className="min-w-0 gap-2">
+							{isLast ? (
+								<BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
+							) : crumb.href ? (
+								<BreadcrumbLink asChild className="truncate text-subtle hover:text-foreground">
+									<Link to={crumb.href}>{crumb.label}</Link>
+								</BreadcrumbLink>
+							) : (
+								<span className="truncate text-subtle">{crumb.label}</span>
+							)}
+							{!isLast && (
+								<BreadcrumbSeparator className="text-subtle">
+									<ChevronRight />
+								</BreadcrumbSeparator>
+							)}
+						</BreadcrumbItem>
+					);
+				})}
+			</BreadcrumbList>
+		</Breadcrumb>
+	);
+}
+
+export function Header() {
+	const { setMobileOpen } = useSidebar();
+	const { open: openCommand } = useCommandMenu();
+	const location = useLocation();
+	const { serverId, serverName } = useServerScope();
+	const crumbs = breadcrumbFor(location.pathname, location.search, serverId, serverName);
 
 	return (
-		<header className="flex h-14 items-center gap-3 border-b border-border bg-background px-4">
-			{/* Mobile menu toggle */}
+		<header className="flex h-14 items-center gap-2 border-b border-border bg-background px-4 lg:px-8">
 			<Button
 				variant="ghost"
 				size="icon-sm"
 				onClick={() => setMobileOpen(true)}
 				className="lg:hidden"
+				aria-label="Open navigation"
 			>
 				<Menu className="h-5 w-5" />
 			</Button>
 
-			{/* Desktop sidebar toggle */}
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				onClick={() => setCollapsed(!collapsed)}
-				className="hidden text-muted-foreground hover:text-foreground lg:flex"
-			>
-				{collapsed ? <PanelLeft className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-			</Button>
+			<Breadcrumbs crumbs={crumbs} />
 
-			{/* Centered search / cmd+k */}
-			<div className="flex flex-1 justify-center pr-16">
+			<div className="flex flex-1 items-center justify-end gap-2 md:justify-center">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					onClick={openCommand}
+					className="md:hidden"
+					aria-label="Open search"
+				>
+					<Search className="size-4" />
+				</Button>
 				<Button
 					variant="outline"
-					size="sm"
 					onClick={openCommand}
-					className="hidden w-64 gap-2 text-muted-foreground sm:flex"
+					className="hidden h-9 w-64 justify-start gap-2.5 bg-card px-3 text-subtle md:flex lg:w-80 xl:w-[440px]"
 				>
-					<Search className="h-4 w-4" />
-					<span className="text-xs">Search...</span>
-					<kbd className="pointer-events-none ml-auto rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-normal text-muted-foreground">
-						⌘K
+					<Search className="size-4" />
+					<span className="flex-1 truncate text-left text-[13px]">
+						Search or run a command
+					</span>
+					<kbd className="rounded-sm border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+						Ctrl K
 					</kbd>
-				</Button>
-				<Button variant="ghost" size="icon-sm" onClick={openCommand} className="sm:hidden">
-					<Search className="h-4 w-4" />
 				</Button>
 			</div>
 
-			{/* Docs link */}
-			<Button
-				variant="ghost"
-				size="sm"
-				asChild
-				className="gap-1.5 text-muted-foreground hover:text-foreground"
-			>
-				<Link to="/docs">
-					<BookOpen className="h-4 w-4" />
-					<span className="hidden sm:inline text-xs">Docs</span>
-				</Link>
-			</Button>
-
-			{/* User menu */}
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon-sm" className="rounded-full">
-						<Avatar className="h-7 w-7">
-							<AvatarFallback className="text-xs">{initials}</AvatarFallback>
-						</Avatar>
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-64">
-					<div className="px-2 py-1.5">
-						<p className="truncate text-sm font-medium">{admin?.email}</p>
-						<p className="text-xs text-muted-foreground">Administrator</p>
-					</div>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem onClick={() => navigate("/settings?tab=profile")}>
-						<User className="mr-2 h-4 w-4" />
-						Profile
-					</DropdownMenuItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem onClick={() => void logout()}>
-						<LogOut className="mr-2 h-4 w-4" />
-						Logout
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+			<div className="flex items-center gap-4">
+				<span className="hidden items-center gap-1.5 text-xs text-muted-foreground xl:flex">
+					<span className="size-1.5 rounded-full bg-primary" />
+					Live
+				</span>
+				<Button variant="ghost" size="icon-sm" asChild>
+					<Link to="/docs" aria-label="Docs">
+						<BookOpen className="size-[18px]" />
+					</Link>
+				</Button>
+			</div>
 		</header>
 	);
 }
