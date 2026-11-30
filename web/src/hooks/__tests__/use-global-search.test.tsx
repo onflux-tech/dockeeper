@@ -54,17 +54,23 @@ describe("useGlobalSearch", () => {
 		);
 
 		await waitFor(() => {
-			expect(client.getQueryCache().getAll().some((query) => query.queryKey[2] === "s1")).toBe(
-				true,
-			);
+			expect(
+				client
+					.getQueryCache()
+					.getAll()
+					.some((query) => query.queryKey[2] === "s1"),
+			).toBe(true);
 		});
 
 		rerender({ server: "s2" });
 
 		await waitFor(() => {
-			expect(client.getQueryCache().getAll().some((query) => query.queryKey[2] === "s2")).toBe(
-				true,
-			);
+			expect(
+				client
+					.getQueryCache()
+					.getAll()
+					.some((query) => query.queryKey[2] === "s2"),
+			).toBe(true);
 		});
 	});
 

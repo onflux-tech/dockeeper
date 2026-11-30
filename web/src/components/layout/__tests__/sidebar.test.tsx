@@ -78,9 +78,7 @@ function renderMobile(collapsed: boolean) {
 }
 
 describe("sidebar", () => {
-	beforeEach(() =>
-		setAdmin(["servers.view", "alerts.view", "events.view", "settings.view"], true),
-	);
+	beforeEach(() => setAdmin(["servers.view", "alerts.view", "events.view", "settings.view"], true));
 
 	it("shows the five shell items with their counters", () => {
 		renderSidebar(false);

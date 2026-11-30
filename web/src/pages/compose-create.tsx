@@ -76,8 +76,7 @@ export default function ComposeCreatePage() {
 	const selectedServer = servers.find((s) => s.id === serverID);
 	const selectedServerOnline = onlineServers.some((s) => s.id === serverID);
 
-	const canProceed =
-		selectedServerOnline && name.trim() && yaml.trim() && validationValid === true;
+	const canProceed = selectedServerOnline && name.trim() && yaml.trim() && validationValid === true;
 
 	const handleValidate = async () => {
 		if (!yaml.trim()) return;

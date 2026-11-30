@@ -48,13 +48,7 @@ function renderAt(path: string) {
 
 describe("server resource routes", () => {
 	beforeEach(() =>
-		setAdmin([
-			"servers.view",
-			"networks.view",
-			"volumes.view",
-			"compose.view",
-			"proxies.view",
-		]),
+		setAdmin(["servers.view", "networks.view", "volumes.view", "compose.view", "proxies.view"]),
 	);
 
 	it("renders the four resources on their server routes", async () => {
