@@ -73,7 +73,7 @@ export function FleetTabs({ active, counts }: FleetTabsProps) {
 	return (
 		<nav
 			aria-label="Fleet"
-			className="flex h-[39.5px] items-center gap-0.5 overflow-x-auto border-b border-border"
+			className="flex h-[39.5px] items-center gap-0.5 overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 		>
 			{tabs
 				.filter((tab) => tab.allowed)

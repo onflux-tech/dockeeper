@@ -145,44 +145,49 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 				</SheetDescription>
 
 				<div className="flex min-h-[63.5px] shrink-0 flex-wrap items-center gap-3 border-b border-border px-6 py-2">
-					<span className="flex size-8 items-center justify-center rounded-lg border border-border bg-secondary">
-						<Server className="size-4" />
-					</span>
-					<span className="text-[18px] font-semibold">Add server</span>
-					<span className="flex-1" />
-					<div className="flex gap-0.5 rounded-lg border border-border bg-background p-0.5">
-						<button
-							type="button"
-							onClick={() => setMode("named")}
-							className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
-								mode === "named" ? "bg-secondary text-foreground" : "text-muted-foreground"
-							}`}
-						>
-							Name it first
-						</button>
-						<button
-							type="button"
-							onClick={() => setMode("quick")}
-							className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
-								mode === "quick" ? "bg-secondary text-foreground" : "text-muted-foreground"
-							}`}
-						>
-							Quick install
-						</button>
+					<div className="flex items-center gap-3">
+						<span className="flex size-8 items-center justify-center rounded-lg border border-border bg-secondary">
+							<Server className="size-4" />
+						</span>
+						<span className="text-[18px] font-semibold">Add server</span>
 					</div>
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Close"
-						onClick={() => onOpenChange(false)}
-					>
-						<X className="size-[18px]" />
-					</Button>
+					<div className="ml-auto flex items-center gap-2">
+						<div className="flex gap-0.5 rounded-lg border border-border bg-background p-0.5">
+							<button
+								type="button"
+								aria-pressed={mode === "named"}
+								onClick={() => setMode("named")}
+								className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
+									mode === "named" ? "bg-secondary text-foreground" : "text-muted-foreground"
+								}`}
+							>
+								Name it first
+							</button>
+							<button
+								type="button"
+								aria-pressed={mode === "quick"}
+								onClick={() => setMode("quick")}
+								className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
+									mode === "quick" ? "bg-secondary text-foreground" : "text-muted-foreground"
+								}`}
+							>
+								Quick install
+							</button>
+						</div>
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Close"
+							onClick={() => onOpenChange(false)}
+						>
+							<X className="size-[18px]" />
+						</Button>
+					</div>
 				</div>
 
 				{mode === "quick" ? (
 					<>
-						<div className="flex flex-1 flex-col gap-[18px] overflow-y-auto p-6">
+						<div className="flex flex-1 flex-col gap-[18px] overflow-y-auto overflow-x-hidden p-6">
 							<p className="text-[13px] leading-5 text-muted-foreground">
 								One command for any number of servers. Each one enrolls with the global enrollment
 								token and shows up under its hostname. Rename it afterwards.
@@ -251,7 +256,7 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 					</>
 				) : (
 					<>
-						<div className="flex flex-1 flex-col overflow-y-auto px-6 py-2">
+						<div className="flex flex-1 flex-col overflow-y-auto overflow-x-hidden px-6 py-2">
 							{!serverID ? (
 								<div className="flex flex-col gap-4 py-4">
 									<div className="flex flex-col gap-2">
@@ -583,8 +588,8 @@ function CommandBlock({
 	if (!command) return null;
 
 	return (
-		<div className="flex items-start gap-2.5 rounded-lg border border-border bg-background p-3 pl-3.5">
-			<code className="min-w-0 flex-1 whitespace-pre-wrap font-mono text-[12px] leading-[18px]">
+		<div className="flex min-w-0 items-start gap-2.5 rounded-lg border border-border bg-background p-3 pl-3.5">
+			<code className="min-w-0 flex-1 break-all whitespace-pre-wrap font-mono text-[12px] leading-[18px]">
 				{maskCommand(command)}
 			</code>
 			<Button variant="secondary" size="sm" className="h-[30px] gap-2 px-3.5" onClick={onCopy}>

@@ -170,14 +170,15 @@ describe("CascadeDeleteDialog (server)", () => {
 		expect(screen.getByText("Backup archives stay in their S3 bucket")).toBeInTheDocument();
 	});
 
-	it("keeps the container dialog", () => {
+	it("sends the notification key the container cascade reads", async () => {
+		const user = userEvent.setup();
 		vi.mocked(useCascadePreview).mockReturnValue({
 			data: {
 				entity: { id: "c1", name: "web", type: "container" },
 				impact: {
 					alert_rules: rc(1),
 					volumes: { ...rc(0), items: [] },
-					notification_logs: rc(0),
+					notification_logs: rc(2),
 					backup_policies: rc(0),
 					terminal_sessions: rc(0),
 					metrics_records: rc(0),
@@ -187,6 +188,7 @@ describe("CascadeDeleteDialog (server)", () => {
 			isError: false,
 			refetch: vi.fn(),
 		} as never);
+		const onConfirm = vi.fn();
 
 		render(
 			<CascadeDeleteDialog
@@ -195,10 +197,17 @@ describe("CascadeDeleteDialog (server)", () => {
 				entityType="container"
 				entityId="c1"
 				entityName="web"
-				onConfirm={() => {}}
+				onConfirm={onConfirm}
 			/>,
 		);
 
 		expect(screen.getByText("Remove container")).toBeInTheDocument();
+		await user.click(screen.getByRole("checkbox", { name: /Delete notification logs/ }));
+		await user.click(screen.getByRole("button", { name: "Remove" }));
+
+		expect(onConfirm).toHaveBeenCalledWith(
+			expect.objectContaining({ remove_notification_logs: true }),
+		);
+		expect(onConfirm.mock.calls[0][0]).not.toHaveProperty("remove_notifications");
 	});
 });

@@ -132,7 +132,7 @@ function Meter({ value }: { value: number }) {
 	const percent = Math.min(100, Math.max(0, value));
 	return (
 		<div className="flex items-center gap-2">
-			<div className="h-1 w-12 overflow-hidden rounded-full bg-secondary">
+			<div className="hidden h-1 w-12 overflow-hidden rounded-full bg-secondary sm:block">
 				<div
 					className={`h-1 rounded-full ${percentTone(percent)}`}
 					style={{ width: `${percent}%` }}
@@ -174,7 +174,9 @@ function TableHeadRow() {
 				<TableHead className="hidden w-[170px] text-[12px] font-medium text-subtle lg:table-cell">
 					Runs
 				</TableHead>
-				<TableHead className="w-[112px] text-[12px] font-medium text-subtle">CPU</TableHead>
+				<TableHead className="w-[72px] text-[12px] font-medium text-subtle sm:w-[112px]">
+					CPU
+				</TableHead>
 				<TableHead className="hidden w-[112px] text-[12px] font-medium text-subtle sm:table-cell">
 					RAM
 				</TableHead>
@@ -333,7 +335,11 @@ export default function ServersPage() {
 				<div className="flex flex-col gap-1">
 					<h1 className="text-[28px] font-semibold tracking-[-0.6px]">Servers</h1>
 					<p className="text-[15px] text-muted-foreground">
-						{serversQuery.data ? fleetSubtitle(servers) : "Loading your fleet"}
+						{serversQuery.data
+							? fleetSubtitle(servers)
+							: serversQuery.isError
+								? "The fleet list is unavailable"
+								: "Loading your fleet"}
 					</p>
 				</div>
 				{canManage && (
@@ -350,8 +356,8 @@ export default function ServersPage() {
 
 			<FleetTabs active="servers" counts={tabCounts} />
 
-			<div className="flex flex-wrap items-center gap-2.5">
-				<div className="relative w-full sm:w-[300px] lg:w-[280px] xl:w-[300px]">
+			<div className="flex flex-wrap items-center gap-2.5 lg:gap-2">
+				<div className="relative w-full sm:w-[300px] lg:w-[220px] xl:w-[300px]">
 					<Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
 					<Input
 						value={filters.search}
@@ -361,7 +367,7 @@ export default function ServersPage() {
 					/>
 				</div>
 
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2 lg:gap-1.5">
 					<button
 						type="button"
 						onClick={() => setTagFilter("all")}
@@ -593,7 +599,7 @@ export default function ServersPage() {
 													</span>
 												</div>
 											</TableCell>
-											<TableCell>
+											<TableCell className="w-[72px] sm:w-[112px]">
 												{server.status === "online" ? (
 													<Meter value={server.current_cpu ?? 0} />
 												) : (
@@ -617,10 +623,14 @@ export default function ServersPage() {
 											<TableCell className="hidden xl:table-cell">
 												{server.agent_version ? (
 													<div className="flex flex-col gap-0.5">
-														<span className="flex items-center gap-1.5 font-mono text-[12px] font-medium">
+														<span
+															className={`flex items-center gap-1.5 font-mono text-[12px] font-medium ${
+																server.agent_version === "dev" ? "text-warning" : ""
+															}`}
+														>
 															{server.agent_version}
 															{server.agent_version === "dev" && (
-																<span className="rounded bg-warning/12 px-1 text-[10px] font-semibold text-warning">
+																<span className="rounded border border-warning/40 px-1 text-[10px] font-semibold text-warning">
 																	build
 																</span>
 															)}
