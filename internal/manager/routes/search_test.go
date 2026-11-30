@@ -299,3 +299,78 @@ func TestGlobalSearchUnknownServerReturnsNotFound(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "server not found", body["error"])
 }
+
+func saveSearchScopedRecords(t *testing.T, app core.App, serverID, suffix string) {
+	t.Helper()
+
+	container := core.NewRecord(mustCollection(t, app, constants.CollContainers))
+	container.Set("server", serverID)
+	container.Set("container_id", "search-container-"+suffix)
+	container.Set("name", "search-container-"+suffix)
+	container.Set("image", "search-image:latest")
+	container.Set("status", "running")
+	require.NoError(t, app.Save(container))
+
+	image := core.NewRecord(mustCollection(t, app, constants.CollImages))
+	image.Set("server", serverID)
+	image.Set("image_id", "search-image-"+suffix)
+	image.Set("tags", []string{"search-image-" + suffix})
+	require.NoError(t, app.Save(image))
+
+	volume := core.NewRecord(mustCollection(t, app, constants.CollVolumes))
+	volume.Set("server", serverID)
+	volume.Set("name", "search-volume-"+suffix)
+	require.NoError(t, app.Save(volume))
+
+	network := core.NewRecord(mustCollection(t, app, constants.CollNetworks))
+	network.Set("server", serverID)
+	network.Set("network_id", "search-network-"+suffix)
+	network.Set("name", "search-network-"+suffix)
+	require.NoError(t, app.Save(network))
+
+	stack := core.NewRecord(mustCollection(t, app, constants.CollComposeStacks))
+	stack.Set("server", serverID)
+	stack.Set("name", "search-stack-"+suffix)
+	stack.Set("status", "running")
+	require.NoError(t, app.Save(stack))
+
+	traefikRoute := core.NewRecord(mustCollection(t, app, constants.CollTraefikRoutes))
+	traefikRoute.Set("server", serverID)
+	traefikRoute.Set("name", "search-traefik-"+suffix)
+	traefikRoute.Set("rule", "Host(`search-"+suffix+".example.com`)")
+	require.NoError(t, app.Save(traefikRoute))
+}
+
+func TestGlobalSearchServerScopeCoversEveryScopedGroup(t *testing.T) {
+	fixture := newSearchFixture(t, []string{constants.CapContainersView, constants.CapHostAppsView, constants.CapProxiesView})
+	saveSearchScopedRecords(t, fixture.app, fixture.server.Id, "alpha")
+	saveSearchScopedRecords(t, fixture.app, fixture.other.Id, "beta")
+	saveSearchHostApp(t, fixture.app, fixture.server.Id, "search-app-alpha", "running", "systemd")
+	saveSearchHostApp(t, fixture.app, fixture.other.Id, "search-app-beta", "running", "systemd")
+	saveSearchProxyRoute(t, fixture.app, fixture.server.Id, "route-alpha", []string{"search-alpha.example.com"}, "healthy")
+	saveSearchProxyRoute(t, fixture.app, fixture.other.Id, "route-beta", []string{"search-beta.example.com"}, "healthy")
+
+	path := "/api/dk/search?q=search&server=" + fixture.server.Id
+	rec := performAuthorizedRequest(searchMux(t, fixture.app), http.MethodGet, path, fixture.token)
+	body := decodeSearchResponse(t, rec)
+
+	expected := map[string]string{
+		"containers":     "search-container-alpha",
+		"host_apps":      "search-app-alpha",
+		"volumes":        "search-volume-alpha",
+		"networks":       "search-network-alpha",
+		"compose_stacks": "search-stack-alpha",
+		"traefik_routes": "search-traefik-alpha",
+		"proxy_routes":   "route-alpha",
+	}
+	for entityType, name := range expected {
+		group := findSearchGroup(t, body, entityType)
+		require.Equal(t, 1, group.Total, entityType)
+		require.Len(t, group.Items, 1, entityType)
+		require.Equal(t, name, group.Items[0].Name, entityType)
+	}
+
+	images := findSearchGroup(t, body, "images")
+	require.Equal(t, 1, images.Total)
+	require.Len(t, images.Items, 1)
+}
