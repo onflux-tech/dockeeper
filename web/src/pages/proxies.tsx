@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 import { Globe, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -33,10 +34,11 @@ const statusVariant: Record<string, "default" | "secondary" | "destructive"> = {
 	unknown: "secondary",
 };
 
-export default function ProxiesPage() {
-	const [serverFilter, setServerFilter] = useState("all");
-	const [kindFilter, setKindFilter] = useState("all");
-	const [search, setSearch] = useState("");
+export default function ProxiesPage({ serverId }: { serverId?: string }) {
+	const [searchParams] = useSearchParams();
+	const [serverFilter, setServerFilter] = useState(serverId ?? "all");
+	const [kindFilter, setKindFilter] = useState(searchParams.get("kind") ?? "all");
+	const [search, setSearch] = useState(searchParams.get("search") ?? "");
 	const [instancesPage, setInstancesPage] = useState(1);
 	const [routesPage, setRoutesPage] = useState(1);
 	const [selected, setSelected] = useState<ProxyInstanceRecord | null>(null);
@@ -81,26 +83,28 @@ export default function ProxiesPage() {
 			</div>
 
 			<div className="flex flex-wrap items-center gap-3">
-				<Select
-					value={serverFilter}
-					onValueChange={(value) => {
-						setServerFilter(value);
-						setInstancesPage(1);
-						setRoutesPage(1);
-					}}
-				>
-					<SelectTrigger className="w-48">
-						<SelectValue placeholder="All servers" />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="all">All servers</SelectItem>
-						{servers.map((server) => (
-							<SelectItem key={server.id} value={server.id}>
-								{server.name || server.hostname}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				{!serverId && (
+					<Select
+						value={serverFilter}
+						onValueChange={(value) => {
+							setServerFilter(value);
+							setInstancesPage(1);
+							setRoutesPage(1);
+						}}
+					>
+						<SelectTrigger className="w-48">
+							<SelectValue placeholder="All servers" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="all">All servers</SelectItem>
+							{servers.map((server) => (
+								<SelectItem key={server.id} value={server.id}>
+									{server.name || server.hostname}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				)}
 
 				<Select
 					value={kindFilter}

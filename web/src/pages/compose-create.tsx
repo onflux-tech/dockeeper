@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { composeReturnPath } from "@/lib/server-routes";
 import {
 	ArrowLeft,
 	ArrowRight,
@@ -46,10 +47,11 @@ services:
 
 export default function ComposeCreatePage() {
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
 	const [step, setStep] = useState<Step>(0);
 
 	// Form state
-	const [serverID, setServerID] = useState("");
+	const [serverID, setServerID] = useState(searchParams.get("server") ?? "");
 	const [name, setName] = useState("");
 	const [yaml, setYaml] = useState("");
 	const [deployAfter, setDeployAfter] = useState(false);
@@ -72,8 +74,10 @@ export default function ComposeCreatePage() {
 	const createMut = useCreateStack();
 
 	const selectedServer = servers.find((s) => s.id === serverID);
+	const selectedServerOnline = onlineServers.some((s) => s.id === serverID);
 
-	const canProceed = serverID && name.trim() && yaml.trim() && validationValid === true;
+	const canProceed =
+		selectedServerOnline && name.trim() && yaml.trim() && validationValid === true;
 
 	const handleValidate = async () => {
 		if (!yaml.trim()) return;
@@ -114,7 +118,7 @@ export default function ComposeCreatePage() {
 		}
 
 		if (!deployAfter) {
-			void navigate("/compose");
+			void navigate(composeReturnPath(serverID));
 		}
 	};
 
@@ -123,7 +127,7 @@ export default function ComposeCreatePage() {
 			{/* Header */}
 			<div className="flex items-center gap-3">
 				<Button variant="ghost" size="icon" asChild>
-					<Link to="/compose">
+					<Link to={composeReturnPath(serverID)} aria-label="Back to stacks">
 						<ArrowLeft className="h-4 w-4" />
 					</Link>
 				</Button>
@@ -336,7 +340,7 @@ export default function ComposeCreatePage() {
 					type="button"
 					variant="outline"
 					onClick={() => {
-						if (step === 0) void navigate("/compose");
+						if (step === 0) void navigate(composeReturnPath(serverID));
 						else setStep(0);
 					}}
 					disabled={createMut.isPending || deploying}
@@ -351,7 +355,7 @@ export default function ComposeCreatePage() {
 						<ArrowRight className="ml-1.5 h-4 w-4" />
 					</Button>
 				) : createMut.isSuccess && !deploying ? (
-					<Button onClick={() => navigate("/compose")}>Done</Button>
+					<Button onClick={() => navigate(composeReturnPath(serverID))}>Done</Button>
 				) : (
 					<Button onClick={handleCreate} disabled={createMut.isPending || deploying}>
 						{createMut.isPending ? (

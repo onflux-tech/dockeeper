@@ -9,8 +9,19 @@ vi.mock("@/components/layout/app-layout", async () => {
 	return { default: () => <Outlet /> };
 });
 
-vi.mock("@/pages/networks", () => ({ default: () => <div>networks-page</div> }));
-vi.mock("@/pages/volumes", () => ({ default: () => <div>volumes-page</div> }));
+vi.mock("@/pages/servers", () => ({ default: () => <div>servers-page</div> }));
+vi.mock("@/pages/networks", () => ({
+	default: ({ serverId }: { serverId?: string }) => <div>{`networks:${serverId ?? "none"}`}</div>,
+}));
+vi.mock("@/pages/volumes", () => ({
+	default: ({ serverId }: { serverId?: string }) => <div>{`volumes:${serverId ?? "none"}`}</div>,
+}));
+vi.mock("@/pages/compose", () => ({
+	default: ({ serverId }: { serverId?: string }) => <div>{`compose:${serverId ?? "none"}`}</div>,
+}));
+vi.mock("@/pages/proxies", () => ({
+	default: ({ serverId }: { serverId?: string }) => <div>{`proxies:${serverId ?? "none"}`}</div>,
+}));
 
 function setAdmin(capabilities: string[]) {
 	useAuthStore.setState({
@@ -27,38 +38,62 @@ function setAdmin(capabilities: string[]) {
 	});
 }
 
-describe("read route guards", () => {
-	beforeEach(() => setAdmin(["networks.view", "volumes.view"]));
+function renderAt(path: string) {
+	return render(
+		<MemoryRouter initialEntries={[path]}>
+			<App />
+		</MemoryRouter>,
+	);
+}
 
-	it("renders networks for a view-only admin", async () => {
-		render(
-			<MemoryRouter initialEntries={["/networks"]}>
-				<App />
-			</MemoryRouter>,
-		);
+describe("server resource routes", () => {
+	beforeEach(() =>
+		setAdmin([
+			"servers.view",
+			"networks.view",
+			"volumes.view",
+			"compose.view",
+			"proxies.view",
+		]),
+	);
 
-		expect(await screen.findByText("networks-page")).toBeInTheDocument();
+	it("renders the four resources on their server routes", async () => {
+		renderAt("/servers/s1/networks");
+		expect(await screen.findByText("networks:s1")).toBeInTheDocument();
+
+		renderAt("/servers/s1/volumes");
+		expect(await screen.findByText("volumes:s1")).toBeInTheDocument();
+
+		renderAt("/servers/s1/compose");
+		expect(await screen.findByText("compose:s1")).toBeInTheDocument();
+
+		renderAt("/servers/s1/proxies");
+		expect(await screen.findByText("proxies:s1")).toBeInTheDocument();
 	});
 
-	it("renders volumes for a view-only admin", async () => {
-		render(
-			<MemoryRouter initialEntries={["/volumes"]}>
-				<App />
-			</MemoryRouter>,
-		);
+	it("redirects the legacy resource routes with a server", async () => {
+		renderAt("/networks?server=s1&search=db");
+		expect(await screen.findByText("networks:s1")).toBeInTheDocument();
+	});
 
-		expect(await screen.findByText("volumes-page")).toBeInTheDocument();
+	it("falls back to the server list without a server", async () => {
+		renderAt("/networks");
+		expect(await screen.findByText("servers-page")).toBeInTheDocument();
 	});
 
 	it("keeps the pages for a manage-only admin", async () => {
-		setAdmin(["networks.manage", "volumes.manage"]);
+		setAdmin(["networks.manage", "volumes.manage", "compose.manage", "proxies.manage"]);
 
-		render(
-			<MemoryRouter initialEntries={["/networks"]}>
-				<App />
-			</MemoryRouter>,
-		);
+		renderAt("/servers/s1/networks");
+		expect(await screen.findByText("networks:s1")).toBeInTheDocument();
 
-		expect(await screen.findByText("networks-page")).toBeInTheDocument();
+		renderAt("/servers/s1/volumes");
+		expect(await screen.findByText("volumes:s1")).toBeInTheDocument();
+	});
+
+	it("blocks a role without the resource capability", async () => {
+		setAdmin([]);
+		renderAt("/servers/s1/networks");
+		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
 	});
 });
