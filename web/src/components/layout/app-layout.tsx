@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet } from "react-router";
 import { SidebarContext } from "./sidebar-context";
 import { DesktopSidebar, MobileSidebar } from "./sidebar";
@@ -15,18 +15,46 @@ function readCollapsed(): boolean {
 	}
 }
 
+function persistCollapsed(value: boolean) {
+	try {
+		localStorage.setItem(SIDEBAR_KEY, String(value));
+	} catch {
+		return;
+	}
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+	if (!(target instanceof HTMLElement)) return false;
+	return (
+		target.tagName === "INPUT" ||
+		target.tagName === "TEXTAREA" ||
+		target.tagName === "SELECT" ||
+		target.isContentEditable
+	);
+}
+
 export default function AppLayout() {
 	const [collapsed, setCollapsedState] = useState(readCollapsed);
 	const [mobileOpen, setMobileOpen] = useState(false);
 
-	const setCollapsed = (v: boolean) => {
-		setCollapsedState(v);
-		try {
-			localStorage.setItem(SIDEBAR_KEY, String(v));
-		} catch {
-			/* localStorage unavailable */
+	const setCollapsed = useCallback((value: boolean) => {
+		setCollapsedState(value);
+		persistCollapsed(value);
+	}, []);
+
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey) return;
+			if (isTypingTarget(event.target)) return;
+			setCollapsedState((prev) => {
+				const next = !prev;
+				persistCollapsed(next);
+				return next;
+			});
 		}
-	};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, []);
 
 	return (
 		<SidebarContext.Provider value={{ collapsed, setCollapsed, mobileOpen, setMobileOpen }}>
@@ -36,7 +64,7 @@ export default function AppLayout() {
 
 				<div className="flex flex-1 flex-col overflow-hidden">
 					<Header />
-					<main className="flex-1 overflow-y-auto p-6">
+					<main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
 						<Outlet />
 					</main>
 				</div>
