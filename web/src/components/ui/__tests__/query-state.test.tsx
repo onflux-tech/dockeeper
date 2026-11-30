@@ -53,6 +53,7 @@ describe("QueryState", () => {
 				descriptionClassName="max-w-[380px]"
 				tone="success"
 				footer="6 alert rules active"
+				className="py-8"
 				action={<Button onClick={onAdd}>Add server</Button>}
 			/>,
 		);
@@ -61,9 +62,11 @@ describe("QueryState", () => {
 		expect(screen.getByText("Install the agent on a host.")).toHaveClass("max-w-[380px]");
 		expect(screen.getByText("Install the agent on a host.")).not.toHaveClass("max-w-[300px]");
 		expect(screen.getByText("6 alert rules active")).toBeInTheDocument();
-		expect(container.querySelector('[data-slot="query-state"] > span')).toHaveClass(
-			"bg-primary/12",
-		);
+		const root = container.querySelector('[data-slot="query-state"]');
+		expect(root).toHaveClass("py-8");
+		const tile = root?.querySelector(":scope > span");
+		expect(tile).toHaveClass("bg-primary/12");
+		expect(tile?.querySelector("svg")?.getAttribute("class")).toContain("lucide-server");
 		expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Add server" }));
@@ -89,6 +92,7 @@ describe("QueryState", () => {
 		);
 
 		expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load servers");
+		expect(screen.getByText("The manager didn't answer.")).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Retry" }));
 		await user.click(screen.getByRole("button", { name: "Close" }));
@@ -150,7 +154,10 @@ describe("QueryState", () => {
 
 	it("adds the dashed frame only when framed", () => {
 		const { rerender } = render(<QueryState variant="empty" title="No servers yet" />);
-		expect(screen.getByText("No servers yet").parentElement).not.toHaveClass("border-dashed");
+		const root = screen.getByText("No servers yet").parentElement;
+		expect(root).not.toHaveClass("border-dashed");
+		expect(root?.querySelector(":scope > span")).toHaveClass("bg-secondary");
+		expect(root?.querySelector(":scope > span")).not.toHaveClass("bg-primary/12");
 
 		rerender(<QueryState variant="empty" title="No servers yet" framed />);
 		expect(screen.getByText("No servers yet").parentElement).toHaveClass("border-dashed");
