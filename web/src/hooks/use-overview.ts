@@ -68,7 +68,6 @@ export interface OverviewData {
 	sources: Record<OverviewSourceKey, OverviewSourceState>;
 	refetch: Record<OverviewSourceKey, () => void>;
 	staleAt: number | null;
-	isFetching: boolean;
 	refetchAll: () => void;
 	refetchAttention: () => void;
 	refetchUpNext: () => void;
@@ -252,16 +251,6 @@ export function useOverview(range: OverviewRange): OverviewData {
 		.filter((query) => query.isError && query.data !== undefined)
 		.map((query) => query.dataUpdatedAt);
 
-	const isFetching = [
-		serversQuery,
-		containersQuery,
-		alertsQuery,
-		healthQuery,
-		backupsQuery,
-		policiesQuery,
-		blackoutsQuery,
-	].some((query) => query.isFetching);
-
 	return {
 		range,
 		servers,
@@ -284,7 +273,6 @@ export function useOverview(range: OverviewRange): OverviewData {
 		sources,
 		refetch,
 		staleAt: staleEntries.length > 0 ? Math.min(...staleEntries) : null,
-		isFetching,
 		refetchAll: () => {
 			for (const key of Object.keys(refetch) as OverviewSourceKey[]) refetch[key]();
 		},

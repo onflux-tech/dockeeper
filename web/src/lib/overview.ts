@@ -145,7 +145,7 @@ function parseField(
 			const parsed = parseValue(rangePart, names);
 			if (parsed === null) return null;
 			start = parsed;
-			end = stepPart !== undefined ? max : parsed;
+			end = stepPart !== undefined ? (wrapDay ? max - 1 : max) : parsed;
 		}
 
 		for (let value = start; value <= end; value += step) {

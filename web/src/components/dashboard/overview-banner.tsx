@@ -4,10 +4,9 @@ import { formatClock } from "@/lib/overview";
 interface OverviewBannerProps {
 	staleAt: number | null;
 	onRetry: () => void;
-	retrying: boolean;
 }
 
-export function OverviewBanner({ staleAt, onRetry, retrying }: OverviewBannerProps) {
+export function OverviewBanner({ staleAt, onRetry }: OverviewBannerProps) {
 	if (staleAt === null) return null;
 
 	return (
@@ -19,8 +18,7 @@ export function OverviewBanner({ staleAt, onRetry, retrying }: OverviewBannerPro
 			<RefreshCw className="size-3 text-foreground" aria-hidden />
 			<button
 				type="button"
-				className="text-[12px] font-medium text-foreground hover:text-primary disabled:opacity-50"
-				disabled={retrying}
+				className="text-[12px] font-medium text-foreground hover:text-primary"
 				onClick={onRetry}
 			>
 				Retry
