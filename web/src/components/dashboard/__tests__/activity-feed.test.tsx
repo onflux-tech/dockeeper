@@ -43,6 +43,7 @@ describe("ActivityFeed", () => {
 	it("shows the empty state", () => {
 		renderFeed({ events: [] });
 		expect(screen.getByText("No events yet")).toBeInTheDocument();
+		expect(document.querySelector(".lucide-activity")).not.toBeNull();
 	});
 
 	it("shows the loading state", () => {

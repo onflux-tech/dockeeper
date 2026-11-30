@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { EventRecord } from "@/hooks/use-events";
@@ -67,6 +67,7 @@ export function ActivityFeed({
 				<div className="px-6 py-7">
 					<QueryState
 						variant="empty"
+						icon={Activity}
 						title="No events yet"
 						description="Container actions, alerts and updates show up here as they happen."
 					/>
@@ -92,10 +93,10 @@ export function ActivityFeed({
 								<Icon className="size-3.5" aria-hidden />
 							</span>
 							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-								<p className="truncate text-[13px] font-medium">
+								<p className="truncate text-[13px] leading-tight font-medium">
 									{eventTypeLabel(event.event_type)}
 								</p>
-								<p className="truncate text-[12px] text-subtle">
+								<p className="truncate text-[12px] leading-tight text-subtle">
 									{target} · {relativeTime(event.timestamp)}
 								</p>
 							</div>

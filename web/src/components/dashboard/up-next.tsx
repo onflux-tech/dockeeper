@@ -1,4 +1,4 @@
-import { Archive, CalendarClock, Moon, TriangleAlert } from "lucide-react";
+import { Archive, CalendarClock, CalendarPlus, Moon, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { QueryState } from "@/components/ui/query-state";
@@ -135,12 +135,16 @@ export function UpNext({
 				<div className="px-6 py-7">
 					<QueryState
 						variant="empty"
+						icon={CalendarClock}
 						title="Nothing scheduled"
 						description="No backup schedules or maintenance windows in the next 7 days."
 						action={
 							canManageBackups ? (
-								<Button variant="secondary" size="sm" asChild>
-									<Link to="/backups">Schedule backups</Link>
+								<Button variant="secondary" size="sm" className="h-9" asChild>
+									<Link to="/backups">
+										<CalendarPlus aria-hidden />
+										Schedule backups
+									</Link>
 								</Button>
 							) : undefined
 						}
@@ -182,7 +186,7 @@ export function UpNext({
 				) : null}
 
 				{items.length > 0 ? (
-					<div className="flex flex-col gap-1.5 px-5 pb-4">
+					<div className="flex w-[340px] max-w-full flex-col gap-1.5 px-5 pb-4">
 						<div className="flex items-center justify-between text-[11px] text-subtle">
 							<span className="font-mono tracking-[0.8px]">NEXT 24H</span>
 							{laterThisWeek > 0 ? <span>+{laterThisWeek} later this week</span> : null}

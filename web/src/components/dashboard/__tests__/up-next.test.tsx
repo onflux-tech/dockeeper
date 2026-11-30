@@ -103,6 +103,7 @@ describe("UpNext", () => {
 			"/backups",
 		);
 		expect(screen.queryByText(/auto-update/i)).not.toBeInTheDocument();
+		expect(document.querySelector(".lucide-calendar-clock")).not.toBeNull();
 	});
 
 	it("shows the partial banner and retry", async () => {
