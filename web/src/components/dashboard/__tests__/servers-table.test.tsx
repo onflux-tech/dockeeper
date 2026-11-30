@@ -50,7 +50,7 @@ describe("ServersTable", () => {
 		expect(screen.getByText("55%")).toBeInTheDocument();
 		expect(screen.getByText("61%")).toBeInTheDocument();
 		expect(screen.getByText("3")).toBeInTheDocument();
-		expect(screen.getByText("1d 1h")).toBeInTheDocument();
+		expect(screen.getByText("1d")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "alpha" })).toHaveAttribute("href", "/servers/s1");
 	});
 

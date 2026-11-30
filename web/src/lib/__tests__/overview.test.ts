@@ -319,6 +319,7 @@ describe("buildUpNextItems", () => {
 			kind: "backup",
 			title: "data backup",
 			meta: "alpha · last run failed",
+			failed: true,
 			policyId: "policy-1",
 			serverId: "s1",
 		});
@@ -329,6 +330,7 @@ describe("buildUpNextItems", () => {
 			meta: "All servers · alerts muted",
 		});
 		expect(items[1].at.toISOString()).toBe("2026-12-07T02:00:00.000Z");
+		expect(items[1].endAt?.toISOString()).toBe("2026-12-07T03:00:00.000Z");
 	});
 
 	it("skips disabled sources and non-recurring windows outside the window", () => {

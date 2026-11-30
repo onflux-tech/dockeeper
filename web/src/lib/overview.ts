@@ -390,6 +390,9 @@ export interface UpNextItem {
 	at: Date;
 	clock: string;
 	eta: string;
+	endAt?: Date;
+	endClock?: string;
+	failed?: boolean;
 	policyId?: string;
 	serverId?: string;
 }
@@ -443,6 +446,7 @@ export function buildUpNextItems({
 			at,
 			clock: formatClock(at),
 			eta: formatEta(at, now),
+			failed,
 			policyId: policy.id,
 			serverId: policy.server,
 		});
@@ -463,6 +467,8 @@ export function buildUpNextItems({
 				} · alerts muted`
 			: "All servers · alerts muted";
 
+		const endAt = new Date(at.getTime() + (blackout.duration_minutes || 60) * MINUTE);
+
 		items.push({
 			id: `blackout-${blackout.id}`,
 			kind: "blackout",
@@ -470,6 +476,8 @@ export function buildUpNextItems({
 			meta: targets,
 			at,
 			clock: formatClock(at),
+			endAt,
+			endClock: formatClock(endAt),
 			eta: formatEta(at, now),
 		});
 	}

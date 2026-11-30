@@ -55,6 +55,8 @@ function KpiTile({
 	meta,
 	source,
 	stale,
+	iconClassName,
+	valueClassName,
 }: {
 	icon: LucideIcon;
 	label: string;
@@ -62,16 +64,18 @@ function KpiTile({
 	meta: string;
 	source: OverviewSourceState;
 	stale: string | null;
+	iconClassName?: string;
+	valueClassName?: string;
 }) {
 	return (
-		<div data-slot="kpi" className="flex flex-col gap-2 bg-card p-5">
-			<div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-				<Icon className="size-4" aria-hidden />
-				<span>{label}</span>
+		<div data-slot="kpi" className="flex flex-col gap-2 bg-card px-5 py-[18px]">
+			<div className="flex items-center gap-2">
+				<Icon className={cn("size-4 text-subtle", iconClassName)} aria-hidden />
+				<span className="text-[13px] font-medium text-muted-foreground">{label}</span>
 			</div>
 			{source.pending ? (
 				<>
-					<Skeleton className="h-8 w-16" />
+					<Skeleton className="h-[30px] w-16" />
 					<Skeleton className="h-3 w-28" />
 				</>
 			) : (
@@ -80,6 +84,7 @@ function KpiTile({
 						className={cn(
 							"text-[30px] leading-none font-semibold tracking-[-0.8px]",
 							source.error && "text-muted-foreground",
+							valueClassName,
 						)}
 					>
 						{source.error ? "—" : value}
@@ -120,11 +125,13 @@ export function OverviewStats({ counts, sources, staleAt, range }: OverviewStats
 			/>
 			<KpiTile
 				icon={BellRing}
-				label="Open alerts"
+				label="Firing alerts"
 				value={countLabel(counts.alerts.firing, counts.alerts.capped)}
 				meta={alertsMeta(counts.alerts)}
 				source={sources.alerts}
 				stale={stale}
+				iconClassName="text-destructive"
+				valueClassName={counts.alerts.firing > 0 ? "text-destructive" : undefined}
 			/>
 			<KpiTile
 				icon={Archive}

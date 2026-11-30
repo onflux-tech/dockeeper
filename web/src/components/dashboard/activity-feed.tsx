@@ -1,4 +1,4 @@
-import { Activity } from "lucide-react";
+import { CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { EventRecord } from "@/hooks/use-events";
@@ -15,10 +15,10 @@ interface ActivityFeedProps {
 	onRetry: () => void;
 }
 
-const severityStyles: Record<string, string> = {
-	info: "bg-primary/12 text-primary",
-	warning: "bg-warning/12 text-warning",
-	critical: "bg-destructive/12 text-destructive",
+const severityStyles: Record<string, { icon: LucideIcon; className: string }> = {
+	info: { icon: CircleCheck, className: "bg-primary/12 text-primary" },
+	warning: { icon: TriangleAlert, className: "bg-warning/12 text-warning" },
+	critical: { icon: CircleX, className: "bg-destructive/12 text-destructive" },
 };
 
 export function ActivityFeed({
@@ -31,63 +31,74 @@ export function ActivityFeed({
 	const renderBody = () => {
 		if (pending) {
 			return (
-				<QueryState variant="loading" title="Loading activity" caption={false}>
-					<div className="flex flex-col gap-3">
-						{Array.from({ length: 4 }).map((_, index) => (
-							<div key={index} className="flex items-center gap-3">
-								<Skeleton className="size-8 rounded-lg" />
-								<div className="flex flex-1 flex-col gap-2">
-									<Skeleton className="h-3.5 w-1/2" />
-									<Skeleton className="h-3 w-1/3" />
+				<div className="px-6 py-7">
+					<QueryState variant="loading" title="Loading activity" caption={false}>
+						<div className="flex flex-col gap-3">
+							{Array.from({ length: 4 }).map((_, index) => (
+								<div key={index} className="flex items-center gap-3">
+									<Skeleton className="size-7 rounded-md" />
+									<div className="flex flex-1 flex-col gap-2">
+										<Skeleton className="h-3.5 w-1/2" />
+										<Skeleton className="h-3 w-1/3" />
+									</div>
 								</div>
-							</div>
-						))}
-					</div>
-				</QueryState>
+							))}
+						</div>
+					</QueryState>
+				</div>
 			);
 		}
 
 		if (error) {
 			return (
-				<QueryState
-					variant="error"
-					title="Couldn't load activity"
-					description="The event stream failed to load."
-					onRetry={onRetry}
-				/>
+				<div className="px-6 py-7">
+					<QueryState
+						variant="error"
+						title="Couldn't load activity"
+						description="The event stream failed to load."
+						onRetry={onRetry}
+					/>
+				</div>
 			);
 		}
 
 		if (events.length === 0) {
 			return (
-				<QueryState
-					variant="empty"
-					title="No events yet"
-					description="Fleet activity shows up here as it happens."
-				/>
+				<div className="px-6 py-7">
+					<QueryState
+						variant="empty"
+						title="No events yet"
+						description="Container actions, alerts and updates show up here as they happen."
+					/>
+				</div>
 			);
 		}
 
 		return (
-			<ul className="flex flex-col divide-y divide-border">
+			<ul className="flex flex-col">
 				{events.map((event) => {
 					const target =
 						[event.server_name, event.container_name].filter(Boolean).join(" / ") || "—";
+					const severity = severityStyles[event.severity] ?? severityStyles.info;
+					const Icon = severity.icon;
 					return (
-						<li key={event.id} className="flex items-center gap-3 py-2.5">
+						<li key={event.id} className="flex items-center gap-3 px-5 py-3">
 							<span
 								className={cn(
-									"flex size-8 shrink-0 items-center justify-center rounded-lg",
-									severityStyles[event.severity] ?? severityStyles.info,
+									"flex size-7 shrink-0 items-center justify-center rounded-full",
+									severity.className,
 								)}
 							>
-								<Activity className="size-4" aria-hidden />
+								<Icon className="size-3.5" aria-hidden />
 							</span>
-							<div className="min-w-0 flex-1">
-								<p className="truncate text-sm font-medium">{eventTypeLabel(event.event_type)}</p>
-								<p className="truncate text-xs text-muted-foreground">{target}</p>
+							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<p className="truncate text-[13px] font-medium">
+									{eventTypeLabel(event.event_type)}
+								</p>
+								<p className="truncate text-[12px] text-subtle">
+									{target} · {relativeTime(event.timestamp)}
+								</p>
 							</div>
-							<span className="shrink-0 text-xs text-subtle">{relativeTime(event.timestamp)}</span>
 						</li>
 					);
 				})}
