@@ -31,10 +31,6 @@ func RegisterProxyRoutes(se *core.ServeEvent, app core.App, rbac *middleware.RBA
 	}).BindFunc(rbac.RequireCapability(constants.CapProxiesView))
 }
 
-func proxyCountFilter(filter string) string {
-	return strings.NewReplacer("&&", "AND", "||", "OR").Replace(filter)
-}
-
 func proxyRouteInstanceFilter(instanceIDs []string) (string, map[string]any) {
 	clauses := make([]string, 0, len(instanceIDs))
 	params := make(map[string]any, len(instanceIDs))
@@ -109,7 +105,7 @@ func listProxyRecords(e *core.RequestEvent, app core.App, collection string) err
 		if collection == constants.CollProxyInstances {
 			filters = append(filters, "(app ~ {:search} || kind ~ {:search})")
 		} else {
-			filters = append(filters, "(name ~ {:search} || provider ~ {:search})")
+			filters = append(filters, "(name ~ {:search} || provider ~ {:search} || hosts ~ {:search})")
 		}
 		params["search"] = search
 	}
@@ -130,12 +126,13 @@ func listProxyRecords(e *core.RequestEvent, app core.App, collection string) err
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
 
-	totalItems, err := app.CountRecords(collection, dbx.NewExp(proxyCountFilter(filter), dbx.Params(params)))
+	allRecords, err := app.FindRecordsByFilter(collection, filter, "", 0, 0, params)
 	if err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+	totalItems := len(allRecords)
 
-	totalPages := (int(totalItems) + perPage - 1) / perPage
+	totalPages := (totalItems + perPage - 1) / perPage
 
 	items := make([]any, 0, len(records))
 	for _, record := range records {
