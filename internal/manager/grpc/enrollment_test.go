@@ -51,7 +51,11 @@ func newEnrollmentTestApp(t *testing.T) (*tests.TestApp, *core.Collection) {
 		&core.TextField{Name: "docker_version"},
 		&core.TextField{Name: "agent_version"},
 		&core.TextField{Name: "agent_runtime"},
-		&core.TextField{Name: "orchestrator"},
+		&core.SelectField{
+			Name:      "orchestrator",
+			Values:    []string{"docker", "podman", "kubernetes", "none"},
+			MaxSelect: 1,
+		},
 		&core.TextField{Name: "status"},
 		&core.TextField{Name: "enrollment_token"},
 		&core.TextField{Name: "cpu_model"},
