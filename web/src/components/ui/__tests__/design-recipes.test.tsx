@@ -20,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select";
 import { Skeleton } from "../skeleton";
 import { tabsTriggerVariants } from "../tabs-variants";
+import { Textarea } from "../textarea";
 
 describe("design recipes", () => {
 	it("uses the soft danger button", () => {
@@ -91,6 +92,16 @@ describe("design recipes", () => {
 			"rounded-[10px]",
 			"shadow-menu",
 		);
+		expect(document.querySelector('[data-slot="select-trigger"]')).toHaveClass(
+			"bg-card",
+			"rounded-lg",
+		);
+	});
+
+	it("renders textareas on the card surface", () => {
+		const { container } = render(<Textarea />);
+
+		expect(container.firstChild).toHaveClass("bg-card", "rounded-lg");
 	});
 
 	it("renders menus on the strong popover surface", () => {
