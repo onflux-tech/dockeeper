@@ -16,13 +16,15 @@ Edite `harness/` e rode `make harness-sync`. Não edite as portas à mão; o hea
 
 ## Fluxo de evolução
 
-Ao fim de uma entrega, depois de `/verify` e `/review`:
+No processo completo, antes do `/review`:
 
 1. Liste o que a entrega ensinou.
 2. Aplique a tabela abaixo.
 3. Rode `make harness-sync`, `make harness-check` e `make harness-test`.
 4. Registre a mudança em `## Registro de evolução`.
-5. Commite fonte e portas juntas.
+5. Rode `make verify`.
+6. Rode `/review` no diff completo (commits mais working tree).
+7. Commite fonte e portas juntas, depois do `GO`.
 
 | O que a entrega ensinou | Destino | Quem decide |
 |---|---|---|
@@ -46,6 +48,7 @@ Ao fim de uma entrega, depois de `/verify` e `/review`:
 | review, push ou achado | `docs/review.md` |
 | release, tag ou GHCR | `docs/release.md` |
 | skill, command ou agent | este arquivo e `harness/README.md` |
+| processo, Gate 0, spec ou plano | `docs/process.md` |
 
 ## Registro de evolução
 
@@ -60,6 +63,16 @@ Ao fim de uma entrega, depois de `/verify` e `/review`:
 | 2026-11-21 | Refuter alinhado ao `reviewer-2` do takeflow: refutação por achado mais lente operacional (concorrência, stream, recurso, modo degradado, silêncio), com achado novo permitido nessa lente. |
 | 2026-11-21 | Modelo de Bash amplo + deny-list: sem Edit/Write, shell livre para leitura (git, gh, cat, rg, compostos) e bloqueio de mutação de git, suíte, pipe de teste, flags de escrita e destrutivos no OpenCode e no hook do Claude. |
 | 2026-11-21 | Guarda única: hook do Claude e plugin `.opencode/plugins/subagent-guard.js` aplicam a mesma `evaluate`; as `permissions` do OpenCode ficam só com a estrutura read-only e o Bash amplo. |
+| 2026-11-22 | Papel `dockeeper-ui-qa` e comando `/qa`: QA read-only da UI renderizada para diffs `web/**`, com viewports 1440/1024/768/390, hierarquia, densidade/paginação, estados, a11y e fluxo principal; despachado pelo `/review` em paralelo ao reviewer. |
+| 2026-11-22 | Regra de evidência obrigatória: toda mudança no diff precisa de teste e saída colada; ausência é achado Important, nunca `GO`. |
+| 2026-11-23 | Processo gateado: `dockeeper-process`, `/feature`, `/spec`, `dockeeper-spec-reviewer`, close com evolução antes do review, veredito em `tmp/<entrega>/review.md` e política de `tmp`. |
+| 2026-11-28 | Feature, fix e chore em `develop` passam a usar rebase merge; os commits da branch são preservados e o histórico continua linear. Promoção segue com merge commit. |
+| 2026-11-29 | Gotchas de compose: `source` vazio é a forma de managed e `SendCommand` entrega erro do agent como payload, não como erro Go. |
+| 2026-11-29 | Health check sem canal vira `unknown` sem log, alerta ou restart; alerta em firing sobrevive à janela `unknown` até um novo ciclo `unhealthy → healthy`. |
+| 2026-11-29 | `auto_restart` é container-only: host app legado é ignorado sem warning e sem badge na lista. |
+| 2026-11-29 | Propriedade de systemd é por interface: uptime e CPU de host app systemd vêm de `ActiveEnterTimestampMonotonic` e só para unit `active`. |
+| 2026-11-29 | Volumes: `nfs`/`tmpfs` viram `local` com `DriverOpts`, e `driver_opts` é campo aditivo que exige agent novo. Tamanho por volume vem de `/system/df` com cache de 5 min e timeout de 10 s, só para volume `local` sem mount options. |
+| 2026-11-29 | Registry credentials: Images › Pull e auto-pull do create levam `registry_auth` base64url; o cache recarrega em create/update/delete e normaliza `docker.io`/`registry-1.docker.io` no lookup. Os campos são aditivos e o agent antigo ignora a auth. |
 
 ## Cadência
 

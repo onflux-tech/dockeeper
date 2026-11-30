@@ -24,7 +24,6 @@ import (
 	"github.com/onflux-tech/dockeeper/internal/manager/routes"
 	"github.com/onflux-tech/dockeeper/internal/manager/services"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
-	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 )
 
 const grpcAddr = ":50051"
@@ -44,6 +43,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 	// Register hooks.
 	hooks.RegisterAdminSetupHook(app)
+	hooks.RegisterServerDeleteMarker(app)
 
 	// Create EventBus and subscribe handlers (wired to stores inside OnServe).
 	eventBus := events.NewBus()
@@ -87,12 +87,21 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		if encKey == "" {
 			encKey = ensureEncryptionKey(app.DataDir())
 		}
-		routes.RegisterRegistryCredentialRoutes(se, app, encKey, rbac)
+		registryAdapter := services.NewRegistryAdapter(encKey)
+		services.ReloadRegistryCredentials(app, registryAdapter)
+		routes.RegisterRegistryCredentialRoutes(se, app, encKey, registryAdapter, rbac)
 
 		// Container action routes.
 		auditStore := store.NewAuditStore(app)
 		dispatcher := services.NewRegistryCommandDispatcher(registry)
 		containerSvc := services.NewContainerService(app, dispatcher, auditStore)
+
+		// Host app actions.
+		hostActionSvc := services.NewHostActionService(app, services.NewRegistryHostDispatcher(registry), eventBus, auditStore)
+		routes.RegisterHostAppRoutes(se, hostActionSvc, rbac)
+
+		// Proxy inventory.
+		routes.RegisterProxyRoutes(se, app, rbac)
 
 		// Subscribe EventBus handlers (now that stores are available).
 		eventBus.Subscribe(events.NewDBHandler(app))
@@ -116,7 +125,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterContainerEnvRoutes(se, containerSvc, rbac)
 
 		// Container creation route.
-		containerCreateSvc := services.NewContainerCreateService(app, dispatcher, auditStore)
+		containerCreateSvc := services.NewContainerCreateService(app, dispatcher, auditStore, registryAdapter)
 		routes.RegisterContainerCreateRoutes(se, containerCreateSvc, rbac)
 
 		// Container logs SSE streaming route.
@@ -129,7 +138,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 		// Image management routes.
 		imageSvc := services.NewImageService(app, auditStore, registry)
-		routes.RegisterImageRoutes(se, app, imageSvc, registry, rbac)
+		routes.RegisterImageRoutes(se, app, imageSvc, registry, registryAdapter, rbac)
 
 		// Compose stack management routes.
 		composeSvc := services.NewComposeService(app, auditStore, registry)
@@ -141,7 +150,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 		// Backup system routes + scheduler.
 		backupStore := store.NewBackupStore(app)
-		backupSvc := services.NewBackupService(app, backupStore, auditStore, registry)
+		backupSvc := services.NewBackupService(app, backupStore, auditStore, registry, eventBus)
 		routes.RegisterBackupRoutes(se, app, backupSvc, backupStore, rbac)
 		jobs.RegisterBackupJobs(app, backupSvc, backupStore)
 
@@ -192,10 +201,8 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterBatchRoutes(se, batchRunner, batchStore, tagSvc, rbac)
 		routes.RegisterTagRoutes(se, tagSvc, rbac)
 
-		// Update orchestrator + registry adapter + cron.
-		registryAdapter := services.NewRegistryAdapter(encKey)
-		loadRegistryCredentials(app, registryAdapter)
-		updateOrch := services.NewUpdateOrchestrator(app, registryAdapter, registry, eventBus)
+		// Update orchestrator + cron.
+		updateOrch := services.NewUpdateOrchestrator(app, registryAdapter, registry, eventBus, backupSvc)
 		routes.RegisterUpdateRoutes(se, updateOrch, rbac)
 		registerUpdateCron(app, updateOrch)
 
@@ -305,37 +312,6 @@ func registerFrontendHandler(se *core.ServeEvent, frontendFS embed.FS) {
 		fileServer.ServeHTTP(e.Response, e.Request)
 		return nil
 	})
-}
-
-// loadRegistryCredentials populates the RegistryAdapter's credential cache
-// from the registry_credentials collection.
-func loadRegistryCredentials(app core.App, adapter *services.RegistryAdapter) {
-	records, err := app.FindRecordsByFilter(
-		constants.CollRegistryCredentials,
-		"", "", 0, 0,
-	)
-	if err != nil {
-		slog.Warn("failed to load registry credentials", "error", err)
-		return
-	}
-
-	creds := make(map[string]services.RegistryCredential, len(records))
-	for _, r := range records {
-		encConfig := r.GetString("config")
-		cred, err := adapter.LoadCredential(encConfig)
-		if err != nil {
-			slog.Warn("failed to decrypt registry credential",
-				"id", r.Id,
-				"host", r.GetString("registry_host"),
-				"error", err,
-			)
-			continue
-		}
-		creds[r.GetString("registry_host")] = *cred
-	}
-
-	adapter.SetCredentials(creds)
-	slog.Info("registry credentials loaded", "count", len(creds))
 }
 
 // registerUpdateCron registers the update check cron job.

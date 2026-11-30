@@ -46,7 +46,7 @@ func (r *RBAC) RequireCapability(capability string) func(e *core.RequestEvent) e
 				})
 			}
 
-			if !hasCap(caps, capability) {
+			if !HasCap(caps, capability) {
 				return e.JSON(http.StatusForbidden, map[string]string{
 					"error":    "insufficient permissions",
 					"required": capability,
@@ -73,7 +73,7 @@ func (r *RBAC) RequireCapability(capability string) func(e *core.RequestEvent) e
 				})
 			}
 
-			if !hasCap(caps, capability) {
+			if !HasCap(caps, capability) {
 				return e.JSON(http.StatusForbidden, map[string]string{
 					"error":    "insufficient permissions",
 					"required": capability,
@@ -93,8 +93,7 @@ func (r *RBAC) RequireCapability(capability string) func(e *core.RequestEvent) e
 	}
 }
 
-// hasCap checks if a capability exists in a list.
-func hasCap(caps []string, required string) bool {
+func HasCap(caps []string, required string) bool {
 	for _, c := range caps {
 		if c == required {
 			return true
@@ -120,7 +119,7 @@ func (r *RBAC) HasCapability(userID string, capability string) bool {
 	if err != nil {
 		return false
 	}
-	return hasCap(caps, capability)
+	return HasCap(caps, capability)
 }
 
 // GetCapsFromContext returns capabilities stored in request context.

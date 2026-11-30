@@ -35,7 +35,7 @@ func (h *ImageHandler) PullImage(req *agentpb.ImagePullRequest, stream agentpb.A
 	imageRef := req.GetImageRef()
 	h.logger.Info("pulling image with progress", "image", imageRef)
 
-	reader, err := h.exec.PullImageStream(stream.Context(), imageRef)
+	reader, err := h.exec.PullImageWithAuth(stream.Context(), imageRef, req.GetRegistryAuth())
 	if err != nil {
 		return stream.Send(&agentpb.ImagePullProgress{
 			Done:  true,

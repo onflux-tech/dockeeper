@@ -16,17 +16,19 @@ import (
 
 // ContainerCreateService handles container creation requests.
 type ContainerCreateService struct {
-	app        core.App
-	dispatcher CommandDispatcher
-	audit      *store.AuditStore
+	app             core.App
+	dispatcher      CommandDispatcher
+	audit           *store.AuditStore
+	registryAdapter *RegistryAdapter
 }
 
 // NewContainerCreateService creates a ContainerCreateService.
-func NewContainerCreateService(app core.App, dispatcher CommandDispatcher, audit *store.AuditStore) *ContainerCreateService {
+func NewContainerCreateService(app core.App, dispatcher CommandDispatcher, audit *store.AuditStore, registryAdapter *RegistryAdapter) *ContainerCreateService {
 	return &ContainerCreateService{
-		app:        app,
-		dispatcher: dispatcher,
-		audit:      audit,
+		app:             app,
+		dispatcher:      dispatcher,
+		audit:           audit,
+		registryAdapter: registryAdapter,
 	}
 }
 
@@ -74,17 +76,20 @@ func (s *ContainerCreateService) CreateContainer(
 	}
 
 	// 6. Build gRPC request.
-	agentAddr := server.GetString("ip_address")
+	params := map[string]string{
+		"spec": string(specJSON),
+	}
+	if auth := s.registryAdapter.AuthFor(spec.Image); auth != "" {
+		params["registry_auth"] = auth
+	}
 	req := &agentpb.ExecuteCommandRequest{
 		ServerId: spec.ServerID,
 		Type:     agentpb.CommandType_COMMAND_TYPE_CREATE,
-		Params: map[string]string{
-			"spec": string(specJSON),
-		},
+		Params:   params,
 	}
 
 	// 7. Dispatch to agent.
-	resp, err := s.dispatcher.Dispatch(ctx, agentAddr, req)
+	resp, err := s.dispatcher.Dispatch(ctx, spec.ServerID, req)
 
 	// 8. Audit log.
 	details := map[string]any{

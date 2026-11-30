@@ -25,7 +25,7 @@ func (h *VolumeHandler) CreateVolume(ctx context.Context, req *agentpb.CreateVol
 	name := req.GetName()
 	h.logger.Info("creating volume", "name", name, "driver", req.GetDriver())
 
-	volName, err := h.exec.CreateVolume(ctx, name, req.GetDriver(), req.GetLabels())
+	volName, err := h.exec.CreateVolume(ctx, name, req.GetDriver(), req.GetDriverOpts(), req.GetLabels())
 	if err != nil {
 		h.logger.Warn("volume create failed", "name", name, "error", err)
 		return &agentpb.CreateVolumeResponse{

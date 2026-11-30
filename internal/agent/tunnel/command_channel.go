@@ -29,8 +29,11 @@ const (
 // It opens a persistent CommandChannel and spawns on-demand
 // DataStream/ExecStream sessions when signalled.
 type Client struct {
-	serverID string
-	conn     *grpc.ClientConn
+	serverID     string
+	version      string
+	runtime      string
+	orchestrator string
+	conn         *grpc.ClientConn
 
 	cc agentpb.AgentCommandChannelServiceClient
 	ds agentpb.AgentDataStreamServiceClient
@@ -44,6 +47,9 @@ type Client struct {
 	volHandler     *grpchandlers.VolumeHandler
 	healthHandler  *grpchandlers.HealthHandler
 	updateHandler  *grpchandlers.UpdateHandler
+	hostActions    *executor.HostActionExecutor
+	hostHealth     *grpchandlers.HostHealthHandler
+	appBackup      *executor.AppBackupExecutor
 
 	// Dependencies for streaming operations.
 	exec executor.Executor
@@ -51,14 +57,17 @@ type Client struct {
 
 	onShutdown func() // triggers graceful agent restart (e.g. after binary update)
 	logger     *slog.Logger
+	dataDir    string
 }
 
 // NewClient creates a tunnel client wired to the existing handlers.
 func NewClient(
 	serverID string,
+	version string,
 	conn *grpc.ClientConn,
 	exec executor.Executor,
 	orch collector.OrchestratorClient,
+	hostState *collector.HostInventoryState,
 	logger *slog.Logger,
 	onShutdown func(),
 	dataDir string,
@@ -66,25 +75,39 @@ func NewClient(
 	cmds := grpchandlers.NewCommandsHandler(exec, logger)
 	cmds.SetShutdownCallback(onShutdown)
 
+	hostActions := executor.NewHostActionExecutor(logger, executor.WithInventory(hostState.Apps))
+
+	var orchestrator string
+	if orch != nil {
+		orchestrator = orch.Type()
+	}
+
 	c := &Client{
-		serverID: serverID,
-		conn:     conn,
-		cc:       agentpb.NewAgentCommandChannelServiceClient(conn),
-		ds:       agentpb.NewAgentDataStreamServiceClient(conn),
-		es:       agentpb.NewAgentExecStreamServiceClient(conn),
+		serverID:     serverID,
+		version:      version,
+		runtime:      detectAgentRuntime(),
+		orchestrator: orchestrator,
+		conn:         conn,
+		cc:           agentpb.NewAgentCommandChannelServiceClient(conn),
+		ds:           agentpb.NewAgentDataStreamServiceClient(conn),
+		es:           agentpb.NewAgentExecStreamServiceClient(conn),
 
 		cmdHandler:     cmds,
 		imgHandler:     grpchandlers.NewImageHandler(exec, logger),
-		composeHandler: grpchandlers.NewComposeHandler(logger),
+		composeHandler: grpchandlers.NewComposeHandler(logger, dataDir),
 		netHandler:     grpchandlers.NewNetworkHandler(exec, logger),
 		volHandler:     grpchandlers.NewVolumeHandler(exec, logger),
 		healthHandler:  grpchandlers.NewHealthHandler(logger),
 		updateHandler:  grpchandlers.NewUpdateHandler(exec, logger, dataDir),
+		hostActions:    hostActions,
+		hostHealth:     grpchandlers.NewHostHealthHandler(logger, grpchandlers.WithHostInventory(hostState.Apps)),
+		appBackup:      executor.NewAppBackupExecutor(logger, hostActions),
 
 		exec:       exec,
 		orch:       orch,
 		onShutdown: onShutdown,
 		logger:     logger,
+		dataDir:    dataDir,
 	}
 
 	return c
@@ -122,6 +145,15 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 }
 
+func (c *Client) channelInit() *agentpb.ChannelInit {
+	return &agentpb.ChannelInit{
+		ServerId:     c.serverID,
+		AgentVersion: c.version,
+		Runtime:      c.runtime,
+		Orchestrator: c.orchestrator,
+	}
+}
+
 // runOnce opens a single CommandChannel session and processes messages until
 // the stream ends or context is cancelled.
 func (c *Client) runOnce(ctx context.Context) (bool, error) {
@@ -133,7 +165,7 @@ func (c *Client) runOnce(ctx context.Context) (bool, error) {
 	// Send ChannelInit as first message.
 	if err := stream.Send(&agentpb.OpenChannelRequest{
 		Payload: &agentpb.OpenChannelRequest_Init{
-			Init: &agentpb.ChannelInit{ServerId: c.serverID},
+			Init: c.channelInit(),
 		},
 	}); err != nil {
 		return false, fmt.Errorf("send channel init: %w", err)
@@ -332,6 +364,24 @@ func (c *Client) dispatchCommand(ctx context.Context, cmd *agentpb.ChannelComman
 			result.Result = errorResult(err)
 		} else {
 			result.Result = &agentpb.ChannelCommandResult_CheckImageDigest{CheckImageDigest: resp}
+		}
+
+	case *agentpb.ChannelCommand_HostAppAction:
+		request := req.HostAppAction
+		exitCode, output, err := c.hostActions.Execute(ctx, request.GetSource(), request.GetName(), request.GetAction())
+		actionResult := &agentpb.HostAppActionResult{
+			Success:  err == nil,
+			ExitCode: int32(exitCode),
+			Output:   output,
+		}
+		if err != nil {
+			actionResult.Error = err.Error()
+		}
+		result.Result = &agentpb.ChannelCommandResult_HostAppAction{HostAppAction: actionResult}
+
+	case *agentpb.ChannelCommand_HostHealthCheck:
+		result.Result = &agentpb.ChannelCommandResult_HostHealthCheck{
+			HostHealthCheck: c.hostHealth.Execute(ctx, req.HostHealthCheck),
 		}
 
 	default:

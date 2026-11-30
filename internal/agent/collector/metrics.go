@@ -21,7 +21,7 @@ type MetricsCollector struct {
 	logger       *slog.Logger
 	gate         *ConnectionGate
 	system       *SystemCollector
-	onServerGone func() // called on mTLS/auth failures to trigger re-enrollment
+	onServerGone func(error) // called when the manager rejects the agent connection
 }
 
 // NewMetricsCollector creates a new MetricsCollector.
@@ -42,9 +42,9 @@ func NewMetricsCollector(
 	}
 }
 
-// SetServerGoneCallback sets the function called when a metrics RPC returns
-// an authentication error, indicating stale certificates.
-func (m *MetricsCollector) SetServerGoneCallback(fn func()) {
+// SetServerGoneCallback sets the function called when the manager rejects the
+// agent connection, either for stale certificates or a deleted server.
+func (m *MetricsCollector) SetServerGoneCallback(fn func(error)) {
 	m.onServerGone = fn
 }
 
@@ -79,9 +79,9 @@ func (m *MetricsCollector) collectSystem(ctx context.Context) {
 
 	stream, err := m.client.StreamMetrics(ctx)
 	if err != nil {
-		if IsAuthError(err) && m.onServerGone != nil {
-			m.logger.Warn("metrics: mTLS authentication failed — triggering re-enrollment", "error", err)
-			m.onServerGone()
+		if (IsAuthError(err) || IsServerDeleted(err)) && m.onServerGone != nil {
+			m.logger.Warn("metrics: manager rejected the agent connection", "error", err)
+			m.onServerGone(err)
 			return
 		}
 		m.logger.Error("metrics: open system stream failed", "error", err)
@@ -146,6 +146,10 @@ func (m *MetricsCollector) collectSystem(ctx context.Context) {
 }
 
 func (m *MetricsCollector) collectContainers(ctx context.Context) {
+	if m.orch == nil {
+		return
+	}
+
 	if !m.gate.Allow() {
 		return
 	}
@@ -153,9 +157,9 @@ func (m *MetricsCollector) collectContainers(ctx context.Context) {
 	stream, err := m.client.StreamContainerMetrics(ctx)
 	if err != nil {
 		m.gate.Failed()
-		if IsAuthError(err) && m.onServerGone != nil {
-			m.logger.Warn("metrics: mTLS authentication failed — triggering re-enrollment", "error", err)
-			m.onServerGone()
+		if (IsAuthError(err) || IsServerDeleted(err)) && m.onServerGone != nil {
+			m.logger.Warn("metrics: manager rejected the agent connection", "error", err)
+			m.onServerGone(err)
 			return
 		}
 		m.logger.Error("metrics: open container stream failed", "error", err)

@@ -22,8 +22,10 @@ import type {
 	AlertRuleRecord,
 	ServerRecord,
 	ContainerRecord,
+	HostAppRecord,
 	NotificationChannelRecord,
 } from "@/types/pocketbase";
+import { EVENT_TYPES } from "./event-types";
 
 const METRICS = [
 	{ value: "cpu_percent", label: "CPU %" },
@@ -36,6 +38,19 @@ const METRICS = [
 	{ value: "mem_used", label: "Memory Used (bytes)" },
 ] as const;
 
+const HOST_APP_METRICS = [
+	{ value: "cpu_percent", label: "App CPU %" },
+	{ value: "mem_bytes", label: "App Memory (bytes)" },
+	{ value: "restarts", label: "Restarts" },
+] as const;
+
+const CONNECTIVITY_METRICS = [
+	{ value: "connectivity_internet_ok", label: "Internet OK (1/0)" },
+	{ value: "connectivity_dns_ok", label: "DNS OK (1/0)" },
+	{ value: "connectivity_gateway_ok", label: "Gateway OK (1/0)" },
+	{ value: "connectivity_internet_ms", label: "Internet latency (ms)" },
+] as const;
+
 const OPERATORS = [
 	{ value: "gt", label: "> (greater than)" },
 	{ value: "lt", label: "< (less than)" },
@@ -44,20 +59,12 @@ const OPERATORS = [
 	{ value: "eq", label: "= (equal)" },
 ] as const;
 
-const EVENT_TYPES = [
-	{ value: "container.crashed", label: "Container Crashed" },
-	{ value: "container.stopped", label: "Container Stopped" },
-	{ value: "container.started", label: "Container Started" },
-	{ value: "container.oom_killed", label: "Container OOM Killed" },
-	{ value: "server.offline", label: "Server Offline" },
-	{ value: "server.online", label: "Server Online" },
-] as const;
-
 interface RuleDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	servers: ServerRecord[];
 	containers: ContainerRecord[];
+	hostApps: HostAppRecord[];
 	channels: NotificationChannelRecord[];
 	editRule?: AlertRuleRecord | null;
 }
@@ -67,6 +74,7 @@ export function RuleDialog({
 	onOpenChange,
 	servers,
 	containers,
+	hostApps,
 	channels,
 	editRule,
 }: RuleDialogProps) {
@@ -78,7 +86,7 @@ export function RuleDialog({
 	const [operator, setOperator] = useState<string>(editRule?.operator ?? "gt");
 	const [threshold, setThreshold] = useState(editRule ? String(editRule.threshold) : "80");
 	const [duration, setDuration] = useState(editRule ? String(editRule.duration) : "60");
-	const [targetType, setTargetType] = useState<"server" | "container">(
+	const [targetType, setTargetType] = useState<"server" | "container" | "host_app">(
 		editRule?.target_type ?? "server",
 	);
 	const [targetId, setTargetId] = useState(editRule?.target_id ?? "");
@@ -102,7 +110,14 @@ export function RuleDialog({
 	const updateMut = useUpdateRule();
 	const isPending = createMut.isPending || updateMut.isPending;
 
-	const targets = targetType === "server" ? servers : containers;
+	const targets: Array<ServerRecord | ContainerRecord | HostAppRecord> =
+		targetType === "server" ? servers : targetType === "container" ? containers : hostApps;
+	const metricOptions =
+		targetType === "host_app"
+			? HOST_APP_METRICS
+			: targetType === "server"
+				? [...METRICS, ...CONNECTIVITY_METRICS]
+				: METRICS;
 
 	const handleToggleChannel = (id: string) => {
 		setSelectedChannels((prev) =>
@@ -223,8 +238,9 @@ export function RuleDialog({
 									<Select
 										value={targetType}
 										onValueChange={(v) => {
-											setTargetType(v as "server" | "container");
+											setTargetType(v as "server" | "container" | "host_app");
 											setTargetId("");
+											setMetric("cpu_percent");
 										}}
 									>
 										<SelectTrigger>
@@ -233,6 +249,7 @@ export function RuleDialog({
 										<SelectContent>
 											<SelectItem value="server">Server</SelectItem>
 											<SelectItem value="container">Container</SelectItem>
+											<SelectItem value="host_app">Host App</SelectItem>
 										</SelectContent>
 									</Select>
 								</div>
@@ -245,9 +262,11 @@ export function RuleDialog({
 										<SelectContent>
 											{targets.map((t) => (
 												<SelectItem key={t.id} value={t.id}>
-													{"hostname" in t
-														? (t as ServerRecord).hostname
-														: (t as ContainerRecord).name}
+													{targetType === "host_app"
+														? `${(t as HostAppRecord).source}/${(t as HostAppRecord).name}`
+														: "hostname" in t
+															? (t as ServerRecord).hostname
+															: (t as ContainerRecord).name}
 												</SelectItem>
 											))}
 										</SelectContent>
@@ -263,7 +282,7 @@ export function RuleDialog({
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>
-											{METRICS.map((m) => (
+											{metricOptions.map((m) => (
 												<SelectItem key={m.value} value={m.value}>
 													{m.label}
 												</SelectItem>
@@ -332,7 +351,7 @@ export function RuleDialog({
 							<div className="space-y-1.5">
 								<label className="text-xs font-medium">Scope</label>
 								<Input
-									placeholder="all, server:<id>, container:<id>"
+									placeholder="all, server:<id>, container:<id>, host_app:<server>:<source>:<name>, connectivity:<server>"
 									value={scope}
 									onChange={(e) => setScope(e.target.value)}
 								/>

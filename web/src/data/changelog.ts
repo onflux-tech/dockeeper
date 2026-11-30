@@ -3,10 +3,341 @@ import type { ChangelogEntry } from "@/types/docs";
 export const changelog: ChangelogEntry[] = [
 	{
 		version: "Unreleased",
-		date: "2026-11-21",
+		date: "2026-11-29",
 		title: "Next release",
 		summary: "Work in progress.",
 		changes: [],
+	},
+	{
+		version: "0.10.0",
+		date: "2026-11-29",
+		title: "Host apps, proxies and fleet operations",
+		summary:
+			"Host-only mode, host apps, proxies, registry credentials, safer image and agent updates, and global search since v0.9.0.",
+		changes: [
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Included host applications and proxy routes in the global search, gated by host.apps.view and proxies.view, and limited every group to one server with ?server=<id>.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description: "Fixed the proxy route list search, which returned a 500 for any query.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Updated a server's orchestrator when its agent reconnects with Docker available, so a host-only server starts using Docker without a new enrollment.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Reported the agent version and whether it runs in Docker when connecting, so the manager can tell that an update inside a container is reverted on recreate.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Chose the agent update binary between the manager's embedded copy and the latest release by version, and exposed the source, the current and target versions, availability and agent runtime in the update plan.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Ran the volume backup before an image update when backup_before_update is set, and aborted the update when the backup fails or cannot be confirmed.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Recorded the old and new image digest and whether an update was manual or automatic in the update history.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Sent the stored registry credentials on every image pull, including Images › Pull and the auto-pull when creating a container, and reloaded the cache when a credential is saved or removed. An agent older than this release ignores the credentials on pull.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Normalized docker.io to registry-1.docker.io, so a credential saved for docker.io applies to user/repo images.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Dispatched container create to the agent by server id and allowed the auto-pull enough time to finish.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Created nfs and tmpfs volumes with the local Docker driver and the type, o and device options instead of passing a driver that does not exist, and returned a clear error for a missing or invalid option.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Refused to remove a volume that containers still mount, naming the containers in the error instead of relying on Docker's force flag.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported the disk usage size of local volumes in the volume list, refreshed every five minutes so discovery is not delayed.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Checked nginx and HAProxy upstreams over TCP, so a route with a down upstream reports degraded, an unverifiable upstream reports unknown, and the instance reflects the worst verified route instead of always showing healthy.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Filled host app disk read and write counters from /proc/<pid>/io on Linux so they no longer report zero.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported systemd unit uptime only while the unit is active, instead of showing stale uptime for a stopped unit.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Made auto-restart a container-only health check option, so a host app check with a legacy flag is ignored without an unsupported-feature warning.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description: "Hid the Auto-restart badge for host app checks in the health checks list.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Marked a health check as unknown when its server has no agent channel, so an offline server no longer counts as unhealthy, logs a failure, raises an alert, or triggers an auto-restart.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Stopped importing a compose file from overwriting managed stacks or replacing their saved YAML, and returned the result for each stack so one failure no longer hides the others.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Ran Compose Up and Pull from the YAML saved in the Dockeeper, written to a per-stack file on the agent, instead of the file present on the host.",
+			},
+			{
+				type: "fix",
+				area: "compose",
+				description:
+					"Reported a compose stream error as a failed exit code instead of a silent success.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Moved the tag routes from containers.view/containers.manage to tags.view/tags.manage. API keys and custom groups that only have the container capabilities must add tags.view/tags.manage to keep using tags.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Told when a tag is already applied instead of showing No tags found, and documented the tag route capabilities in the API reference.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Listed every event type the manager emits in the alert rule dialog, dropped the never-emitted container.oom_killed, and aligned the blackout window types with server_ids, recurrence_rule and duration_minutes.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Granted the missing RBAC capabilities to the Administrators, Operators and Viewers presets, added networks.view and volumes.view, and let dk_users read the networks and volumes collections while writes stay manage-gated. Volume inspect now requires volumes.view, so API keys and custom groups with only containers.view must add it.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Gated the Networks and Volumes pages and navigation by the new read capabilities and listed them in the capability selector.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Rejected re-enrollment of a deleted server with the legacy global token; a per-server token still reinstalls the host and clears the deletion marker.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Stopped the agent with a clear reason when the manager no longer has the server, instead of clearing the enrollment and recreating the server.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Explained how to uninstall the systemd or Docker agent in the server delete dialog.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Scoped volume backup S3 keys to the server and backup record so two servers with the same volume no longer overwrite each other's backups.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Record scheduled backups that fail before the upload, publish backup.failed, and persist the last backup and restore progress on the record.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Kept the agent online on hosts without Docker, reporting systemd units, PM2 apps, processes and listening ports every 15 seconds.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Persisted the host inventory and per-app metrics, pruning rows that disappear from the latest report.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added a read-only Host tab for host-only servers with live applications, top processes and system metrics.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added a global Applications page with server, source, status and search filters.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Fixed the dashboard container count to include every reported container instead of only the first page.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Show the agent update button only when the latest release is newer than the version reported by the server.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Let each server's disk chart switch between all disks summed and a single mountpoint, remembering the choice per server.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Start, stop and restart systemd units and PM2 apps from the manager, running PM2 with the owning user's credentials.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Added host app actions with RBAC (host.apps.manage), an in-flight lock, audit entries and optimistic status updates.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Generalized health checks to host applications with HTTP, TCP and process checks, and applied success thresholds to container checks as well.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Probed internet, DNS and gateway every minute and reported connectivity state with latency history.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Stored connectivity history, flagged degraded servers, and allowed alerts on host app metrics and connectivity probes.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Enabled host app actions from the Host tab and Applications page, added connectivity and health cards, host app health checks and a per-server view scope.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Backed up absolute paths of systemd units and PM2 apps with a manifest, exclusions and size limits, restoring with a safety archive, stop/start and rollback.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Let backup policies target a volume or a host app, required a typed RESTORE confirmation for app restores and published backup completed, failed and restored events.",
+			},
+			{
+				type: "feat",
+				area: "agent",
+				description:
+					"Collected nginx, Caddy, HAProxy, Envoy and Traefik instances and routes every minute without requiring Docker.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Stored proxy instances and routes per server and exposed a read-only Proxies API guarded by proxies.view.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added the Proxies page, replaced the Traefik menu item and redirected /traefik to /proxies.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added volume or host app targets to backup policies, typed app restore confirmation and a backups card on the Host tab.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reported the digest of the running image so the manager can detect real image updates without recreating containers that are already current.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Compared the running image digest with the registry before flagging or auto-updating a container, so the update badge clears after an update and up-to-date containers are left alone.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Reused the old container's anonymous volumes when recreating it to change environment variables, so services with an image volume keep their data.",
+			},
+		],
 	},
 	{
 		version: "0.9.0",

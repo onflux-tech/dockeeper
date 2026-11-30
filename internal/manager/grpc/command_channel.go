@@ -5,10 +5,13 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/pocketbase/pocketbase/core"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
+	"github.com/onflux-tech/dockeeper/internal/manager/services"
+	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
 
@@ -17,12 +20,13 @@ const heartbeatInterval = 15 * time.Second
 // CommandChannelHandler implements the AgentCommandChannelService.
 type CommandChannelHandler struct {
 	agentpb.UnimplementedAgentCommandChannelServiceServer
+	app      core.App
 	registry *channel.Registry
 }
 
 // NewCommandChannelHandler creates the handler.
-func NewCommandChannelHandler(registry *channel.Registry) *CommandChannelHandler {
-	return &CommandChannelHandler{registry: registry}
+func NewCommandChannelHandler(app core.App, registry *channel.Registry) *CommandChannelHandler {
+	return &CommandChannelHandler{app: app, registry: registry}
 }
 
 // OpenChannel handles the persistent bidirectional command stream.
@@ -53,6 +57,8 @@ func (h *CommandChannelHandler) OpenChannel(stream agentpb.AgentCommandChannelSe
 		)
 		return status.Error(codes.PermissionDenied, "server_id mismatch")
 	}
+
+	applyChannelInit(h.app, serverID, init)
 
 	// Create and register the agent channel.
 	agentCh := channel.NewAgentChannel(serverID, stream)
@@ -86,6 +92,47 @@ func (h *CommandChannelHandler) OpenChannel(stream agentpb.AgentCommandChannelSe
 		default:
 			slog.Warn("unknown command channel message", "server_id", serverID)
 		}
+	}
+}
+
+func applyChannelInit(app core.App, serverID string, init *agentpb.ChannelInit) {
+	server, err := app.FindRecordById(constants.CollServers, serverID)
+	if err != nil {
+		slog.Warn("channel init: failed to find server", "server_id", serverID, "error", err)
+		return
+	}
+
+	changed := false
+	if version := init.GetAgentVersion(); version != "" && server.GetString("agent_version") != version {
+		server.Set("agent_version", version)
+		changed = true
+	}
+
+	runtime := services.NormalizeAgentRuntime(init.GetRuntime())
+	if runtime == services.AgentRuntimeUnknown {
+		runtime = ""
+	}
+	if server.GetString("agent_runtime") != runtime {
+		server.Set("agent_runtime", runtime)
+		changed = true
+	}
+
+	if reported := init.GetOrchestrator(); reported != "" && reported != constants.OrchestratorNone {
+		orchestrator := services.NormalizeOrchestrator(reported)
+		switch {
+		case orchestrator == "":
+			slog.Warn("channel init: unsupported orchestrator", "server_id", serverID, "orchestrator", reported)
+		case server.GetString("orchestrator") != orchestrator:
+			server.Set("orchestrator", orchestrator)
+			changed = true
+		}
+	}
+
+	if !changed {
+		return
+	}
+	if err := app.Save(server); err != nil {
+		slog.Warn("channel init: failed to update server", "server_id", serverID, "error", err)
 	}
 }
 

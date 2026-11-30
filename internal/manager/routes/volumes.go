@@ -26,15 +26,18 @@ func RegisterVolumeRoutes(se *core.ServeEvent, svc *services.VolumeService, casc
 
 	volumes.GET("/{id}/inspect", func(e *core.RequestEvent) error {
 		return handleInspectVolume(e, svc)
-	}).BindFunc(rbac.RequireCapability(constants.CapContainersView))
+	}).BindFunc(rbac.RequireCapability(constants.CapVolumesView))
+}
+
+type createVolumeBody struct {
+	ServerID   string            `json:"server_id"`
+	Name       string            `json:"name"`
+	Driver     string            `json:"driver"`
+	DriverOpts map[string]string `json:"driver_opts"`
 }
 
 func handleCreateVolume(e *core.RequestEvent, svc *services.VolumeService) error {
-	var body struct {
-		ServerID string `json:"server_id"`
-		Name     string `json:"name"`
-		Driver   string `json:"driver"`
-	}
+	var body createVolumeBody
 	if err := e.BindBody(&body); err != nil || body.ServerID == "" || body.Name == "" {
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "server_id and name are required"})
 	}
@@ -52,7 +55,7 @@ func handleCreateVolume(e *core.RequestEvent, svc *services.VolumeService) error
 		userID = e.Auth.Id
 	}
 
-	resp, err := svc.CreateVolume(e.Request.Context(), body.ServerID, body.Name, body.Driver, userID, e.RealIP())
+	resp, err := svc.CreateVolume(e.Request.Context(), body.ServerID, body.Name, body.Driver, body.DriverOpts, userID, e.RealIP())
 	if err != nil {
 		return mapVolumeServiceError(e, err)
 	}

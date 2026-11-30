@@ -1,8 +1,11 @@
 package routes
 
 import (
+	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +64,17 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 		limit = 20
 	}
 
+	server := strings.TrimSpace(e.Request.URL.Query().Get("server"))
+	if server != "" {
+		if _, err := app.FindRecordById(constants.CollServers, server); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.JSON(http.StatusNotFound, map[string]string{"error": "server not found"})
+			}
+			slog.Warn("global search: server lookup failed", "server", server, "error", err)
+			return e.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to load server"})
+		}
+	}
+
 	// Define which collections to search and how.
 	type collectionDef struct {
 		collection   string
@@ -71,6 +85,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 		subtitleFn   func(r *core.Record) string
 		hrefPrefix   string
 		viewAllHref  string
+		capability   string
+		serverScoped bool
+		escapeHref   bool
 	}
 
 	defs := []collectionDef{
@@ -109,8 +126,31 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 				}
 				return strings.Join(parts, " · ")
 			},
-			hrefPrefix:  "/containers/",
-			viewAllHref: "/containers?search=",
+			hrefPrefix:   "/containers/",
+			viewAllHref:  "/containers?search=",
+			serverScoped: true,
+		},
+		{
+			collection:   constants.CollHostApps,
+			label:        "Applications",
+			entityType:   "host_apps",
+			searchFields: []string{"name", "unit", "pm_id"},
+			nameField:    "name",
+			subtitleFn: func(r *core.Record) string {
+				parts := []string{}
+				if s := r.GetString("status"); s != "" {
+					parts = append(parts, s)
+				}
+				if s := r.GetString("source"); s != "" {
+					parts = append(parts, s)
+				}
+				return strings.Join(parts, " · ")
+			},
+			hrefPrefix:   "/apps?search=",
+			viewAllHref:  "/apps?search=",
+			capability:   constants.CapHostAppsView,
+			serverScoped: true,
+			escapeHref:   true,
 		},
 		{
 			collection:   constants.CollImages,
@@ -125,8 +165,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 				}
 				return id
 			},
-			hrefPrefix:  "/images?search=",
-			viewAllHref: "/images?search=",
+			hrefPrefix:   "/images?search=",
+			viewAllHref:  "/images?search=",
+			serverScoped: true,
 		},
 		{
 			collection:   constants.CollVolumes,
@@ -137,8 +178,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 			subtitleFn: func(r *core.Record) string {
 				return r.GetString("driver")
 			},
-			hrefPrefix:  "/volumes?search=",
-			viewAllHref: "/volumes?search=",
+			hrefPrefix:   "/volumes?search=",
+			viewAllHref:  "/volumes?search=",
+			serverScoped: true,
 		},
 		{
 			collection:   constants.CollNetworks,
@@ -156,8 +198,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 				}
 				return strings.Join(parts, " · ")
 			},
-			hrefPrefix:  "/networks?search=",
-			viewAllHref: "/networks?search=",
+			hrefPrefix:   "/networks?search=",
+			viewAllHref:  "/networks?search=",
+			serverScoped: true,
 		},
 		{
 			collection:   constants.CollComposeStacks,
@@ -168,8 +211,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 			subtitleFn: func(r *core.Record) string {
 				return r.GetString("status")
 			},
-			hrefPrefix:  "/compose?search=",
-			viewAllHref: "/compose?search=",
+			hrefPrefix:   "/compose?search=",
+			viewAllHref:  "/compose?search=",
+			serverScoped: true,
 		},
 		{
 			collection:   constants.CollTraefikRoutes,
@@ -187,17 +231,53 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 				}
 				return strings.Join(parts, " · ")
 			},
-			hrefPrefix:  "/traefik?search=",
-			viewAllHref: "/traefik?search=",
+			hrefPrefix:   "/traefik?search=",
+			viewAllHref:  "/traefik?search=",
+			serverScoped: true,
 		},
+		{
+			collection:   constants.CollProxyRoutes,
+			label:        "Proxy Routes",
+			entityType:   "proxy_routes",
+			searchFields: []string{"name", "hosts"},
+			nameField:    "name",
+			subtitleFn: func(r *core.Record) string {
+				parts := []string{}
+				if hosts := r.GetStringSlice("hosts"); len(hosts) > 0 {
+					parts = append(parts, hosts[0])
+				}
+				if s := r.GetString("status"); s != "" {
+					parts = append(parts, s)
+				}
+				return strings.Join(parts, " · ")
+			},
+			hrefPrefix:   "/proxies?search=",
+			viewAllHref:  "/proxies?search=",
+			capability:   constants.CapProxiesView,
+			serverScoped: true,
+			escapeHref:   true,
+		},
+	}
+
+	isSuperuser := e.Auth != nil && e.Auth.IsSuperuser()
+	caps := middleware.GetCapsFromContext(e.Request.Context())
+	active := make([]collectionDef, 0, len(defs))
+	for _, def := range defs {
+		if def.capability != "" && !isSuperuser && !middleware.HasCap(caps, def.capability) {
+			continue
+		}
+		if server != "" && !def.serverScoped {
+			continue
+		}
+		active = append(active, def)
 	}
 
 	// Query all collections in parallel.
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	groups := make([]searchResultGroup, len(defs))
+	groups := make([]searchResultGroup, len(active))
 
-	for i, def := range defs {
+	for i, def := range active {
 		wg.Add(1)
 		go func(idx int, d collectionDef) {
 			defer wg.Done()
@@ -209,6 +289,10 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 			}
 			filter := "(" + strings.Join(filterParts, " || ") + ")"
 			filterParams := dbx.Params{"q": q}
+			if server != "" && d.serverScoped {
+				filter += " && server = {:server}"
+				filterParams["server"] = server
+			}
 
 			// Count total.
 			allRecords, countErr := app.FindRecordsByFilter(
@@ -252,23 +336,38 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 						hrefValue := r.Id
 						if strings.Contains(d.hrefPrefix, "?search=") {
 							hrefValue = name
+							if d.escapeHref {
+								hrefValue = url.QueryEscape(name)
+							}
+						}
+						href := d.hrefPrefix + hrefValue
+						if server != "" && strings.Contains(d.hrefPrefix, "?search=") {
+							href += "&server=" + url.QueryEscape(server)
 						}
 						items = append(items, searchResultItem{
 							ID:       r.Id,
 							Name:     name,
 							Subtitle: d.subtitleFn(r),
-							Href:     d.hrefPrefix + hrefValue,
+							Href:     href,
 						})
 					}
 				}
 			}
 
 			mu.Lock()
+			viewAllValue := q
+			if d.escapeHref {
+				viewAllValue = url.QueryEscape(q)
+			}
+			viewAllHref := d.viewAllHref + viewAllValue
+			if server != "" {
+				viewAllHref += "&server=" + url.QueryEscape(server)
+			}
 			groups[idx] = searchResultGroup{
 				Type:        d.entityType,
 				Label:       d.label,
 				Total:       total,
-				ViewAllHref: d.viewAllHref + q,
+				ViewAllHref: viewAllHref,
 				Items:       items,
 			}
 			mu.Unlock()

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/onflux-tech/dockeeper/internal/agent/executor"
+	grpchandlers "github.com/onflux-tech/dockeeper/internal/agent/grpc_handlers"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
 
@@ -72,6 +73,12 @@ func (c *Client) handleDataStreamSignal(ctx context.Context, signal *agentpb.Ope
 
 	case agentpb.DataStreamType_DATA_STREAM_TYPE_RESTORE:
 		streamErr = c.streamRestore(cancelCtx, signal.GetRestoreVolume(), stream, streamID)
+
+	case agentpb.DataStreamType_DATA_STREAM_TYPE_BACKUP_APP:
+		streamErr = c.streamBackupApp(cancelCtx, signal.GetBackupApp(), stream, streamID)
+
+	case agentpb.DataStreamType_DATA_STREAM_TYPE_RESTORE_APP:
+		streamErr = c.streamRestoreApp(cancelCtx, signal.GetRestoreApp(), stream, streamID)
 
 	case agentpb.DataStreamType_DATA_STREAM_TYPE_CONTAINER_UPDATE:
 		streamErr = c.streamContainerUpdate(cancelCtx, signal.GetContainerUpdate(), stream, streamID)
@@ -240,7 +247,7 @@ type dockerPullEvent struct {
 }
 
 func (c *Client) streamImagePull(ctx context.Context, req *agentpb.ImagePullRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
-	reader, err := c.exec.PullImageStream(ctx, req.GetImageRef())
+	reader, err := c.exec.PullImageWithAuth(ctx, req.GetImageRef(), req.GetRegistryAuth())
 	if err != nil {
 		return fmt.Errorf("pull image: %w", err)
 	}
@@ -295,18 +302,19 @@ func (c *Client) streamImagePull(ctx context.Context, req *agentpb.ImagePullRequ
 // --- Compose streaming ---
 
 func (c *Client) streamCompose(ctx context.Context, op string, req *agentpb.ComposeRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
-	runner := executor.NewComposeRunner()
+	runner := executor.NewComposeRunner(c.dataDir)
+	spec := grpchandlers.ComposeSpecFromRequest(req)
 
 	var outCh <-chan executor.ComposeOutputLine
 	var doneCh <-chan executor.ComposeResult
 
 	switch op {
 	case "up":
-		outCh, doneCh = runner.Up(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Up(ctx, spec)
 	case "down":
-		outCh, doneCh = runner.Down(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Down(ctx, spec)
 	case "pull":
-		outCh, doneCh = runner.Pull(ctx, req.GetProjectName(), req.GetWorkingDir(), req.GetFiles())
+		outCh, doneCh = runner.Pull(ctx, spec)
 	default:
 		return fmt.Errorf("unsupported compose operation: %s", op)
 	}
@@ -325,9 +333,24 @@ func (c *Client) streamCompose(ctx context.Context, op string, req *agentpb.Comp
 		}
 	}
 
-	result := <-doneCh
+	return sendComposeResult(stream, streamID, op, <-doneCh)
+}
 
-	return stream.Send(&agentpb.OpenDataStreamRequest{
+type composeStreamSender interface {
+	Send(*agentpb.OpenDataStreamRequest) error
+}
+
+func sendComposeResult(sender composeStreamSender, streamID, op string, result executor.ComposeResult) error {
+	if result.Error != "" {
+		return sender.Send(&agentpb.OpenDataStreamRequest{
+			StreamId: streamID,
+			Payload: &agentpb.OpenDataStreamRequest_Error{
+				Error: &agentpb.DataStreamError{Code: 500, Message: result.Error},
+			},
+		})
+	}
+
+	return sender.Send(&agentpb.OpenDataStreamRequest{
 		StreamId: streamID,
 		Payload: &agentpb.OpenDataStreamRequest_Complete{
 			Complete: &agentpb.DataStreamComplete{
@@ -387,6 +410,60 @@ func (c *Client) streamRestore(ctx context.Context, req *agentpb.RestoreVolumeRe
 	}
 
 	if err := c.exec.RestoreVolume(ctx, req.GetMountpoint(), s3Cfg, sendProgress); err != nil {
+		return err
+	}
+
+	return stream.Send(&agentpb.OpenDataStreamRequest{
+		StreamId: streamID,
+		Payload: &agentpb.OpenDataStreamRequest_Complete{
+			Complete: &agentpb.DataStreamComplete{Summary: "restore complete"},
+		},
+	})
+}
+
+func (c *Client) streamBackupApp(ctx context.Context, req *agentpb.BackupAppRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
+	sendProgress := func(p executor.BackupProgressInfo) {
+		_ = stream.Send(&agentpb.OpenDataStreamRequest{
+			StreamId: streamID,
+			Payload: &agentpb.OpenDataStreamRequest_Progress{
+				Progress: &agentpb.DataStreamProgress{
+					Status:  p.Status,
+					Message: p.Message,
+					Current: p.BytesProcessed,
+					Total:   p.TotalBytes,
+				},
+			},
+		})
+	}
+
+	if err := c.appBackup.Backup(ctx, req, sendProgress); err != nil {
+		return err
+	}
+
+	return stream.Send(&agentpb.OpenDataStreamRequest{
+		StreamId: streamID,
+		Payload: &agentpb.OpenDataStreamRequest_Complete{
+			Complete: &agentpb.DataStreamComplete{Summary: "backup complete"},
+		},
+	})
+}
+
+func (c *Client) streamRestoreApp(ctx context.Context, req *agentpb.RestoreAppRequest, stream agentpb.AgentDataStreamService_OpenDataStreamClient, streamID string) error {
+	sendProgress := func(p executor.BackupProgressInfo) {
+		_ = stream.Send(&agentpb.OpenDataStreamRequest{
+			StreamId: streamID,
+			Payload: &agentpb.OpenDataStreamRequest_Progress{
+				Progress: &agentpb.DataStreamProgress{
+					Status:  p.Status,
+					Message: p.Message,
+					Current: p.BytesProcessed,
+					Total:   p.TotalBytes,
+				},
+			},
+		})
+	}
+
+	if err := c.appBackup.Restore(ctx, req, sendProgress); err != nil {
 		return err
 	}
 

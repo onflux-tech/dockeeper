@@ -107,7 +107,7 @@ export default function ContainerDetailPage() {
 					<>
 						<h1 className="text-2xl font-semibold">{container?.name || "Container"}</h1>
 						{container && <Badge variant={statusVariant}>{container.status}</Badge>}
-						{container?.update_digest && (
+						{container?.update_available && (
 							<Badge variant="outline" className="gap-1 border-warning text-warning">
 								<ArrowUpCircle className="h-3 w-3" />
 								Update Available

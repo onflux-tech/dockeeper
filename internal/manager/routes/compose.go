@@ -244,7 +244,7 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 	}
 
 	// Build the DataStream signal.
-	composeReq := &agentpb.ComposeRequest{ProjectName: info.StackName}
+	composeReq := info.Request()
 	streamID := channel.NewRequestID()
 	signal := &agentpb.OpenDataStreamSignal{
 		StreamId: streamID,
@@ -347,22 +347,7 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 				return nil
 			}
 
-			var ev composeOutputEvent
-
-			if text := res.msg.GetText(); text != nil {
-				ev.Line = text.GetLine()
-				ev.Stream = text.GetStream()
-			}
-
-			if complete := res.msg.GetComplete(); complete != nil {
-				ev.Done = true
-				ev.ExitCode = complete.GetExitCode()
-			}
-
-			if errPayload := res.msg.GetError(); errPayload != nil {
-				ev.Done = true
-				ev.Error = errPayload.GetMessage()
-			}
+			ev := composeEventFromMessage(res.msg)
 
 			data, _ := json.Marshal(ev)
 			_, _ = fmt.Fprintf(w, "event: output\ndata: %s\n\n", data)
@@ -382,6 +367,28 @@ func handleComposeSSE(e *core.RequestEvent, svc *services.ComposeService, regist
 			}
 		}
 	}
+}
+
+func composeEventFromMessage(msg *agentpb.OpenDataStreamRequest) composeOutputEvent {
+	var ev composeOutputEvent
+
+	if text := msg.GetText(); text != nil {
+		ev.Line = text.GetLine()
+		ev.Stream = text.GetStream()
+	}
+
+	if complete := msg.GetComplete(); complete != nil {
+		ev.Done = true
+		ev.ExitCode = complete.GetExitCode()
+	}
+
+	if errPayload := msg.GetError(); errPayload != nil {
+		ev.Done = true
+		ev.Error = errPayload.GetMessage()
+		ev.ExitCode = -1
+	}
+
+	return ev
 }
 
 func mapComposeServiceError(e *core.RequestEvent, err error) error {
@@ -427,12 +434,26 @@ func handleImportStacks(e *core.RequestEvent, svc *services.ComposeService) erro
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "server ID required"})
 	}
 
-	imported, err := svc.ImportStacks(serverID)
+	results, err := svc.ImportStacks(serverID)
 	if err != nil {
 		return mapComposeServiceError(e, err)
 	}
 
-	return e.JSON(http.StatusOK, map[string]any{
+	return e.JSON(http.StatusOK, importStacksResponse(results))
+}
+
+func importStacksResponse(results []services.StackImportResult) map[string]any {
+	imported := make([]services.StackImportResult, 0, len(results))
+	all := make([]services.StackImportResult, 0, len(results))
+	for _, result := range results {
+		all = append(all, result)
+		if result.Status == services.StackImportImported {
+			imported = append(imported, result)
+		}
+	}
+
+	return map[string]any{
 		"imported": imported,
-	})
+		"results":  all,
+	}
 }

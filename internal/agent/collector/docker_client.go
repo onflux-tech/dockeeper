@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
@@ -45,6 +46,7 @@ type ContainerEvent struct {
 // OrchestratorClient is the interface for collecting resource data from a
 // container runtime (Docker, Podman, Kubernetes).
 type OrchestratorClient interface {
+	Type() string
 	ListContainers(ctx context.Context) ([]*agentpb.ContainerInfo, error)
 	ListContainerSummaries(ctx context.Context) ([]*agentpb.ContainerInfo, error)
 	InspectContainer(ctx context.Context, containerID string) (*agentpb.ContainerInfo, error)
@@ -60,10 +62,20 @@ type OrchestratorClient interface {
 
 // DockerClient implements OrchestratorClient using the Docker SDK.
 type DockerClient struct {
-	cli     *dockerclient.Client
-	statsMu sync.Mutex
-	lastCPU map[string]container.CPUStats
+	cli          *dockerclient.Client
+	statsMu      sync.Mutex
+	lastCPU      map[string]container.CPUStats
+	imageDigests sync.Map
+
+	volumeUsageMu sync.Mutex
+	volumeUsage   map[string]uint64
+	volumeUsageAt time.Time
 }
+
+const (
+	volumeUsageTTL     = 5 * time.Minute
+	volumeUsageTimeout = 10 * time.Second
+)
 
 // NewDockerClient creates a Docker client from environment settings.
 func NewDockerClient() (*DockerClient, error) {
@@ -77,6 +89,10 @@ func NewDockerClient() (*DockerClient, error) {
 	return &DockerClient{cli: cli, lastCPU: make(map[string]container.CPUStats)}, nil
 }
 
+func (d *DockerClient) Type() string {
+	return constants.OrchestratorDocker
+}
+
 func (d *DockerClient) Ping(ctx context.Context) error {
 	_, err := d.cli.Ping(ctx)
 	return err
@@ -84,6 +100,21 @@ func (d *DockerClient) Ping(ctx context.Context) error {
 
 func (d *DockerClient) Close() error {
 	return d.cli.Close()
+}
+
+func (d *DockerClient) imageDigest(ctx context.Context, imageID, imageRef string) string {
+	if cached, ok := d.imageDigests.Load(imageID); ok {
+		return imageDigestFromRepoDigests(imageRef, cached.([]string))
+	}
+
+	inspect, err := d.cli.ImageInspect(ctx, imageID)
+	if err != nil {
+		slog.Debug("inspect image digest failed", "image", imageID, "error", err)
+		return ""
+	}
+
+	d.imageDigests.Store(imageID, inspect.RepoDigests)
+	return imageDigestFromRepoDigests(imageRef, inspect.RepoDigests)
 }
 
 func (d *DockerClient) ListContainers(ctx context.Context) ([]*agentpb.ContainerInfo, error) {
@@ -207,6 +238,7 @@ func (d *DockerClient) inspectContainer(ctx context.Context, id string) (*agentp
 		Entrypoint:     strings.Join(inspect.Config.Entrypoint, " "),
 		CreatedAt:      createdAt,
 		StartedAt:      startedAt,
+		ImageDigest:    d.imageDigest(ctx, inspect.Image, inspect.Config.Image),
 	}, nil
 }
 
@@ -224,6 +256,39 @@ func containerFromSummary(c *container.Summary) *agentpb.ContainerInfo {
 		LabelsJson:  marshalJSON(c.Labels),
 		CreatedAt:   timestamppb.New(time.Unix(c.Created, 0)),
 	}
+}
+
+func imageDigestFromRepoDigests(imageRef string, repoDigests []string) string {
+	if idx := strings.Index(imageRef, "@"); idx >= 0 {
+		return imageRef[idx+1:]
+	}
+
+	repo := imageRef
+	if idx := strings.LastIndex(repo, ":"); idx >= 0 && !strings.Contains(repo[idx+1:], "/") {
+		repo = repo[:idx]
+	}
+	repo = normalizeImageRepo(repo)
+
+	for _, entry := range repoDigests {
+		name, digest, ok := strings.Cut(entry, "@")
+		if ok && normalizeImageRepo(name) == repo {
+			return digest
+		}
+	}
+	if len(repoDigests) > 0 {
+		if _, digest, ok := strings.Cut(repoDigests[0], "@"); ok {
+			return digest
+		}
+	}
+	return ""
+}
+
+func normalizeImageRepo(repo string) string {
+	repo = strings.TrimPrefix(repo, "docker.io/")
+	repo = strings.TrimPrefix(repo, "index.docker.io/")
+	repo = strings.TrimPrefix(repo, "registry-1.docker.io/")
+	repo = strings.TrimPrefix(repo, "library/")
+	return repo
 }
 
 func (d *DockerClient) ListImages(ctx context.Context) ([]*agentpb.ImageInfo, error) {
@@ -325,6 +390,7 @@ func (d *DockerClient) ListVolumes(ctx context.Context) ([]*agentpb.VolumeInfo, 
 
 	// Build set of volumes in use.
 	usedVolumes := d.usedVolumeNames(ctx)
+	sizes := d.volumeSizes(ctx)
 
 	result := make([]*agentpb.VolumeInfo, 0, len(resp.Volumes))
 	for _, v := range resp.Volumes {
@@ -332,11 +398,54 @@ func (d *DockerClient) ListVolumes(ctx context.Context) ([]*agentpb.VolumeInfo, 
 			Name:       v.Name,
 			Driver:     v.Driver,
 			Mountpoint: v.Mountpoint,
+			Size:       sizes[v.Name],
 			LabelsJson: marshalJSON(v.Labels),
 			InUse:      usedVolumes[v.Name],
 		})
 	}
 	return result, nil
+}
+
+func (d *DockerClient) volumeSizes(ctx context.Context) map[string]uint64 {
+	d.volumeUsageMu.Lock()
+	if !d.volumeUsageAt.IsZero() && time.Since(d.volumeUsageAt) < volumeUsageTTL {
+		usage := d.volumeUsage
+		d.volumeUsageMu.Unlock()
+		return usage
+	}
+	d.volumeUsageMu.Unlock()
+
+	usage, err := d.fetchVolumeSizes(ctx)
+	if err != nil {
+		slog.Warn("docker volume usage unavailable", "error", err)
+	}
+
+	d.volumeUsageMu.Lock()
+	defer d.volumeUsageMu.Unlock()
+	if err == nil {
+		d.volumeUsage = usage
+	}
+	d.volumeUsageAt = time.Now()
+	return d.volumeUsage
+}
+
+func (d *DockerClient) fetchVolumeSizes(ctx context.Context) (map[string]uint64, error) {
+	usageCtx, cancel := context.WithTimeout(ctx, volumeUsageTimeout)
+	defer cancel()
+
+	usage, err := d.cli.DiskUsage(usageCtx, types.DiskUsageOptions{Types: []types.DiskUsageObject{types.VolumeObject}})
+	if err != nil {
+		return nil, err
+	}
+
+	sizes := make(map[string]uint64, len(usage.Volumes))
+	for _, v := range usage.Volumes {
+		if v == nil || v.UsageData == nil || v.UsageData.Size <= 0 {
+			continue
+		}
+		sizes[v.Name] = uint64(v.UsageData.Size)
+	}
+	return sizes, nil
 }
 
 // ContainerLogs returns a reader for container logs and whether the container uses TTY mode.

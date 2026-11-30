@@ -31,6 +31,7 @@ export interface CheckResult {
 	current_digest?: string;
 	remote_digest?: string;
 	update_available: boolean;
+	digest_known?: boolean;
 	error?: string;
 }
 

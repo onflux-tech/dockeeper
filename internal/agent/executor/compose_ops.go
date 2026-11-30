@@ -5,8 +5,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
+
+	"github.com/onflux-tech/dockeeper/internal/shared/security"
 )
 
 // ComposeOutputLine represents a single line of output from docker compose.
@@ -21,12 +25,68 @@ type ComposeResult struct {
 	Error    string
 }
 
+type ComposeSpec struct {
+	ProjectName string
+	WorkingDir  string
+	Files       []string
+	YAMLContent string
+}
+
+const composeDataDir = "compose"
+
 // ComposeRunner executes docker compose CLI commands and streams output.
-type ComposeRunner struct{}
+type ComposeRunner struct {
+	dataDir string
+}
 
 // NewComposeRunner creates a new ComposeRunner.
-func NewComposeRunner() *ComposeRunner {
-	return &ComposeRunner{}
+func NewComposeRunner(dataDir string) *ComposeRunner {
+	return &ComposeRunner{dataDir: dataDir}
+}
+
+func (r *ComposeRunner) prepare(spec ComposeSpec) (ComposeSpec, error) {
+	if spec.YAMLContent == "" {
+		if spec.WorkingDir == "" && len(spec.Files) == 0 {
+			return spec, fmt.Errorf("compose request for %q has no yaml content or working directory", spec.ProjectName)
+		}
+		return spec, nil
+	}
+
+	if err := security.ValidateContainerName(spec.ProjectName); err != nil {
+		return spec, err
+	}
+
+	dir, err := filepath.Abs(filepath.Join(r.dataDir, composeDataDir, spec.ProjectName))
+	if err != nil {
+		return spec, fmt.Errorf("resolve compose directory: %w", err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return spec, fmt.Errorf("create compose directory: %w", err)
+	}
+
+	file := filepath.Join(dir, "compose.yaml")
+	tmp, err := os.CreateTemp(dir, "compose-*.yaml")
+	if err != nil {
+		return spec, fmt.Errorf("create compose file: %w", err)
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.WriteString(spec.YAMLContent); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return spec, fmt.Errorf("write compose file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return spec, fmt.Errorf("write compose file: %w", err)
+	}
+	if err := os.Rename(tmpName, file); err != nil {
+		_ = os.Remove(tmpName)
+		return spec, fmt.Errorf("replace compose file: %w", err)
+	}
+
+	spec.WorkingDir = dir
+	spec.Files = []string{file}
+	return spec, nil
 }
 
 // buildArgs constructs the common docker compose CLI arguments.
@@ -35,6 +95,10 @@ func buildArgs(projectName, workingDir string, files []string, subcommand string
 
 	if projectName != "" {
 		args = append(args, "-p", projectName)
+	}
+
+	if workingDir != "" {
+		args = append(args, "--project-directory", workingDir)
 	}
 
 	for _, f := range files {
@@ -52,8 +116,7 @@ func buildArgs(projectName, workingDir string, files []string, subcommand string
 // The ComposeResult is sent as context on completion.
 func (r *ComposeRunner) RunCompose(
 	ctx context.Context,
-	projectName, workingDir string,
-	files []string,
+	spec ComposeSpec,
 	subcommand string,
 	extra ...string,
 ) (<-chan ComposeOutputLine, <-chan ComposeResult) {
@@ -64,11 +127,17 @@ func (r *ComposeRunner) RunCompose(
 		defer close(outCh)
 		defer close(doneCh)
 
-		args := buildArgs(projectName, workingDir, files, subcommand, extra...)
+		spec, err := r.prepare(spec)
+		if err != nil {
+			doneCh <- ComposeResult{ExitCode: -1, Error: err.Error()}
+			return
+		}
+
+		args := buildArgs(spec.ProjectName, spec.WorkingDir, spec.Files, subcommand, extra...)
 		cmd := exec.CommandContext(ctx, "docker", args...)
 
-		if workingDir != "" {
-			cmd.Dir = workingDir
+		if spec.WorkingDir != "" {
+			cmd.Dir = spec.WorkingDir
 		}
 
 		stdout, err := cmd.StdoutPipe()
@@ -125,34 +194,32 @@ func (r *ComposeRunner) RunCompose(
 }
 
 // Up runs `docker compose up -d`.
-func (r *ComposeRunner) Up(ctx context.Context, projectName, workingDir string, files []string) (<-chan ComposeOutputLine, <-chan ComposeResult) {
-	return r.RunCompose(ctx, projectName, workingDir, files, "up", "-d", "--remove-orphans")
+func (r *ComposeRunner) Up(ctx context.Context, spec ComposeSpec) (<-chan ComposeOutputLine, <-chan ComposeResult) {
+	return r.RunCompose(ctx, spec, "up", "-d", "--remove-orphans")
 }
 
 // Down runs `docker compose down`.
-func (r *ComposeRunner) Down(ctx context.Context, projectName, workingDir string, files []string) (<-chan ComposeOutputLine, <-chan ComposeResult) {
-	return r.RunCompose(ctx, projectName, workingDir, files, "down", "--remove-orphans")
+func (r *ComposeRunner) Down(ctx context.Context, spec ComposeSpec) (<-chan ComposeOutputLine, <-chan ComposeResult) {
+	return r.RunCompose(ctx, spec, "down", "--remove-orphans")
 }
 
 // Pull runs `docker compose pull`.
-func (r *ComposeRunner) Pull(ctx context.Context, projectName, workingDir string, files []string) (<-chan ComposeOutputLine, <-chan ComposeResult) {
-	return r.RunCompose(ctx, projectName, workingDir, files, "pull")
+func (r *ComposeRunner) Pull(ctx context.Context, spec ComposeSpec) (<-chan ComposeOutputLine, <-chan ComposeResult) {
+	return r.RunCompose(ctx, spec, "pull")
 }
 
 // Config runs `docker compose config` and returns the resolved YAML.
-func (r *ComposeRunner) Config(ctx context.Context, projectName, workingDir string, files []string) (string, error) {
-	args := []string{"compose"}
-	if projectName != "" {
-		args = append(args, "-p", projectName)
+func (r *ComposeRunner) Config(ctx context.Context, spec ComposeSpec) (string, error) {
+	prepared, err := r.prepare(spec)
+	if err != nil {
+		return "", err
 	}
-	for _, f := range files {
-		args = append(args, "-f", f)
-	}
-	args = append(args, "config")
+
+	args := buildArgs(prepared.ProjectName, prepared.WorkingDir, prepared.Files, "config")
 
 	cmd := exec.CommandContext(ctx, "docker", args...)
-	if workingDir != "" {
-		cmd.Dir = workingDir
+	if prepared.WorkingDir != "" {
+		cmd.Dir = prepared.WorkingDir
 	}
 	out, err := cmd.Output()
 	if err != nil {

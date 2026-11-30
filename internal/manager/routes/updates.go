@@ -90,7 +90,17 @@ func handleApplyUpdate(e *core.RequestEvent, orch *services.UpdateOrchestrator) 
 		return e.JSON(http.StatusBadRequest, map[string]string{"error": "container ID required"})
 	}
 
-	if err := orch.ExecuteUpdate(e.Request.Context(), containerID); err != nil {
+	userID := ""
+	if e.Auth != nil {
+		userID = e.Auth.Id
+	}
+
+	err := orch.ExecuteUpdate(e.Request.Context(), containerID, services.UpdateTrigger{
+		Origin: services.UpdateOriginManual,
+		UserID: userID,
+		IP:     e.RealIP(),
+	})
+	if err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{
 			"error": err.Error(),
 		})

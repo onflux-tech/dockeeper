@@ -57,8 +57,12 @@ func NewServer(app *pocketbase.PocketBase, ca *services.CertAuthority, addr stri
 	traefikHandler := NewTraefikHandler(app, traefikStore, bus)
 	agentpb.RegisterAgentTraefikServiceServer(gs, traefikHandler)
 
+	hostStore := store.NewHostStore(app)
+	hostHandler := NewHostHandler(app, hostStore, bus)
+	agentpb.RegisterAgentHostServiceServer(gs, hostHandler)
+
 	// Register reverse-tunnel services (agent connects to manager).
-	cmdChannelHandler := NewCommandChannelHandler(registry)
+	cmdChannelHandler := NewCommandChannelHandler(app, registry)
 	agentpb.RegisterAgentCommandChannelServiceServer(gs, cmdChannelHandler)
 
 	dataStreamHandler := NewDataStreamHandler(registry)

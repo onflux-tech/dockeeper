@@ -14,11 +14,41 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** editou `proto/dockeeper/agent/v1/agent.proto` e não rodou `make proto-gen`.
 **Correção:** rode `make proto-gen` antes de buildar. Nunca edite `proto/gen/*.pb.go`.
 
+## Compose Up com agent antigo
+
+**Sintoma:** depois de atualizar o manager, Compose Up falha com `no configuration file provided: not found`.
+**Causa:** o manager novo envia `ComposeRequest.yaml_content` (campo 4), mas o agent antigo ignora o campo e roda `docker compose` sem `-f`.
+**Correção:** atualize o manager e o agent juntos antes de usar Compose Up e Pull. O campo é aditivo, mas o agent novo recusa um request sem `yaml_content` ou caminho; um agent novo com manager antigo falha com `has no yaml content or working directory`, e um manager novo com agent antigo falha com `no configuration file provided`.
+
+## Volume nfs/tmpfs e driver_opts com agent antigo
+
+**Sintoma:** create de volume `nfs`/`tmpfs` falha com plugin inexistente, ou um volume criado pela API com `driver=local` e `driver_opts` nasce comum e vazio.
+**Causa:** `driver_opts` é o campo 4 aditivo de `CreateVolumeRequest`; o agent antigo ignora o campo e usa `driver` direto. `nfs` e `tmpfs` só funcionam no agent novo, que os traduz para `local` com `type`, `o` e `device`; `local` e driver de plugin com opções são recusados pelo agent novo, mas o antigo ignora as opções e cria o volume.
+**Correção:** atualize manager e agent juntos antes de criar volumes `nfs`/`tmpfs`. Com agent antigo, use `docker volume create` no host para esses tipos e não envie `driver_opts` pela API.
+
+## Import de compose sobrescrevendo stack rastreada
+
+**Sintoma:** depois de importar stacks de um servidor, uma stack criada no Dockeeper vira `imported`, o YAML editado some e o Up passa a seguir o arquivo do host.
+**Causa:** `compose_stacks.source` é um select `managed`/`imported` sem default, e `CreateStack` não grava o campo: a stack criada no Dockeeper tem `source` vazio, e só as rotas de leitura traduzem vazio para `managed`. Depois da #26 os containers de uma stack managed carregam os labels de compose e caem na varredura do import, que reescrevia `source` e `yaml_content` de qualquer registro de mesmo nome.
+**Correção:** trate managed como `source != "imported"`; nunca compare com `"managed"`, valor que só a resposta da API produz. O import pula managed e devolve `skipped` em `results`. Uma stack já convertida não é reparada pelo produto: volte `source` para vazio no admin do PocketBase e restaure o YAML a partir de uma cópia ou backup.
+
+## `SendCommand` devolve erro do agent como payload
+
+**Sintoma:** uma falha real do agent (`docker compose config`, comando, inspect) chega como resposta vazia ou genérica, e a causa não aparece no manager.
+**Causa:** quando o agent responde `ChannelCommandError`, `AgentChannel.SendCommand` devolve `(result, nil)`. O `err` do Go só cobre rate limit, stream fechado e timeout; a mensagem do agent está em `result.GetError()`.
+**Correção:** cheque `result.GetError()` antes de ler o tipo esperado, como em `container_service.go`, e só trate "sem conteúdo" depois de descartar o payload de erro.
+
 ## Rota sem RBAC
 
 **Sintoma:** endpoint responde para qualquer usuário autenticado, ou sem auth dependendo do middleware.
 **Causa:** rota customizada sem `rbac.RequireCapability(constants.Cap*)`.
 **Correção:** adicione a capability. Exceções públicas: `/api/dk/health`, download/install público de agent e action token. O `categoryLimiter` existe em `internal/manager/app.go:38`, mas nenhuma rota usa `ForCategory`; se for aplicar rate limit por categoria, use o limiter existente.
+
+## Collection do PocketBase é superuser-only por padrão
+
+**Sintoma:** a página abre para um `dk_users`, mas a lista mostra “No X found” ou o realtime não entrega nada; a chamada `/api/collections/<nome>/records` responde 403.
+**Causa:** as base collections são criadas sem `ListRule`/`ViewRule` (`migrations/01_collections.go`), e o PocketBase nega list/view a não-superuser quando a regra é `nil`. O token de `dk_users` não bypassa. Hoje `networks` e `volumes` têm `@request.auth.collectionName = "dk_users"`; as demais collections continuam nil. A collection `settings` guarda `s3_secret_key` e deve continuar nil.
+**Correção:** para abrir leitura, defina `ListRule`/`ViewRule` numa migration nova, sempre nomeando a collection (`@request.auth.collectionName = "dk_users"`); `@request.auth.id != ""` também aceita a collection `users` pública do PocketBase. Escrita continua nil e passa pelas rotas `*.manage`. Não abra `settings` sem antes mover ou criptografar as credenciais S3.
 
 ## Frontend embutido desatualizado
 
@@ -38,17 +68,83 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o arquivo `dk_data/.encryption_key` não está no backup.
 **Correção:** inclua `dk_data/` inteiro no backup. Sem a chave, as credenciais salvas são inacessíveis.
 
+## Pull privado com agent antigo
+
+**Sintoma:** com agent antigo, uma credencial de registry recém-salva não faz o Pull da página Images nem o auto-pull da criação de container funcionarem. O update privado também falhava antes desta entrega, mesmo com agent novo, porque o manager enviava JSON puro em vez de base64url.
+**Causa:** `ImagePullRequest.registry_auth` e a chave `registry_auth` dos params do CREATE são aditivos; o agent antigo ignora os dois. O manager novo passou a enviar a auth no formato base64url que o daemon espera, e o agent novo apenas repassa.
+**Correção:** atualize o agent de cada servidor para Images e create. O update usa o campo que já existia e volta a funcionar assim que o manager novo envia o formato correto, independentemente da versão do agent. O manager novo não quebra o agent antigo, mas a credencial salva só chega ao Docker no agent novo nesses dois caminhos. Não há migration; a credencial continua no manager.
+
+## Chave de backup de volume inclui servidor e registro
+
+**Sintoma:** regras de lifecycle ou replicação do bucket escopadas em `<prefix>/<volume>/` deixam de valer para os backups novos; restore ou retenção de um registro antigo falha se a chave for recalculada.
+**Causa:** a chave de volume é `<prefix>/<server_id>/<volume>/<timestamp>-<record_id>.tar.gz`. Objetos antigos não são renomeados, e restore e retenção usam `backup_records.s3_key`, não uma chave recalculada.
+**Correção:** escopar regras externas em `<prefix>/` ou migrá-las; nunca reconstruir a chave a partir de policy e volume para restore ou retenção.
+
+## Backup de host app ainda colide entre servidores
+
+**Sintoma:** dois servidores com app de mesmo nome e mesmo prefixo gravam o mesmo objeto; o segundo sobrescreve o primeiro.
+**Causa:** `triggerAppBackup` ainda monta `<prefix>/<app>/<timestamp>.tar.gz`, sem servidor nem registro. A #28 cobriu só volume.
+**Correção:** usar prefixo ou apps distintos por servidor até uma issue própria corrigir a chave de app; não presuma que o registro de app isola os objetos.
+
+## Backup agendado sem registro quando a policy ou o servidor sumiu
+
+**Sintoma:** o scheduler loga `trigger failed` com `record` vazio, ou o registro `failed` não aparece mesmo com a policy habilitada.
+**Causa:** `backup_records.policy` e `backup_records.server` são relações obrigatórias; o PocketBase 0.39 rejeita o registro no save quando um dos dois não existe. `TriggerBackup` só cria o registro depois de ler a policy, então uma policy excluída não tem onde registrar a falha. S3 quebrado e servidor offline continuam gerando o registro `failed`.
+**Correção:** verifique a policy e o servidor antes de esperar um registro; o scheduler loga o erro com `record` vazio. A exclusão em cascata da policy remove os registros junto.
+
+## Registros de backup `failed` não são podados
+
+**Sintoma:** uma policy diária com o S3 quebrado acumula um registro `failed` por dia.
+**Causa:** `GetExpiredRecords` e `CleanupExpiredBackups` filtram `status = 'success'`; a retenção não toca em `failed` nem em `running`.
+**Correção:** a acumulação é conhecida e ficou fora da #29; limpe manualmente ou trate na issue de retenção antes de confiar no espaço do PocketBase.
+
+## Health check de servidor offline e alerta em firing
+
+**Sintoma:** ao desligar um servidor, os checks dele param de gerar `container.health.degraded`/`host_app.health.degraded`, mas um alerta já em firing continua firing quando o servidor volta e o alvo está saudável.
+**Causa:** sem canal no `channel.Registry`, o scheduler grava `status = unknown` sem log e sem evento. `handleSuccess` só publica recuperação quando o status anterior é `unhealthy`, e `container.health.recovered` nem está no `resolutionMap` do `alert_handler.go`; `host_app.health.recovered` está.
+**Correção:** não espere resolução automática de um alerta que ficou firing durante uma janela sem medição; ele só resolve num novo ciclo `unhealthy → healthy`. O gap de `container.health.recovered` é follow-up. Queda abrupta sem `Unregister` não é coberta: enquanto o canal existir, erro de `SendCommand` continua contando como falha.
+
+## Auto-restart de health check é container-only
+
+**Sintoma:** um health check de host app aparece com `auto_restart` ligado no banco, mas nada é reiniciado e nenhum log explica.
+**Causa:** a rota recusa `auto_restart` para `host_app` (`routes/health_checks.go`), o formulário esconde o controle e o scheduler só aplica a flag a container. Registros legados podem manter o flag.
+**Correção:** trate `auto_restart` como container-only; o scheduler ignora o flag em host app sem warning e o badge da lista só aparece para container. Restart de host app, se vier, deve passar pelo `HostActionService`. Um `PUT /api/dk/health-checks/{id}` que omita `auto_restart` num registro legado continua reprovando na validação; envie `auto_restart: false` para limpar o flag.
+
+## Uptime e CPU de unit systemd sempre zero
+
+**Sintoma:** `host_apps.uptime_seconds` e `cpu_percent` de app systemd ficam sempre em 0, mesmo com a unit `active`.
+**Causa:** `GetUnitTypePropertiesContext(..., "Service")` devolve só propriedades da interface `Service`; `ActiveEnterTimestamp` e `ActiveEnterTimestampMonotonic` pertencem à interface `Unit`. A chave não existe no mapa, o valor cai em 0 e `readCgroupUsage` só calcula CPU quando `UptimeSeconds > 0`, então o CPU também fica 0.
+**Correção:** use `GetAllPropertiesContext` (GetAll com interface vazia) para ler `MainPID`, `User` e `ActiveEnterTimestampMonotonic` no mesmo mapa. Calcule uptime só para `Active == "active"`, com `hostUptime - monotonic/1e6`; no fallback `systemctl`, peça `ActiveEnterTimestampMonotonic` e aplique as propriedades antes de `readCgroupUsage`. Não use `--timestamp` para isso: a flag só existe no systemd 247+ e o monotonic já vem em microssegundos.
+
 ## TLS do agent falhando em produção
 
 **Sintoma:** validação TLS falha com CN mismatch.
 **Causa:** `DK_GRPC_HOSTS` sem o hostname externo do manager.
 **Correção:** inclua o hostname externo nas SANs do server cert. Em dev, `manager:50051` funciona pelo DNS interno.
 
+## Servidor excluído volta pelo token global legado
+
+**Sintoma:** um servidor excluído reaparece com o histórico zerado, ou um agent antigo fica em retry de enrollment depois da exclusão.
+**Causa:** o token global de enrollment é reutilizável; o agent, ao receber `NotFound`, limpava o enrollment e reenviava o token do unit. A collection `deleted_servers` agora bloqueia o caminho do token global por hostname; um token por servidor continua válido e remove o marcador.
+**Correção:** reinstale o agent com um token por servidor (Add server) e remova o dado local (`dk-agent-data` ou o volume `dockeeper-agent-data`) antes. O Quick Install com o token global é rejeitado para um hostname excluído até essa reinstalação. O agent novo fica vivo depois de `ErrServerDeleted` porque o `runLoop` espera o contexto em vez de sair; o `Restart=always` é o motivo de não sair. Atualize o manager **antes** do agent: o manager antigo trata qualquer erro de `FindRecordById` como ausência e pode devolver `NotFound` transitório, fazendo o agent novo parar com um motivo falso. Referências: `internal/manager/grpc/enrollment.go`, `internal/manager/hooks/server_deletion.go` e `cmd/agent/main.go`.
+
 ## Self-update e download de agent em repo privado
 
 **Sintoma:** download do agent ou self-update retorna 404; checksum falha.
 **Causa:** `internal/manager/routes/servers.go` e `internal/manager/services/self_update.go` chamam a API do GitHub sem token; o repo é privado. O checksum também retorna `nil` em erro de download/parse, ou seja, falha aberto.
 **Correção:** usar token/proxy autenticado ou tornar os assets públicos; corrigir o checksum para falhar fechado antes de confiar no self-update.
+
+## Atualização do agent usa o binário embutido do manager
+
+**Sintoma:** um manager em Docker instala no agent a versão do próprio manager mesmo quando a última release é mais nova; a UI anuncia a release e o agent fica na versão do manager. Um agent rodando pela imagem GHCR atualiza e volta à versão anterior quando o container é recriado.
+**Causa:** o handler de update preferia `/app/agents/` sem comparar versões, e o binário embutido é compilado com a `VERSION` do manager. O agent não reportava onde rodava, então o manager não sabia que o binário seria perdido no recreate.
+**Correção:** a origem agora é `bundled` ou `release`, escolhida pela maior versão, e a release só é usada quando tem asset para o os/arch. `GET /api/dk/system/update/agent/{id}` expõe `source`, `from_version`, `to_version`, `available` e `agent_runtime`; o POST emite `resolved` e `fallback` no SSE e recusa reenviar quando `available=false`. `agent_runtime=docker` significa que o binário será revertido ao recriar o container — não recrie o container entre o update e o deploy da mesma versão. Agent antigo, sem os campos no `ChannelInit`, aparece como `unknown` e não bloqueia.
+
+## Orchestrator só muda com detecção positiva
+
+**Sintoma:** um servidor instalado sem Docker fica host-only (`orchestrator = none`) mesmo depois de instalar o Docker; a UI continua escondendo containers e o escopo "Both" (`web/src/pages/server-detail.tsx`).
+**Causa:** antes da #38 o valor só era gravado no enrollment (`internal/manager/grpc/enrollment.go`). O agent detecta o Docker na partida, mas o manager não recebia o dado na reconexão.
+**Correção:** reinicie o agent com o Docker disponível. O `ChannelInit` leva `orchestrator` e o manager grava `servers.orchestrator` sem novo enrollment. O manager só grava rótulo suportado e diferente do atual; `none` ou vazio (agent antigo, Docker ainda subindo) não rebaixam um valor positivo. Remover o Docker do host mantém o último valor até um enrollment novo, e `docker_version` continua vindo só do enrollment — a versão pode aparecer como "—" até lá.
 
 ## Imagem `latest` reportando `latest`
 
@@ -61,6 +157,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Sintoma:** host com muitos containers fica lento; `ContainerStats` demora minutos; discovery faz inspect demais.
 **Causa:** o discovery faz `ContainerInspect` de todos só no full sync de 10 min; fora dele, inspeciona apenas os containers avisados por evento. `health_status` ainda gera um inspect sem mudar o payload, porque `ContainerInfo` não carrega saúde. O fallback `fetchFromLabels` do Traefik ainda faz `ListContainers` (inspect de todos) quando a API não responde. A detecção do Traefik já usa o resumo do `ContainerList` e inspeciona no máximo o container encontrado; `collectContainers` abre o stream antes de medir. `ListContainerStats` usa `ContainerStatsOneShot` com até 8 chamadas simultâneas e calcula o delta de CPU no agent com a amostra anterior por container, então o primeiro ciclo após o start tem CPU zero; depois de um intervalo sem coleta, o próximo valor é a média do período. O zero do primeiro ciclo entra no histórico e pode cair numa janela de alerta, e `cpu_percent` passa a ser a média entre coletas (~10 s), não a amostra curta do daemon. Containers e sistema continuam a cada 10 s: janelas de alerta de container podem ter 10 s e o avaliador busca amostras só nessa janela, então uma cadência maior deixaria a janela vazia e a regra sem avaliar.
 **Correção:** meça antes de aumentar a frequência; não há memória de área versionada.
+
+## Recreate de container e volumes anônimos
+
+**Sintoma:** editar as env vars de um container com `VOLUME` na imagem recria o serviço sem os dados, ou o volume antigo fica órfão.
+**Causa:** o Docker guarda o volume anônimo em `inspect.Mounts` com um nome gerado; `Config` e `HostConfig` não o contêm. O `RecreateWithEnv` só copiava `Config`/`HostConfig`.
+**Correção:** o `RecreateWithEnv` remonta os mounts `Type == volume` que não estão cobertos por `HostConfig.Binds`/`Mounts`, validando antes de parar o container. `UpdateImage`, o recreate por recursos e o saga de update ainda recriam sem essa remontagem; containers criados com `--mount type=volume,target=...` (entrada anônima no `HostConfig`) também não são cobertos. Mounts herdados por `VolumesFrom` são remontados como volume explícito: o Docker aceita a combinação, o mount explícito vence e o container deixa de seguir o volume do container de origem. Não edite a env dos containers afetados por `UpdateImage`, recreate por recursos, saga de update ou `--mount` anônimo esperando preservar o volume até a correção dessas rotas.
 
 ## EventBus bloqueado
 
@@ -79,6 +181,18 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Sintoma:** containers e imagens ficam com dados antigos no manager, enquanto redes e volumes continuam atualizando.
 **Causa:** `changed()` grava o hash do payload antes do RPC; se o primeiro report falha (manager fora do ar, por exemplo), o payload estável nunca é reenviado.
 **Correção:** `handleRPCError` apaga o hash do recurso para forçar o retry no próximo ciclo.
+
+## Status de rota de proxy é a alcançabilidade vista pelo agent
+
+**Sintoma:** uma rota nginx/HAProxy aparece `degraded` com o upstream saudável, ou `unknown` com o serviço no ar.
+**Causa:** o coletor de proxies proba o upstream por TCP a partir do host do agent, não do namespace do proxy. Nome de container que só resolve na rede Docker vira `unknown`; um upstream alcançável apenas de dentro da rede, ou bloqueado por firewall para o host, vira `degraded`. Membros `backup`/`down` (nginx) e `backup`/`disabled` (HAProxy) são ignorados de propósito.
+**Correção:** trate o status como sinal de alcançabilidade do agent. Rota de vhost sem `proxy_pass` (redirect, estático) é `unknown` e não rebaixa a instância; a instância só é `degraded` se alguma rota verificada caiu, e só é `healthy` se ao menos uma rota foi verificada. Não volte a fixar `healthy` nem inclua rota `unknown` na agregação.
+
+## Badge de update não aparece em frota com agent antigo
+
+**Sintoma:** depois de atualizar o manager, nenhum container mostra "Update Available" e o auto-update não roda.
+**Causa:** o manager espera `ContainerInfo.image_digest` (campo 15 do proto); o agent antigo não envia o campo, então `digest_known` fica falso e o check trata como "sem informação".
+**Correção:** atualize o agent de cada servidor; confira `digest_known` em `GET /api/dk/updates/check` e a contagem `unknown_digest` no log do manager.
 
 ## PocketBase 0.39 limita texto a 5000 por padrão
 
@@ -103,6 +217,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Sintoma:** o teste ou o lint inclui `web/node_modules/flatted/golang`.
 **Causa:** há um pacote Go dentro de `node_modules` e o `exclude-dirs: web` do golangci-lint não o cobre em todos os casos.
 **Correção:** rode `go test ./internal/... ./cmd/...` quando quiser o escopo do projeto; ou ajuste o exclude para `web/node_modules`.
+
+## `backup_before_update` só cobre volume com policy habilitada
+
+**Sintoma:** o update roda sem backup mesmo com `backup_before_update` ligado, e o log do manager traz `update backup has no volume policy`.
+**Causa:** o alvo é uma volume policy habilitada no mesmo servidor cujo `volume` é o nome de um mount `Type=volume` do container. Volume anônimo declarado por `VOLUME` na imagem muda de nome a cada recreate e nenhuma policy pode cobrir; bind mount e host app também ficam fora. Gap de configuração é fail-open: loga e segue. Só a falha de um backup disparado aborta o update.
+**Correção:** crie ou habilite uma backup policy de volume para cada volume nomeado que precise ser preservado. O update só fica bloqueado quando um backup disparado falha ou não confirma, e o histórico do container fica `failed` com `backup before update:`.
 
 ## Gates atuais
 

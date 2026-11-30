@@ -10,7 +10,9 @@ const (
 	CapImagesManage        = "images.manage"
 	CapComposeView         = "compose.view"
 	CapComposeManage       = "compose.manage"
+	CapNetworksView        = "networks.view"
 	CapNetworksManage      = "networks.manage"
+	CapVolumesView         = "volumes.view"
 	CapVolumesManage       = "volumes.manage"
 	CapBackupsView         = "backups.view"
 	CapBackupsManage       = "backups.manage"
@@ -24,6 +26,9 @@ const (
 	CapUsersManage         = "users.manage"
 	CapAuditView           = "audit.view"
 	CapTraefikView         = "traefik.view"
+	CapProxiesView         = "proxies.view"
+	CapHostAppsView        = "host.apps.view"
+	CapHostAppsManage      = "host.apps.manage"
 	CapEventsView          = "events.view"
 	CapHealthView          = "health.view"
 	CapHealthManage        = "health.manage"
@@ -39,13 +44,17 @@ var AllCapabilities = []string{
 	CapContainersView, CapContainersManage,
 	CapImagesView, CapImagesManage,
 	CapComposeView, CapComposeManage,
-	CapNetworksManage, CapVolumesManage,
+	CapNetworksView, CapNetworksManage,
+	CapVolumesView, CapVolumesManage,
 	CapBackupsView, CapBackupsManage,
 	CapAlertsView, CapAlertsManage,
 	CapNotificationsView, CapNotificationsManage,
 	CapSettingsView, CapSettingsManage,
 	CapUsersView, CapUsersManage,
 	CapAuditView, CapTraefikView,
+	CapProxiesView,
+	CapHostAppsView,
+	CapHostAppsManage,
 	CapEventsView,
 	CapHealthView, CapHealthManage,
 	CapBatchView, CapBatchManage,

@@ -59,7 +59,7 @@ func (s *VolumeService) ResolveVolume(volumeRecordID string) (*VolumeInfo, error
 
 // CreateVolume creates a volume on an agent via the reverse tunnel command channel.
 func (s *VolumeService) CreateVolume(
-	ctx context.Context, serverID, name, driver, userID, ip string,
+	ctx context.Context, serverID, name, driver string, driverOpts map[string]string, userID, ip string,
 ) (*agentpb.CreateVolumeResponse, error) {
 	serverID, err := s.resolveServer(serverID)
 	if err != nil {
@@ -79,8 +79,9 @@ func (s *VolumeService) CreateVolume(
 		Priority:  2, // NORMAL
 		Command: &agentpb.ChannelCommand_CreateVolume{
 			CreateVolume: &agentpb.CreateVolumeRequest{
-				Name:   name,
-				Driver: driver,
+				Name:       name,
+				Driver:     driver,
+				DriverOpts: driverOpts,
 			},
 		},
 	})

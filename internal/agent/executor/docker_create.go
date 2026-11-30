@@ -10,7 +10,6 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/go-connections/nat"
 )
@@ -31,6 +30,7 @@ type ContainerSpec struct {
 	Command       []string          `json:"command"`
 	Entrypoint    []string          `json:"entrypoint"`
 	AutoStart     bool              `json:"auto_start"`
+	RegistryAuth  string            `json:"registry_auth,omitempty"`
 }
 
 // PortMapping defines a host-to-container port binding.
@@ -74,7 +74,7 @@ func (e *DockerExecutor) Create(ctx context.Context, spec *ContainerSpec) Result
 		// Auto-pull image if not found.
 		if errdefs.IsNotFound(err) {
 			slog.Info("image not found locally, pulling", "image", spec.Image)
-			pullResult := e.PullImage(ctx, spec.Image)
+			pullResult := e.pullImage(ctx, spec.Image, spec.RegistryAuth)
 			if pullResult.Error != "" {
 				return Result{Error: fmt.Sprintf("auto-pull failed for %s: %s", spec.Image, pullResult.Error)}
 			}
@@ -110,10 +110,14 @@ func (e *DockerExecutor) Create(ctx context.Context, spec *ContainerSpec) Result
 
 // PullImage pulls a Docker image by reference.
 func (e *DockerExecutor) PullImage(ctx context.Context, imageRef string) Result {
+	return e.pullImage(ctx, imageRef, "")
+}
+
+func (e *DockerExecutor) pullImage(ctx context.Context, imageRef, registryAuth string) Result {
 	ctx, cancel := context.WithTimeout(ctx, 5*defaultTimeout) // image pull can take a while
 	defer cancel()
 
-	reader, err := e.cli.ImagePull(ctx, imageRef, image.PullOptions{})
+	reader, err := e.PullImageWithAuth(ctx, imageRef, registryAuth)
 	if err != nil {
 		return Result{Error: fmt.Sprintf("pull image %s: %s", imageRef, err.Error())}
 	}
