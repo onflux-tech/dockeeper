@@ -117,6 +117,17 @@ func applyChannelInit(app core.App, serverID string, init *agentpb.ChannelInit) 
 		changed = true
 	}
 
+	if reported := init.GetOrchestrator(); reported != "" && reported != constants.OrchestratorNone {
+		orchestrator := services.NormalizeOrchestrator(reported)
+		switch {
+		case orchestrator == "":
+			slog.Warn("channel init: unsupported orchestrator", "server_id", serverID, "orchestrator", reported)
+		case server.GetString("orchestrator") != orchestrator:
+			server.Set("orchestrator", orchestrator)
+			changed = true
+		}
+	}
+
 	if !changed {
 		return
 	}
