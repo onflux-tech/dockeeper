@@ -1,0 +1,107 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ServerRecord } from "@/types/pocketbase";
+import { ServerActionsMenu } from "../server-actions-menu";
+
+const mocks = vi.hoisted(() => ({
+	canViewEvents: true,
+	installCommand: "curl -fsSL https://dock.test/api/dk/agent/install/quick?token=abc123 | sh",
+	copy: vi.fn(),
+	mutate: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: (capability: string) =>
+		capability === "events.view" ? mocks.canViewEvents : true,
+}));
+
+vi.mock("@/hooks/use-servers", () => ({
+	useInstallScript: () => ({ data: { mode: "docker", command: mocks.installCommand } }),
+	useUpdateServer: () => ({ mutate: mocks.mutate, isPending: false }),
+}));
+
+vi.mock("@/hooks/use-pinned-servers", () => ({
+	usePinnedServers: () => ({ pinned: [], isPinned: () => false, toggle: vi.fn() }),
+}));
+
+vi.mock("@/components/cascade-delete-dialog", () => ({
+	CascadeDeleteDialog: (props: Record<string, unknown>) =>
+		props.open ? <div data-testid="delete-dialog" /> : null,
+}));
+
+vi.mock("../edit-server-dialog", () => ({
+	EditServerDialog: (props: Record<string, unknown>) =>
+		props.open ? <div data-testid="edit-dialog" /> : null,
+}));
+
+const serverFixture = {
+	id: "srv1",
+	name: "TakeFlow PROD",
+	orchestrator: "docker",
+	agent_version: "0.10.0",
+} as ServerRecord;
+
+async function openMenu() {
+	const user = userEvent.setup();
+	Object.defineProperty(navigator, "clipboard", {
+		value: { writeText: mocks.copy },
+		configurable: true,
+	});
+	render(
+		<MemoryRouter>
+			<ServerActionsMenu server={serverFixture} />
+		</MemoryRouter>,
+	);
+	await user.click(screen.getByRole("button", { name: "Server actions" }));
+	return user;
+}
+
+describe("ServerActionsMenu", () => {
+	beforeEach(() => {
+		mocks.copy.mockClear();
+		mocks.canViewEvents = true;
+	});
+
+	it("shows the five items of the menu", async () => {
+		await openMenu();
+
+		expect(screen.getByText("Edit server…")).toBeInTheDocument();
+		expect(screen.getByText("Name, description, view scope, tags")).toBeInTheDocument();
+		expect(screen.getByText("Pin to switcher")).toBeInTheDocument();
+		expect(screen.getByText("Keeps it on top with a 1–3 shortcut")).toBeInTheDocument();
+		expect(screen.getByText("Copy install command")).toBeInTheDocument();
+		expect(screen.getByText("Reinstall the agent on this host")).toBeInTheDocument();
+		expect(screen.getByText("View activity")).toBeInTheDocument();
+		expect(screen.getByText("Events and audit for this server")).toBeInTheDocument();
+		expect(screen.getByText("Delete server…")).toBeInTheDocument();
+		expect(screen.getByText("Removes it and its history from Dockeeper")).toBeInTheDocument();
+	});
+
+	it("hides the activity without the events capability", async () => {
+		mocks.canViewEvents = false;
+		await openMenu();
+
+		expect(screen.queryByText("View activity")).toBeNull();
+	});
+
+	it("copies the install command with the token", async () => {
+		const user = await openMenu();
+
+		await user.click(screen.getByText("Copy install command"));
+
+		expect(mocks.copy).toHaveBeenCalledWith(mocks.installCommand);
+	});
+
+	it("opens the edit dialog and the delete dialog", async () => {
+		const user = await openMenu();
+
+		await user.click(screen.getByText("Edit server…"));
+		expect(screen.getByTestId("edit-dialog")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Server actions" }));
+		await user.click(screen.getByText("Delete server…"));
+		expect(screen.getByTestId("delete-dialog")).toBeInTheDocument();
+	});
+});

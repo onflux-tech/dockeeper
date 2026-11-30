@@ -1,0 +1,134 @@
+import { useState } from "react";
+import { Activity, Ellipsis, Pin, Pencil, Terminal, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { CascadeDeleteDialog } from "@/components/cascade-delete-dialog";
+import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { usePinnedServers } from "@/hooks/use-pinned-servers";
+import { useHasCapability } from "@/hooks/use-permissions";
+import { useInstallScript } from "@/hooks/use-servers";
+import { maskCommand } from "@/lib/fleet";
+import type { ServerRecord } from "@/types/pocketbase";
+import { EditServerDialog } from "./edit-server-dialog";
+
+interface ServerActionsMenuProps {
+	server: ServerRecord;
+}
+
+export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
+	const navigate = useNavigate();
+	const [editOpen, setEditOpen] = useState(false);
+	const [deleteOpen, setDeleteOpen] = useState(false);
+	const { pinned, toggle } = usePinnedServers();
+	const canViewEvents = useHasCapability("events.view");
+	const installMode: "docker" | "binary" = server.orchestrator === "none" ? "binary" : "docker";
+	const { data: installScript } = useInstallScript(server.id, installMode);
+	const isPinned = pinned.includes(server.id);
+
+	function copyInstallCommand() {
+		const command = installScript?.command;
+		if (!command) {
+			toast.error("Could not read the install command");
+			return;
+		}
+		void navigator.clipboard.writeText(command);
+		toast.success("Install command copied", {
+			description: <code className="font-mono text-[11px] break-all">{maskCommand(command)}</code>,
+		});
+	}
+
+	return (
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button variant="outline" size="icon" className="size-9" aria-label="Server actions">
+						<Ellipsis className="size-4" />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end" className="w-[280px] p-1.5">
+					<DropdownMenuItem onSelect={() => setEditOpen(true)} className="h-[44px] gap-2.5 px-2.5">
+						<Pencil className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="text-[13px] leading-normal font-medium">Edit server…</span>
+							<span className="text-[11px] leading-normal text-subtle">
+								Name, description, view scope, tags
+							</span>
+						</span>
+					</DropdownMenuItem>
+
+					<DropdownMenuItem onSelect={() => toggle(server.id)} className="h-[44px] gap-2.5 px-2.5">
+						<Pin className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="text-[13px] leading-normal font-medium">
+								{isPinned ? "Unpin from switcher" : "Pin to switcher"}
+							</span>
+							<span className="text-[11px] leading-normal text-subtle">
+								Keeps it on top with a 1–3 shortcut
+							</span>
+						</span>
+					</DropdownMenuItem>
+
+					<DropdownMenuItem onSelect={copyInstallCommand} className="h-[44px] gap-2.5 px-2.5">
+						<Terminal className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="text-[13px] leading-normal font-medium">Copy install command</span>
+							<span className="text-[11px] leading-normal text-subtle">
+								Reinstall the agent on this host
+							</span>
+						</span>
+					</DropdownMenuItem>
+
+					{canViewEvents ? (
+						<DropdownMenuItem
+							onSelect={() => navigate(`/events?server=${server.id}`)}
+							className="h-[44px] gap-2.5 px-2.5"
+						>
+							<Activity className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span className="text-[13px] leading-normal font-medium">View activity</span>
+								<span className="text-[11px] leading-normal text-subtle">
+									Events and audit for this server
+								</span>
+							</span>
+						</DropdownMenuItem>
+					) : null}
+
+					<DropdownMenuSeparator />
+
+					<DropdownMenuItem
+						onSelect={() => setDeleteOpen(true)}
+						className="h-[44px] gap-2.5 px-2.5"
+					>
+						<Trash2 className="size-[15px] shrink-0 text-destructive" aria-hidden />
+						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span className="text-[13px] leading-normal font-medium text-destructive">
+								Delete server…
+							</span>
+							<span className="text-[11px] leading-normal text-subtle">
+								Removes it and its history from Dockeeper
+							</span>
+						</span>
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+
+			<EditServerDialog open={editOpen} onOpenChange={setEditOpen} server={server} />
+
+			<CascadeDeleteDialog
+				open={deleteOpen}
+				onOpenChange={setDeleteOpen}
+				entityType="server"
+				entityId={server.id}
+				entityName={server.name}
+				onConfirm={() => navigate("/servers")}
+			/>
+		</>
+	);
+}
