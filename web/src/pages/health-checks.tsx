@@ -293,14 +293,16 @@ export default function HealthChecksPage() {
 
 // ── Create/Edit Dialog ────────────────────────────────────
 
-function HealthCheckDialog({
+export function HealthCheckDialog({
 	open,
 	onOpenChange,
 	check,
+	serverID,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	check?: HealthCheckRecord;
+	serverID?: string;
 }) {
 	const { data: servers } = useCollection("servers", { perPage: 200 });
 	const { data: containers } = useCollection("containers", { perPage: 500 });
@@ -310,7 +312,7 @@ function HealthCheckDialog({
 	const isEdit = !!check;
 
 	const [name, setName] = useState(check?.name ?? "");
-	const [server, setServer] = useState(check?.server ?? "");
+	const [server, setServer] = useState(check?.server ?? serverID ?? "");
 	const [targetType, setTargetType] = useState<"container" | "host_app">(
 		check?.target_type ?? "container",
 	);

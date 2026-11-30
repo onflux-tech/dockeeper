@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm, FormProvider } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { ArrowLeft, ArrowRight, Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -31,6 +31,7 @@ const STEP_COMPONENTS = [
 export function CreateContainerWizard() {
 	const [step, setStep] = useState<StepIndex>(0);
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
 	const createMutation = useCreateContainer();
 
 	const methods = useForm<ContainerWizardData>({
@@ -38,7 +39,7 @@ export function CreateContainerWizard() {
 		defaultValues: {
 			image: "",
 			auto_start: true,
-			server_id: "",
+			server_id: searchParams.get("server") ?? "",
 			name: "",
 			network: "",
 			restart_policy: "",
