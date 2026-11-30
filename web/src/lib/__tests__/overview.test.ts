@@ -33,7 +33,11 @@ import {
 
 const NOW = new Date("2026-11-30T12:00:00Z");
 
-function makeServer(id: string, name: string, status: ServerRecord["status"] = "online"): ServerRecord {
+function makeServer(
+	id: string,
+	name: string,
+	status: ServerRecord["status"] = "online",
+): ServerRecord {
 	return {
 		id,
 		name,
@@ -143,7 +147,9 @@ describe("nextCronOccurrence", () => {
 		expect(nextCronOccurrence("*/5 * * * *", new Date("2026-11-30T12:01:00Z"))?.toISOString()).toBe(
 			"2026-11-30T12:05:00.000Z",
 		);
-		expect(nextCronOccurrence("0 2 * * MON", new Date("2026-11-30T12:00:00Z"))?.getUTCDay()).toBe(1);
+		expect(nextCronOccurrence("0 2 * * MON", new Date("2026-11-30T12:00:00Z"))?.getUTCDay()).toBe(
+			1,
+		);
 		expect(nextCronOccurrence("0 0 1 * MON", new Date("2026-11-30T12:00:00Z"))?.toISOString()).toBe(
 			"2026-12-01T00:00:00.000Z",
 		);
@@ -258,7 +264,12 @@ describe("buildAttentionItems", () => {
 	it("builds and orders attention items", () => {
 		const items = buildAttentionItems({
 			alerts: [
-				makeAlert({ id: "a1", name: "High CPU", target_id: "s1", last_triggered: "2026-11-30T11:58:00Z" }),
+				makeAlert({
+					id: "a1",
+					name: "High CPU",
+					target_id: "s1",
+					last_triggered: "2026-11-30T11:58:00Z",
+				}),
 			],
 			healthChecks: [makeCheck({ id: "h1", last_check_at: "2026-11-30T11:55:00Z" })],
 			backups: [makeBackup({ id: "b1", started_at: "2026-11-30T11:30:00Z" })],
@@ -368,10 +379,7 @@ describe("buildSetupSteps", () => {
 			{ id: "c1", enabled: true } as NotificationChannelRecord,
 			{ id: "c2", enabled: false } as NotificationChannelRecord,
 		];
-		const users = [
-			{ id: "u1", enabled: true } as User,
-			{ id: "u2", enabled: true } as User,
-		];
+		const users = [{ id: "u1", enabled: true } as User, { id: "u2", enabled: true } as User];
 		const alerts = [
 			makeAlert({ id: "a1", enabled: true }),
 			makeAlert({ id: "a2", enabled: false }),
@@ -392,7 +400,9 @@ describe("buildSetupSteps", () => {
 		expect(steps.every((s) => s.status === "done")).toBe(true);
 		expect(steps[1].capabilities).toEqual(["notifications.manage", "alerts.view"]);
 		expect(setupProgress(steps)).toBe(5);
-		expect(setupSummary(steps)).toContain("1 channel enabled");
+		expect(setupSummary(steps)).toBe(
+			"Servers, alert rules, team, notification channels and backups are set up",
+		);
 
 		const unknown = buildSetupSteps({
 			servers,
