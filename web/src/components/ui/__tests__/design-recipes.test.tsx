@@ -123,6 +123,21 @@ describe("design recipes", () => {
 		);
 	});
 
+	it("keeps dropdown items from resizing on focus", () => {
+		render(
+			<DropdownMenu open>
+				<DropdownMenuTrigger>Open</DropdownMenuTrigger>
+				<DropdownMenuContent>
+					<DropdownMenuItem>Edit</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>,
+		);
+
+		const item = screen.getByRole("menuitem", { name: "Edit" });
+		expect(item).toHaveClass("focus:bg-secondary");
+		expect(item.className).not.toMatch(/focus:font-(semibold|bold)/);
+	});
+
 	it("renders popovers on the strong popover surface", () => {
 		render(
 			<Popover open>
