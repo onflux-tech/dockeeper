@@ -141,9 +141,11 @@ function SidebarHeader({ collapsed }: { collapsed: boolean }) {
 function SidebarFooter({
 	collapsed,
 	collapsible = true,
+	onNavigate,
 }: {
 	collapsed: boolean;
 	collapsible?: boolean;
+	onNavigate?: () => void;
 }) {
 	const { setCollapsed } = useSidebar();
 	const { admin, logout } = useAuthStore();
@@ -204,7 +206,12 @@ function SidebarFooter({
 					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent side="top" align={collapsed ? "center" : "start"} className="w-56">
-					<DropdownMenuItem onClick={() => navigate("/settings?tab=profile")}>
+					<DropdownMenuItem
+						onClick={() => {
+							navigate("/settings?tab=profile");
+							onNavigate?.();
+						}}
+					>
 						<User className="mr-2 h-4 w-4" />
 						Profile
 					</DropdownMenuItem>
@@ -249,7 +256,11 @@ export function MobileSidebar() {
 					<SheetTitle className="text-lg font-semibold text-foreground">dockeeper</SheetTitle>
 				</SheetHeader>
 				<NavContent collapsed={false} onNavigate={() => setMobileOpen(false)} />
-				<SidebarFooter collapsed={false} collapsible={false} />
+				<SidebarFooter
+					collapsed={false}
+					collapsible={false}
+					onNavigate={() => setMobileOpen(false)}
+				/>
 			</SheetContent>
 		</Sheet>
 	);

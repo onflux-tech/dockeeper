@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/auth-store";
@@ -19,9 +20,23 @@ vi.mock("@/pages/volumes", () => ({
 vi.mock("@/pages/compose", () => ({
 	default: ({ serverId }: { serverId?: string }) => <div>{`compose:${serverId ?? "none"}`}</div>,
 }));
-vi.mock("@/pages/proxies", () => ({
-	default: ({ serverId }: { serverId?: string }) => <div>{`proxies:${serverId ?? "none"}`}</div>,
-}));
+vi.mock("@/pages/proxies", async () => {
+	const { Link, useSearchParams } =
+		await vi.importActual<typeof import("react-router")>("react-router");
+	const { useState } = await vi.importActual<typeof import("react")>("react");
+	function ProxiesMock({ serverId }: { serverId?: string }) {
+		const [params] = useSearchParams();
+		const [initialSearch] = useState(() => params.get("search") ?? "");
+		return (
+			<div>
+				<span>{`proxies:${serverId ?? "none"}`}</span>
+				<span>{`initial:${initialSearch}`}</span>
+				<Link to="?search=api">next query</Link>
+			</div>
+		);
+	}
+	return { default: ProxiesMock };
+});
 
 function setAdmin(capabilities: string[]) {
 	useAuthStore.setState({
@@ -113,5 +128,15 @@ describe("server resource routes", () => {
 		setAdmin([]);
 		renderAt("/servers/s1/proxies");
 		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+	});
+
+	it("remounts proxies when only the query changes", async () => {
+		const user = userEvent.setup();
+		renderAt("/servers/s1/proxies?search=db");
+		expect(await screen.findByText("initial:db")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("link", { name: "next query" }));
+
+		expect(await screen.findByText("initial:api")).toBeInTheDocument();
 	});
 });

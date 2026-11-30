@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -149,5 +150,31 @@ describe("sidebar", () => {
 		renderMobile(true);
 		expect(screen.getByText("Overview")).toBeInTheDocument();
 		expect(screen.getByText("Settings")).toBeInTheDocument();
+	});
+
+	it("closes the mobile sheet from the profile item", async () => {
+		const setMobileOpen = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<TooltipProvider>
+				<MemoryRouter initialEntries={["/"]}>
+					<SidebarContext.Provider
+						value={{
+							collapsed: false,
+							setCollapsed: vi.fn(),
+							mobileOpen: true,
+							setMobileOpen,
+						}}
+					>
+						<MobileSidebar />
+					</SidebarContext.Provider>
+				</MemoryRouter>
+			</TooltipProvider>,
+		);
+
+		await user.click(screen.getByRole("button", { name: /joseph@example.com/ }));
+		await user.click(screen.getByRole("menuitem", { name: "Profile" }));
+
+		expect(setMobileOpen).toHaveBeenCalledWith(false);
 	});
 });

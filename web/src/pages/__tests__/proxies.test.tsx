@@ -8,7 +8,7 @@ vi.mock("@/hooks/use-collection", () => ({
 		if (name === "servers") {
 			return {
 				data: {
-					items: [{ id: "srv1", name: "TakeFlow PROD", hostname: "takeflow" }],
+					items: [{ id: "s1", name: "TakeFlow PROD", hostname: "takeflow" }],
 					totalItems: 1,
 				},
 				isLoading: false,
@@ -99,7 +99,7 @@ describe("ProxiesPage", () => {
 		);
 
 		expect(proxyCalls.at(-1)).toEqual(expect.objectContaining({ server: "s1" }));
-		expect(screen.queryByText("All servers")).not.toBeInTheDocument();
+		expect(screen.queryByText("TakeFlow PROD")).not.toBeInTheDocument();
 	});
 
 	it("reads the search and kind from the URL", () => {
