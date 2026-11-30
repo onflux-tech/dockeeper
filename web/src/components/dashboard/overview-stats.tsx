@@ -1,0 +1,142 @@
+import { Archive, BellRing, Boxes, Server, type LucideIcon } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+	OVERVIEW_RANGES,
+	countLabel,
+	formatClock,
+	formatSince,
+	type OverviewCounts,
+	type OverviewRange,
+	type OverviewSourceState,
+} from "@/lib/overview";
+import { cn } from "@/lib/utils";
+
+type StatsSources = Record<"servers" | "containers" | "alerts" | "backups", OverviewSourceState>;
+
+interface OverviewStatsProps {
+	counts: OverviewCounts;
+	sources: StatsSources;
+	staleAt: number | null;
+	range: OverviewRange;
+}
+
+function serversMeta(servers: OverviewCounts["servers"]): string {
+	const first = servers.notOnline[0];
+	if (!first) return "All agents connected";
+
+	let label: string;
+	if (first.status === "offline") label = `${first.name} offline ${formatSince(first.last_seen)}`;
+	else if (first.status === "pending") label = `${first.name} hasn't connected yet`;
+	else label = `${first.name} in error`;
+
+	const more = servers.notOnline.length - 1;
+	return more > 0 ? `${label} +${more} more` : label;
+}
+
+function alertsMeta(alerts: OverviewCounts["alerts"]): string {
+	if (alerts.firing === 0) return "All clear";
+	const servers = `${alerts.servers} ${alerts.servers === 1 ? "server" : "servers"}`;
+	if (alerts.unresolved === 0) return `on ${servers}`;
+	if (alerts.servers === 0) return "across targets";
+	return `on ${servers} + ${alerts.unresolved} across targets`;
+}
+
+function backupsMeta(backups: OverviewCounts["backups"], short: string): string {
+	const next = backups.next ? ` · next run in ${backups.next.eta}` : "";
+	if (backups.total === 0) return `No backups in the last ${short}${next}`;
+	if (backups.failed > 0) return `${backups.failed} failed${next}`;
+	return `All succeeded${next}`;
+}
+
+function KpiTile({
+	icon: Icon,
+	label,
+	value,
+	meta,
+	source,
+	stale,
+}: {
+	icon: LucideIcon;
+	label: string;
+	value: string;
+	meta: string;
+	source: OverviewSourceState;
+	stale: string | null;
+}) {
+	return (
+		<div data-slot="kpi" className="flex flex-col gap-2 bg-card p-5">
+			<div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+				<Icon className="size-4" aria-hidden />
+				<span>{label}</span>
+			</div>
+			{source.pending ? (
+				<>
+					<Skeleton className="h-8 w-16" />
+					<Skeleton className="h-3 w-28" />
+				</>
+			) : (
+				<>
+					<span
+						className={cn(
+							"text-[30px] leading-none font-semibold tracking-[-0.8px]",
+							source.error && "text-muted-foreground",
+						)}
+					>
+						{source.error ? "—" : value}
+					</span>
+					<span className="text-[12px] text-subtle">
+						{source.error ? "Couldn't load" : (stale ?? meta)}
+					</span>
+				</>
+			)}
+		</div>
+	);
+}
+
+export function OverviewStats({ counts, sources, staleAt, range }: OverviewStatsProps) {
+	const short = OVERVIEW_RANGES.find((option) => option.value === range)?.short ?? "24h";
+	const stale = staleAt !== null ? `as of ${formatClock(staleAt)}` : null;
+	const serverValue = `${counts.servers.online}/${counts.servers.total}${
+		counts.servers.capped ? "+" : ""
+	}`;
+
+	return (
+		<div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border xl:grid-cols-4">
+			<KpiTile
+				icon={Server}
+				label="Servers online"
+				value={serverValue}
+				meta={serversMeta(counts.servers)}
+				source={sources.servers}
+				stale={stale}
+			/>
+			<KpiTile
+				icon={Boxes}
+				label="Containers"
+				value={countLabel(counts.containers.total, false)}
+				meta={`${counts.containers.running} running · ${counts.containers.stopped} stopped`}
+				source={sources.containers}
+				stale={stale}
+			/>
+			<KpiTile
+				icon={BellRing}
+				label="Open alerts"
+				value={countLabel(counts.alerts.firing, counts.alerts.capped)}
+				meta={alertsMeta(counts.alerts)}
+				source={sources.alerts}
+				stale={stale}
+			/>
+			<KpiTile
+				icon={Archive}
+				label={`Backups · ${short}`}
+				value={`${counts.backups.succeeded}/${countLabel(
+					counts.backups.total,
+					counts.backups.capped,
+				)}`}
+				meta={backupsMeta(counts.backups, short)}
+				source={sources.backups}
+				stale={stale}
+			/>
+		</div>
+	);
+}

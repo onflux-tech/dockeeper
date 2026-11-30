@@ -34,9 +34,10 @@ export function rangeTriggerLabel(range: OverviewRange): string {
 	return `Last ${label.toLowerCase()}`;
 }
 
-function toDate(value: Date | string | undefined | null): Date | null {
-	if (!value) return null;
+function toDate(value: Date | string | number | undefined | null): Date | null {
+	if (value === undefined || value === null || value === "") return null;
 	if (value instanceof Date) return value;
+	if (typeof value === "number") return new Date(value);
 	const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
 	const date = new Date(normalized);
 	return Number.isNaN(date.getTime()) ? null : date;
@@ -214,7 +215,7 @@ function nextWeeklyOccurrence(start: Date, now: Date): Date {
 	return candidate;
 }
 
-export function formatClock(value: Date | string): string {
+export function formatClock(value: Date | string | number): string {
 	const date = toDate(value);
 	if (!date) return "";
 	const hours = String(date.getHours()).padStart(2, "0");
@@ -252,8 +253,12 @@ export function scheduleLabel(expression: string): string {
 	return describeCron(expression);
 }
 
-export type AttentionKind = "backup" | "health" | "alert";
-export type AttentionHrefKind = "backups" | "health" | "server" | "alerts";
+export interface OverviewSourceState {
+	pending: boolean;
+	error: boolean;
+}
+
+export type AttentionKind = "backup" | "health" | "alert";export type AttentionHrefKind = "backups" | "health" | "server" | "alerts";
 
 export interface AttentionItem {
 	id: string;

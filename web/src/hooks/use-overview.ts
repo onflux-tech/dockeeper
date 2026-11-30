@@ -19,6 +19,7 @@ import {
 	type AttentionItem,
 	type OverviewCounts,
 	type OverviewRange,
+	type OverviewSourceState,
 	type SetupStep,
 	type SourceFailure,
 	type UpNextItem,
@@ -43,10 +44,7 @@ export type OverviewSourceKey =
 	| "policies"
 	| "blackouts";
 
-export interface OverviewSourceState {
-	pending: boolean;
-	error: boolean;
-}
+export type { OverviewSourceState };
 
 export interface OverviewData {
 	range: OverviewRange;
