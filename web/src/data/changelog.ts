@@ -13,6 +13,12 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Applied the redesign tokens and Geist fonts, aligned buttons, badges and tabs with the design system, and updated dialogs, menus, toasts and skeletons.",
 			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added a shared query state component with loading skeletons, empty states and retryable errors for the redesign pages.",
+			},
 		],
 	},
 	{
