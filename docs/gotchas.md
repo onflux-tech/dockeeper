@@ -224,6 +224,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o alvo é uma volume policy habilitada no mesmo servidor cujo `volume` é o nome de um mount `Type=volume` do container. Volume anônimo declarado por `VOLUME` na imagem muda de nome a cada recreate e nenhuma policy pode cobrir; bind mount e host app também ficam fora. Gap de configuração é fail-open: loga e segue. Só a falha de um backup disparado aborta o update.
 **Correção:** crie ou habilite uma backup policy de volume para cada volume nomeado que precise ser preservado. O update só fica bloqueado quando um backup disparado falha ou não confirma, e o histórico do container fica `failed` com `backup before update:`.
 
+## Assert de placeholder em `Select` do Radix é vacuoso
+
+**Sintoma:** teste que garante um seletor travado busca o texto do placeholder e continua verde mesmo quando o seletor está renderizado.
+**Causa:** o Radix só exibe o `SelectValue` como placeholder com value vazio; com value preenchido ele porta o texto do item selecionado para o trigger, e o placeholder nunca entra no DOM.
+**Correção:** assere o texto do item selecionado ou `queryByRole("combobox")`, que caem quando o seletor aparece.
+
 ## Gates atuais
 
 `make verify` roda `format-check`, `harness-check`, `harness-test`, `changelog-check`, `build-web`, `lint`, `test`, `lint-web`, `format-web` e `test-web`. O hook `pre-push` chama `make pre-push`, que roda `verify`; não há push remoto sem esses gates. O CI roda o job `quality` em push e pull request; `docker` só em push e depende de `quality`.
