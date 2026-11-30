@@ -16,6 +16,10 @@ describe("QueryState", () => {
 			"true",
 		);
 		expect(screen.getByText("Loading servers")).toBeInTheDocument();
+		expect(screen.getByText("Loading servers")).not.toHaveAttribute("aria-hidden");
+		expect(
+			screen.getByRole("status").querySelector('[data-slot="query-state-content"]'),
+		).not.toHaveClass("p-6");
 		expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
 	});
 
@@ -120,6 +124,9 @@ describe("QueryState", () => {
 		render(<QueryState variant="error" title="You can't see proxy routes" />);
 
 		expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+		expect(screen.getByRole("alert").querySelector("svg")?.getAttribute("class")).toContain(
+			"lucide-triangle-alert",
+		);
 	});
 
 	it("renders the footer and a custom retry label", () => {
@@ -167,6 +174,9 @@ describe("QueryState", () => {
 
 		rerender(<QueryState variant="loading" title="Loading servers" framed />);
 		expect(screen.getByRole("status")).toHaveClass("border-dashed");
+		expect(
+			screen.getByRole("status").querySelector('[data-slot="query-state-content"]'),
+		).toHaveClass("p-6");
 	});
 
 	it("calls the real query refetch from the retry button", async () => {
