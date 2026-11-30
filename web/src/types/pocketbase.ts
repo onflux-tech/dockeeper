@@ -15,6 +15,7 @@ export interface ServerRecord extends BaseRecord {
 	arch: string;
 	docker_version: string;
 	agent_version: string;
+	agent_runtime: string;
 	status: "online" | "offline" | "error" | "pending";
 	orchestrator: "docker" | "podman" | "kubernetes" | "none";
 	last_seen: string;
