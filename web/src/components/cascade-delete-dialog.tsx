@@ -185,11 +185,7 @@ function CascadeDialogContent(props: CascadeDeleteDialogProps) {
 			</AlertDialogHeader>
 			<AlertDialogFooter>
 				<AlertDialogCancel>Cancel</AlertDialogCancel>
-				<AlertDialogAction
-					onClick={handleConfirm}
-					className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-					disabled={isLoading}
-				>
+				<AlertDialogAction onClick={handleConfirm} variant="destructive" disabled={isLoading}>
 					{actionLabel}
 				</AlertDialogAction>
 			</AlertDialogFooter>
