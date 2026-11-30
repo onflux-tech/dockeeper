@@ -3,9 +3,17 @@ import type { ChangelogEntry } from "@/types/docs";
 export const changelog: ChangelogEntry[] = [
 	{
 		version: "Unreleased",
-		date: "2026-11-21",
+		date: "2026-11-29",
 		title: "Next release",
 		summary: "Work in progress.",
+		changes: [],
+	},
+	{
+		version: "0.10.0",
+		date: "2026-11-29",
+		title: "Host apps, proxies and fleet operations",
+		summary:
+			"Host-only mode, host apps, proxies, registry credentials, safer image and agent updates, and global search since v0.9.0.",
 		changes: [
 			{
 				type: "feat",
