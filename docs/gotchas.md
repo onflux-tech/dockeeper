@@ -230,6 +230,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o Radix só exibe o `SelectValue` como placeholder com value vazio; com value preenchido ele porta o texto do item selecionado para o trigger, e o placeholder nunca entra no DOM.
 **Correção:** assere o texto do item selecionado ou `queryByRole("combobox")`, que caem quando o seletor aparece.
 
+## Seção some com dados antes de todas as fontes carregarem
+
+**Sintoma:** painel agregado mostra "All clear" ou "Nothing scheduled" no primeiro load e troca para os itens quando a fonte mais lenta responde.
+**Causa:** o pending da seção combinava as queries com `&&`; quando a primeira resolvia, a seção saía do loading e o `items.length === 0 && failures.length === 0` virava vazio falso.
+**Correção:** combine o pending da seção com `||` (loading até todas settle) e mostre o vazio só quando todas carregaram. O erro da seção continua `&&`: só sem dados em todas as fontes.
+
 ## Gates atuais
 
 `make verify` roda `format-check`, `harness-check`, `harness-test`, `changelog-check`, `build-web`, `lint`, `test`, `lint-web`, `format-web` e `test-web`. O hook `pre-push` chama `make pre-push`, que roda `verify`; não há push remoto sem esses gates. O CI roda o job `quality` em push e pull request; `docker` só em push e depende de `quality`.

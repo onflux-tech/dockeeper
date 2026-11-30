@@ -70,6 +70,7 @@ Responsividade:
 Estados:
 
 - loading, vazio, erro e permissão negada são distintos e têm saída;
+- vazio e erro usam o ícone, a copy e o contador do frame; contador do painel casa com as linhas exibidas;
 - sucesso e erro de mutação aparecem em toast ou alerta e não somem sozinhos;
 - confirmação destrutiva exige o texto pedido.
 
@@ -94,7 +95,7 @@ Funcionamento:
 
 ## Baseline
 
-Compare com o que existe no repositório: `web/src/components/ui`, tokens em `web/src/index.css` e a página equivalente já entregue. Quando o despacho indicar imagem ou protótipo de referência, trate como intenção de layout, não como pixel-diff. Sem baseline, valide pelos critérios acima e diga o que não pôde comparar.
+Compare com o que existe no repositório: `web/src/components/ui`, tokens em `web/src/index.css` e a página equivalente já entregue. Quando o plano, a issue ou o despacho declararem um contrato visual com frames exportados, o frame é a régua: ícone, medida, copy e estado divergentes são achado Important. Sem contrato declarado, trate a imagem ou o protótipo como intenção de layout, não como pixel-diff. Sem baseline, valide pelos critérios acima e diga o que não pôde comparar.
 
 ## Formato
 
