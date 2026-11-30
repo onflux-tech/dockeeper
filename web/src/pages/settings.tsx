@@ -32,6 +32,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AgentVersionsPanel } from "@/components/server/agent-update-queue";
 import {
 	useSettings,
 	getSettingValue,
@@ -100,6 +101,10 @@ export default function SettingsPage() {
 						<KeyRound className="h-4 w-4" />
 						Registry
 					</TabsTrigger>
+					<TabsTrigger value="agents" className="gap-1.5">
+						<Download className="h-4 w-4" />
+						Agent versions
+					</TabsTrigger>
 				</TabsList>
 
 				<TabsContent value="system" className="mt-4">
@@ -119,6 +124,9 @@ export default function SettingsPage() {
 				</TabsContent>
 				<TabsContent value="registry" className="mt-4">
 					<RegistryTab />
+				</TabsContent>
+				<TabsContent value="agents" className="mt-4">
+					<AgentVersionsPanel />
 				</TabsContent>
 			</Tabs>
 		</div>
