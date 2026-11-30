@@ -48,6 +48,14 @@ func TestNewClientDetectsRuntime(t *testing.T) {
 
 	require.Equal(t, AgentRuntimeDocker, client.runtime)
 	require.Equal(t, AgentRuntimeDocker, client.channelInit().GetRuntime())
+	require.Empty(t, client.channelInit().GetOrchestrator())
+}
+
+func TestNewClientReportsOrchestrator(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	client := NewClient("srv1", "v0.10.0", nil, executor.NewNoopExecutor(), &collector.DockerClient{}, collector.NewHostInventoryState(), logger, nil, t.TempDir())
+
+	require.Equal(t, "docker", client.channelInit().GetOrchestrator())
 }
 
 func TestChannelInitCarriesVersionAndRuntime(t *testing.T) {

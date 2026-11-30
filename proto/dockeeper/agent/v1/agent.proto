@@ -673,6 +673,7 @@ message ChannelInit {
   string server_id = 1;
   string agent_version = 2;
   string runtime = 3;
+  string orchestrator = 4; // docker | podman | kubernetes; ausente quando não detectado
 }
 
 // Keepalive ping/pong (15s interval).
