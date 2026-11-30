@@ -140,6 +140,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o handler de update preferia `/app/agents/` sem comparar versões, e o binário embutido é compilado com a `VERSION` do manager. O agent não reportava onde rodava, então o manager não sabia que o binário seria perdido no recreate.
 **Correção:** a origem agora é `bundled` ou `release`, escolhida pela maior versão, e a release só é usada quando tem asset para o os/arch. `GET /api/dk/system/update/agent/{id}` expõe `source`, `from_version`, `to_version`, `available` e `agent_runtime`; o POST emite `resolved` e `fallback` no SSE e recusa reenviar quando `available=false`. `agent_runtime=docker` significa que o binário será revertido ao recriar o container — não recrie o container entre o update e o deploy da mesma versão. Agent antigo, sem os campos no `ChannelInit`, aparece como `unknown` e não bloqueia.
 
+## Orchestrator só muda com detecção positiva
+
+**Sintoma:** um servidor instalado sem Docker fica host-only (`orchestrator = none`) mesmo depois de instalar o Docker; a UI continua escondendo containers e o escopo "Both" (`web/src/pages/server-detail.tsx`).
+**Causa:** antes da #38 o valor só era gravado no enrollment (`internal/manager/grpc/enrollment.go`). O agent detecta o Docker na partida, mas o manager não recebia o dado na reconexão.
+**Correção:** reinicie o agent com o Docker disponível. O `ChannelInit` leva `orchestrator` e o manager grava `servers.orchestrator` sem novo enrollment. O manager só grava rótulo suportado e diferente do atual; `none` ou vazio (agent antigo, Docker ainda subindo) não rebaixam um valor positivo. Remover o Docker do host mantém o último valor até um enrollment novo, e `docker_version` continua vindo só do enrollment — a versão pode aparecer como "—" até lá.
+
 ## Imagem `latest` reportando `latest`
 
 **Sintoma:** o self-update sempre acha que há versão nova.
