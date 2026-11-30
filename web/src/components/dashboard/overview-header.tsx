@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CalendarClock, Check, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { OVERVIEW_RANGES, rangeTriggerLabel, type OverviewRange } from "@/lib/ov
 
 interface OverviewHeaderProps {
 	title: string;
-	subtitle: string;
+	subtitle: ReactNode;
 	range: OverviewRange;
 	onRangeChange: (range: OverviewRange) => void;
 	canManageServers: boolean;
