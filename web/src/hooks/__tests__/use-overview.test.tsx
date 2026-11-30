@@ -1,6 +1,14 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AlertRuleRecord, BackupPolicyRecord, BackupRecordRecord, BlackoutWindowRecord, HealthCheckRecord, NotificationChannelRecord, ServerRecord } from "@/types/pocketbase";
+import type {
+	AlertRuleRecord,
+	BackupPolicyRecord,
+	BackupRecordRecord,
+	BlackoutWindowRecord,
+	HealthCheckRecord,
+	NotificationChannelRecord,
+	ServerRecord,
+} from "@/types/pocketbase";
 import type { User } from "@/hooks/use-users";
 import { useAlertRules } from "@/hooks/use-alerts";
 import { useBackupPolicies, useBackupRecords } from "@/hooks/use-backups";
@@ -159,9 +167,7 @@ describe("useOverview", () => {
 		const { result } = renderHook(() => useOverview("24h"));
 
 		expect(result.current.setupReady).toBe(false);
-		expect(result.current.failures.upNext.map((failure) => failure.source)).toEqual([
-			"policies",
-		]);
+		expect(result.current.failures.upNext.map((failure) => failure.source)).toEqual(["policies"]);
 	});
 
 	it("marks stale only when a failed refetch kept data", () => {

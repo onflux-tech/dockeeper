@@ -36,8 +36,7 @@ describe("ActivityFeed", () => {
 		renderFeed();
 
 		expect(screen.getByText("Container Started")).toBeInTheDocument();
-		expect(screen.getByText("alpha / web")).toBeInTheDocument();
-		expect(screen.getByText("5m ago")).toBeInTheDocument();
+		expect(screen.getByText("alpha / web · 5m ago")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute("href", "/events");
 	});
 

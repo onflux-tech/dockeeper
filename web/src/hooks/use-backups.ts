@@ -37,11 +37,7 @@ export function useBackupPolicies(serverId?: string, enabled = true, refetchInte
 	});
 }
 
-export function useBackupRecords(
-	policyId?: string,
-	serverId?: string,
-	refetchInterval = 15_000,
-) {
+export function useBackupRecords(policyId?: string, serverId?: string, refetchInterval = 15_000) {
 	const params = new URLSearchParams();
 	if (policyId) params.set("policy_id", policyId);
 	else if (serverId) params.set("server_id", serverId);

@@ -1,5 +1,12 @@
-import { CircleDashed, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX, Ellipsis, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
+import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -27,30 +34,57 @@ interface ServersTableProps {
 	onRetry: () => void;
 }
 
-const toneText = {
-	primary: "text-primary",
-	warning: "text-warning",
-	destructive: "text-destructive",
-};
-
 const toneBar = {
 	primary: "bg-primary",
 	warning: "bg-warning",
 	destructive: "bg-destructive",
 };
 
+const toneText = {
+	primary: "text-muted-foreground",
+	warning: "text-warning",
+	destructive: "text-destructive",
+};
+
+function uptimeLabel(seconds: number): string {
+	if (!seconds || seconds <= 0) return "—";
+	const days = Math.floor(seconds / 86_400);
+	return days > 0 ? `${days}d` : formatUptime(seconds);
+}
+
+function StatusIcon({ server }: { server: ServerRecord }) {
+	if (server.status === "offline")
+		return <CircleX className="size-4 text-destructive" aria-hidden />;
+	if (server.status === "error")
+		return <TriangleAlert className="size-4 text-destructive" aria-hidden />;
+	if (server.status === "pending")
+		return <CircleDashed className="size-4 text-subtle" aria-hidden />;
+	if (server.connectivity_status === "degraded")
+		return <TriangleAlert className="size-4 text-warning" aria-hidden />;
+	return <CircleCheck className="size-4 text-primary" aria-hidden />;
+}
+
 function MetricCell({ value, unavailable }: { value: number; unavailable: boolean }) {
-	if (unavailable) return <span className="text-xs text-muted-foreground">—</span>;
+	if (unavailable) {
+		return <span className="text-[12px] text-muted-foreground">—</span>;
+	}
 
 	const tone = percentTone(value);
 	return (
 		<div className="flex items-center gap-2">
-			<span className={cn("text-xs tabular-nums", toneText[tone])}>{Math.round(value)}%</span>
 			<span className="h-1 w-10 overflow-hidden rounded-full bg-secondary">
 				<span
 					className={cn("block h-1 rounded-full", toneBar[tone])}
 					style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
 				/>
+			</span>
+			<span
+				className={cn(
+					"text-[12px] tabular-nums",
+					tone === "primary" ? "text-muted-foreground" : toneText[tone],
+				)}
+			>
+				{Math.round(value)}%
 			</span>
 		</div>
 	);
@@ -69,53 +103,72 @@ export function ServersTable({
 	const renderBody = () => {
 		if (pending) {
 			return (
-				<QueryState variant="loading" title="Loading servers" caption={false}>
-					<div className="flex flex-col gap-3">
-						{Array.from({ length: 4 }).map((_, index) => (
-							<div key={index} className="grid grid-cols-6 gap-3">
-								{Array.from({ length: 6 }).map((__, cell) => (
-									<Skeleton key={cell} className="h-4 w-full" />
-								))}
-							</div>
-						))}
-					</div>
-				</QueryState>
+				<div className="px-6 py-7">
+					<QueryState variant="loading" title="Loading servers" caption={false}>
+						<div className="flex flex-col gap-3">
+							{Array.from({ length: 4 }).map((_, index) => (
+								<div key={index} className="grid grid-cols-6 gap-3">
+									{Array.from({ length: 6 }).map((__, cell) => (
+										<Skeleton key={cell} className="h-4 w-full" />
+									))}
+								</div>
+							))}
+						</div>
+					</QueryState>
+				</div>
 			);
 		}
 
 		if (error) {
 			return (
-				<QueryState
-					variant="error"
-					title="Couldn't load servers"
-					description="The server list failed to load."
-					onRetry={onRetry}
-				/>
+				<div className="px-6 py-7">
+					<QueryState
+						variant="error"
+						title="Couldn't load servers"
+						description="The server list failed to load."
+						onRetry={onRetry}
+					/>
+				</div>
 			);
 		}
 
 		if (servers.length === 0) {
 			return (
-				<QueryState
-					variant="empty"
-					title="No servers yet"
-					description="Connect a server to see its health here."
-				/>
+				<div className="px-6 py-7">
+					<QueryState
+						variant="empty"
+						title="No servers yet"
+						description="Connect a server to see its health here."
+					/>
+				</div>
 			);
 		}
 
 		return (
-			<div className="-mx-5 overflow-x-auto">
-				<div className="min-w-[720px] px-5">
+			<div className="overflow-x-auto">
+				<div className="min-w-[720px]">
 					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Server</TableHead>
-								<TableHead>CPU</TableHead>
-								<TableHead>Memory</TableHead>
-								<TableHead>Disk</TableHead>
-								<TableHead>Containers</TableHead>
-								<TableHead>Uptime</TableHead>
+						<TableHeader className="bg-background">
+							<TableRow className="border-0 hover:bg-transparent">
+								<TableHead className="h-9 pl-5 pr-1.5 text-[12px] font-medium text-subtle">
+									Server
+								</TableHead>
+								<TableHead className="h-9 w-[100px] px-1.5 text-[12px] font-medium text-subtle">
+									CPU
+								</TableHead>
+								<TableHead className="h-9 w-[100px] px-1.5 text-[12px] font-medium text-subtle">
+									Memory
+								</TableHead>
+								<TableHead className="h-9 w-[100px] px-1.5 text-[12px] font-medium text-subtle">
+									Disk
+								</TableHead>
+								<TableHead className="h-9 w-[72px] px-1.5 text-[12px] font-medium text-subtle">
+									Containers
+								</TableHead>
+								<TableHead className="h-9 w-[56px] px-1.5 text-[12px] font-medium text-subtle">
+									Uptime
+								</TableHead>
+								<TableHead className="h-9 w-12 pl-1.5 pr-5" />
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -123,64 +176,83 @@ export function ServersTable({
 								const offline = server.status === "offline";
 								const unavailable = server.status !== "online";
 								return (
-									<TableRow key={server.id} className={cn(offline && "bg-destructive/5")}>
-										<TableCell>
-											<div className="flex flex-col">
-												{canViewServers ? (
-													<Link
-														to={`/servers/${server.id}`}
-														className="text-sm font-medium hover:underline"
-													>
-														{server.name}
-													</Link>
-												) : (
-													<span className="text-sm font-medium">{server.name}</span>
-												)}
-												<span className="text-xs text-muted-foreground">
-													{server.os}/{server.arch} · {server.agent_version}
-												</span>
+									<TableRow
+										key={server.id}
+										className={cn(
+											"h-14 border-0 hover:bg-secondary/40",
+											offline && "bg-destructive/5 hover:bg-destructive/5",
+										)}
+									>
+										<TableCell className="pl-5 pr-1.5">
+											<div className="flex items-center gap-2.5">
+												<StatusIcon server={server} />
+												<div className="flex min-w-0 flex-col gap-0.5">
+													{canViewServers ? (
+														<Link
+															to={`/servers/${server.id}`}
+															className="truncate text-[14px] font-medium hover:underline"
+														>
+															{server.name}
+														</Link>
+													) : (
+														<span className="truncate text-[14px] font-medium">{server.name}</span>
+													)}
+													<span className="truncate text-[12px] text-subtle">
+														{server.os}/{server.arch} · {server.agent_version}
+													</span>
+												</div>
 											</div>
 										</TableCell>
-										<TableCell>
+										<TableCell className="px-1.5">
 											<MetricCell value={server.current_cpu} unavailable={unavailable} />
 										</TableCell>
-										<TableCell>
+										<TableCell className="px-1.5">
 											<MetricCell value={server.current_ram} unavailable={unavailable} />
 										</TableCell>
-										<TableCell>
+										<TableCell className="px-1.5">
 											<MetricCell value={server.current_disk} unavailable={unavailable} />
 										</TableCell>
-										<TableCell>
+										<TableCell className="px-1.5">
 											{containersPending ? (
 												<Skeleton className="h-3 w-6" />
 											) : containersError ? (
-												<span className="text-xs text-muted-foreground">—</span>
+												<span className="text-[13px] text-muted-foreground">—</span>
 											) : server.orchestrator === "none" ? (
-												<span className="text-xs text-muted-foreground">host-only</span>
+												<span className="text-[13px] text-subtle">host-only</span>
 											) : (
-												<span className="text-xs tabular-nums">{byServer[server.id] ?? 0}</span>
+												<span className="text-[13px] tabular-nums">{byServer[server.id] ?? 0}</span>
 											)}
 										</TableCell>
-										<TableCell>
+										<TableCell className="px-1.5">
 											{offline ? (
-												<span className="text-xs text-destructive">
+												<span className="text-[12px] text-destructive">
 													{formatSince(server.last_seen)}
 												</span>
 											) : server.status === "error" ? (
-												<span className="flex items-center gap-1 text-xs text-destructive">
-													<TriangleAlert className="size-3" aria-hidden />
-													Error
-												</span>
+												<span className="text-[12px] text-destructive">Error</span>
 											) : server.status === "pending" ? (
-												<span className="flex items-center gap-1 text-xs text-muted-foreground">
-													<CircleDashed className="size-3" aria-hidden />
-													Pending
-												</span>
+												<span className="text-[12px] text-subtle">Pending</span>
 											) : (
-												<span className="text-xs text-muted-foreground">
-													{formatUptime(server.uptime_seconds)}
+												<span className="text-[12px] text-muted-foreground">
+													{uptimeLabel(server.uptime_seconds)}
 												</span>
 											)}
+										</TableCell>
+										<TableCell className="pl-1.5 pr-5 text-right">
+											{canViewServers ? (
+												<DropdownMenu>
+													<DropdownMenuTrigger asChild>
+														<Button variant="ghost" size="icon-xs" aria-label="Server actions">
+															<Ellipsis aria-hidden />
+														</Button>
+													</DropdownMenuTrigger>
+													<DropdownMenuContent align="end">
+														<DropdownMenuItem asChild>
+															<Link to={`/servers/${server.id}`}>Open server</Link>
+														</DropdownMenuItem>
+													</DropdownMenuContent>
+												</DropdownMenu>
+											) : null}
 										</TableCell>
 									</TableRow>
 								);

@@ -69,8 +69,14 @@ describe("UpNext", () => {
 		expect(screen.getByText("THIS WEEK")).toBeInTheDocument();
 		expect(screen.getByText("data backup")).toBeInTheDocument();
 		expect(screen.getByText("20:00")).toBeInTheDocument();
-		expect(screen.getByText("1h 48m")).toBeInTheDocument();
+		expect(screen.getByText("1h48m")).toBeInTheDocument();
 		expect(screen.getByText("alpha · Daily at 02:00 · keeps 7 days")).toBeInTheDocument();
+	});
+
+	it("marks a failed backup in the ruler", () => {
+		renderUpNext({ items: [{ ...backupItem, failed: true }] });
+
+		expect(screen.getByTitle("data backup")).toHaveClass("border-destructive");
 	});
 
 	it("offers Back up now and Edit on the first backup", async () => {
