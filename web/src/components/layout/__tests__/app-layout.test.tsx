@@ -1,7 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AppLayout from "../app-layout";
+
+const mocks = vi.hoisted(() => ({
+	servers: [] as { id: string }[],
+}));
+
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({ data: mocks.servers }),
+}));
 
 vi.mock("../sidebar", async () => {
 	const { useSidebar } = await import("../sidebar-context");
@@ -17,12 +25,18 @@ vi.mock("../sidebar", async () => {
 vi.mock("../header", () => ({ Header: () => null }));
 vi.mock("../command-menu", () => ({ CommandMenu: () => null }));
 
+function ServerRoute() {
+	const { id } = useParams();
+	return <span data-testid="server">{id}</span>;
+}
+
 function renderLayout() {
 	return render(
 		<MemoryRouter initialEntries={["/"]}>
 			<Routes>
 				<Route element={<AppLayout />}>
 					<Route index element={<input data-testid="input" />} />
+					<Route path="servers/:id" element={<ServerRoute />} />
 				</Route>
 			</Routes>
 		</MemoryRouter>,
@@ -32,6 +46,7 @@ function renderLayout() {
 describe("app layout", () => {
 	beforeEach(() => {
 		localStorage.clear();
+		mocks.servers = [];
 	});
 
 	it("toggles the sidebar with the bracket shortcut", () => {
@@ -52,5 +67,34 @@ describe("app layout", () => {
 
 		fireEvent.keyDown(input, { key: "[" });
 		expect(screen.getByText("collapsed:false")).toBeInTheDocument();
+	});
+
+	it("opens the first servers with the number shortcut", () => {
+		mocks.servers = [{ id: "srv1" }, { id: "srv2" }, { id: "srv3" }];
+		renderLayout();
+
+		fireEvent.keyDown(document, { key: "1" });
+		expect(screen.getByTestId("server")).toHaveTextContent("srv1");
+
+		fireEvent.keyDown(document, { key: "3" });
+		expect(screen.getByTestId("server")).toHaveTextContent("srv3");
+	});
+
+	it("ignores the number shortcut while typing", () => {
+		mocks.servers = [{ id: "srv1" }];
+		renderLayout();
+		const input = screen.getByTestId("input");
+		input.focus();
+
+		fireEvent.keyDown(input, { key: "1" });
+		expect(screen.queryByTestId("server")).toBeNull();
+	});
+
+	it("ignores the number shortcut when the server does not exist", () => {
+		mocks.servers = [{ id: "srv1" }];
+		renderLayout();
+
+		fireEvent.keyDown(document, { key: "3" });
+		expect(screen.queryByTestId("server")).toBeNull();
 	});
 });
