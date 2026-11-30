@@ -24,13 +24,15 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ── Queries ──────────────────────────────────────────────
 
-export function useNotificationChannels() {
+export function useNotificationChannels(enabled = true, refetchInterval?: number) {
 	return useQuery<NotificationChannelRecord[]>({
 		queryKey: ["notification-channels"],
 		queryFn: () =>
 			fetchJson("/api/dk/notifications/channels", {
 				headers: authHeaders(),
 			}),
+		enabled,
+		refetchInterval,
 	});
 }
 

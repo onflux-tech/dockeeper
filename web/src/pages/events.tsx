@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { ServerFilterSelect } from "@/components/server-filter-select";
 import { useEvents, type EventRecord } from "@/hooks/use-events";
+import { eventTypeLabel } from "@/lib/events";
 import { relativeTime } from "@/lib/format";
 
 const EVENT_TYPES = [
@@ -55,10 +56,6 @@ function severityVariant(s: string): "default" | "secondary" | "destructive" {
 	if (s === "critical") return "destructive";
 	if (s === "warning") return "secondary";
 	return "default";
-}
-
-function eventTypeLabel(t: string): string {
-	return t.replace(".", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function EventDetailsCell({ event }: { event: EventRecord }) {

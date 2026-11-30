@@ -24,7 +24,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ── Queries ──────────────────────────────────────────────
 
-export function useBackupPolicies(serverId?: string) {
+export function useBackupPolicies(serverId?: string, enabled = true, refetchInterval?: number) {
 	const qs = serverId ? `?server_id=${serverId}` : "";
 	return useQuery<BackupPolicyRecord[]>({
 		queryKey: ["backup-policies", serverId ?? "all"],
@@ -32,10 +32,16 @@ export function useBackupPolicies(serverId?: string) {
 			fetchJson(`/api/dk/backups/policies${qs}`, {
 				headers: authHeaders(),
 			}),
+		enabled,
+		refetchInterval,
 	});
 }
 
-export function useBackupRecords(policyId?: string, serverId?: string) {
+export function useBackupRecords(
+	policyId?: string,
+	serverId?: string,
+	refetchInterval = 15_000,
+) {
 	const params = new URLSearchParams();
 	if (policyId) params.set("policy_id", policyId);
 	else if (serverId) params.set("server_id", serverId);
@@ -47,7 +53,7 @@ export function useBackupRecords(policyId?: string, serverId?: string) {
 			fetchJson(`/api/dk/backups/records${qs}`, {
 				headers: authHeaders(),
 			}),
-		refetchInterval: 15_000,
+		refetchInterval,
 	});
 }
 

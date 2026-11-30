@@ -24,12 +24,13 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ── Queries ──────────────────────────────────────────────
 
-export function useAlertRules(serverId?: string, enabled = true) {
+export function useAlertRules(serverId?: string, enabled = true, refetchInterval?: number) {
 	const qs = serverId ? `?server_id=${serverId}` : "";
 	return useQuery<AlertRuleRecord[]>({
 		queryKey: ["alert-rules", serverId ?? "all"],
 		queryFn: () => fetchJson(`/api/dk/alerts${qs}`, { headers: authHeaders() }),
 		enabled,
+		refetchInterval,
 	});
 }
 

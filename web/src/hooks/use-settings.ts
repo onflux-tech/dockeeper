@@ -139,10 +139,12 @@ export function useRegenerateEnrollmentToken() {
 
 // ── Blackout Windows ──────────────────────────────────────
 
-export function useBlackoutWindows() {
+export function useBlackoutWindows(enabled = true, refetchInterval?: number) {
 	return useQuery<BlackoutWindowRecord[]>({
 		queryKey: ["blackout-windows"],
 		queryFn: () => fetchJson("/api/dk/blackout-windows", { headers: authHeaders() }),
+		enabled,
+		refetchInterval,
 	});
 }
 
