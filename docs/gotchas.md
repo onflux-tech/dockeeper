@@ -236,6 +236,18 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o pending da seção combinava as queries com `&&`; quando a primeira resolvia, a seção saía do loading e o `items.length === 0 && failures.length === 0` virava vazio falso.
 **Correção:** combine o pending da seção com `||` (loading até todas settle) e mostre o vazio só quando todas carregaram. O erro da seção continua `&&`: só sem dados em todas as fontes.
 
+## Lista de servidores vaza `enrollment_token`
+
+**Sintoma:** `GET /api/dk/servers` devolve o token por servidor para qualquer leitor com `servers.view`.
+**Causa:** a rota montava a resposta com o record inteiro (e o realtime do PocketBase serializa o record), então o token saía junto.
+**Correção:** responda com `record.PublicExport()` sem `enrollment_token` na lista; o token por servidor continua em `/provision` e `/install-script`, ambos com `servers.manage`. Não assine realtime de `servers` em tela que não pode ver o token.
+
+## Cascade de servidor conta e apaga incompleto
+
+**Sintoma:** o preview de exclusão de servidor subconta collections e mostra menos do que a exclusão apaga; logs de alerta de host app ficam órfãos.
+**Causa:** o preview usava `FindRecordsByFilter` com limite 999, contava só métricas de servidor e backups por volume, e os logs eram filtrados por `alert`, mas a relação real é `alert_rule`.
+**Correção:** conte por `server` com `CountRecords` (inclusive acima de 999), some as sete collections de métricas, conte policies/records de volume e de host app juntos e colete alert rules de servidor, container e host app. Em `ExecuteServerCascade`, apague as alert rules de host app e seus logs por `alert_rule` antes de excluir o servidor; as demais collections novas saem pela relação `CascadeDelete`.
+
 ## Gates atuais
 
 `make verify` roda `format-check`, `harness-check`, `harness-test`, `changelog-check`, `build-web`, `lint`, `test`, `lint-web`, `format-web` e `test-web`. O hook `pre-push` chama `make pre-push`, que roda `verify`; não há push remoto sem esses gates. O CI roda o job `quality` em push e pull request; `docker` só em push e depende de `quality`.
