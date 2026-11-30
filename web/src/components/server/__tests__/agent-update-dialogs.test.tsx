@@ -23,15 +23,19 @@ const mocks = vi.hoisted(() => ({
 	reset: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-settings", () => ({
-	useAgentUpdatePlan: () => ({ data: mocks.plan, isLoading: mocks.loading }),
-	useAgentUpdate: () => ({
-		state: mocks.state,
-		mutate: mocks.mutate,
-		reset: mocks.reset,
-		isPending: false,
-	}),
-}));
+vi.mock("@/hooks/use-settings", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/hooks/use-settings")>();
+	return {
+		...actual,
+		useAgentUpdatePlan: () => ({ data: mocks.plan, isLoading: mocks.loading }),
+		useAgentUpdate: () => ({
+			state: mocks.state,
+			mutate: mocks.mutate,
+			reset: mocks.reset,
+			isPending: false,
+		}),
+	};
+});
 
 const serverFixture: ServerRecord = {
 	id: "srv1",

@@ -25,8 +25,12 @@ import {
 	DialogFooter,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { useAgentUpdate, useAgentUpdatePlan, type AgentUpdatePlan } from "@/hooks/use-settings";
-import { getAccessToken } from "@/lib/api";
+import {
+	createAgentMuteWindow,
+	useAgentUpdate,
+	useAgentUpdatePlan,
+	type AgentUpdatePlan,
+} from "@/hooks/use-settings";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ServerRecord } from "@/types/pocketbase";
@@ -66,31 +70,6 @@ function formatClock(timestamp: number): string {
 function secondsBetween(completedAt: number, backAt: Date | null): number {
 	if (!completedAt || !backAt) return 0;
 	return Math.max(0, Math.round((backAt.getTime() - completedAt) / 1000));
-}
-
-async function createMuteWindow(server: ServerRecord) {
-	const token = getAccessToken();
-	const start = new Date();
-	const end = new Date(start.getTime() + MUTE_MINUTES * 60 * 1000);
-	const res = await fetch("/api/dk/blackout-windows", {
-		method: "POST",
-		headers: {
-			...(token ? { Authorization: token } : {}),
-			"Content-Type": "application/json",
-		},
-		body: JSON.stringify({
-			name: `Agent update · ${server.name}`,
-			start_time: start.toISOString(),
-			end_time: end.toISOString(),
-			duration_minutes: MUTE_MINUTES,
-			server_ids: [server.id],
-			enabled: true,
-		}),
-	});
-	if (!res.ok) {
-		const body = await res.json().catch(() => ({ error: res.statusText }));
-		throw new Error(body.error || res.statusText);
-	}
 }
 
 function StepIcon({ state }: { state: StepState }) {
@@ -201,7 +180,7 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 		setStarted(true);
 		if (mute) {
 			try {
-				await createMuteWindow(server);
+				await createAgentMuteWindow(server.id, server.name);
 			} catch (err) {
 				toast.error(`Could not mute the alerts: ${(err as Error).message}`);
 			}

@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
 import pb from "@/lib/pb";
-import type { BlackoutWindowRecord, SettingRecord } from "@/types/pocketbase";
+import type { BlackoutWindowRecord, ServerRecord, SettingRecord } from "@/types/pocketbase";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -163,6 +163,23 @@ export function useCreateBlackoutWindow() {
 			toast.success("Blackout window created");
 		},
 		onError: (err) => toast.error(`Create failed: ${err.message}`),
+	});
+}
+
+export async function createAgentMuteWindow(serverID: string, serverName: string) {
+	const start = new Date();
+	const end = new Date(start.getTime() + 10 * 60 * 1000);
+	await fetchJson("/api/dk/blackout-windows", {
+		method: "POST",
+		headers: authHeaders(true),
+		body: JSON.stringify({
+			name: `Agent update · ${serverName}`,
+			start_time: start.toISOString(),
+			end_time: end.toISOString(),
+			duration_minutes: 10,
+			server_ids: [serverID],
+			enabled: true,
+		}),
 	});
 }
 
@@ -345,7 +362,7 @@ function applyAgentUpdateEvent(
 	return next;
 }
 
-async function streamAgentUpdate(
+export async function streamAgentUpdate(
 	serverId: string,
 	onState: (state: AgentUpdateState) => void,
 ): Promise<void> {
@@ -420,4 +437,54 @@ export function useAgentUpdate() {
 		},
 	});
 	return { ...mutation, state, reset };
+}
+
+export interface AgentVersionPlan {
+	serverID: string;
+	name: string;
+	platform: string;
+	fromVersion: string;
+	toVersion: string;
+	source: string;
+	available: boolean;
+	error: string;
+}
+
+export function useAgentVersions(servers: ServerRecord[]) {
+	const serverIDs = servers.map((server) => server.id).join(",");
+	return useQuery<AgentVersionPlan[], Error>({
+		queryKey: ["agent-versions", serverIDs],
+		queryFn: async () =>
+			Promise.all(
+				servers.map(async (server) => {
+					const base: AgentVersionPlan = {
+						serverID: server.id,
+						name: server.name,
+						platform: `${server.os || "linux"}/${server.arch || "amd64"}`,
+						fromVersion: server.agent_version,
+						toVersion: "",
+						source: "",
+						available: false,
+						error: "",
+					};
+					try {
+						const plan = await fetchJson<AgentUpdatePlan>(
+							`/api/dk/system/update/agent/${server.id}`,
+							{ headers: authHeaders() },
+						);
+						return {
+							...base,
+							fromVersion: plan.from_version || base.fromVersion,
+							toVersion: plan.to_version,
+							source: plan.source,
+							available: plan.available,
+						};
+					} catch (err) {
+						return { ...base, error: (err as Error).message };
+					}
+				}),
+			),
+		enabled: servers.length > 0,
+		retry: false,
+	});
 }

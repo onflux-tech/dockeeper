@@ -34,6 +34,7 @@ const SETTINGS_TABS: Record<string, string> = {
 	profile: "Profile",
 	about: "About",
 	registry: "Registry",
+	agents: "Agent versions",
 };
 
 const RESOURCE_LABELS: Record<string, string> = {
