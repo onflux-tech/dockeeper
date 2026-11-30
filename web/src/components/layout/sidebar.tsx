@@ -16,7 +16,13 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from "@/components/ui/sheet";
 import { useSidebar } from "./sidebar-context";
 import type { NavItem } from "@/lib/navigation";
 
@@ -61,9 +67,10 @@ function NavItemLink({
 		<Link
 			to={item.href}
 			onClick={onNavigate}
+			aria-label={collapsed ? item.label : undefined}
 			className={cn(
-				"relative flex items-center rounded-md transition-colors",
-				collapsed ? "h-10 w-10 justify-center" : "h-9 gap-2.5 px-2.5",
+				"relative flex items-center rounded-lg transition-colors",
+				collapsed ? "h-10 w-10 justify-center" : "h-9 gap-2 px-2.5",
 				isActive
 					? "bg-secondary font-semibold text-foreground"
 					: "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
@@ -254,6 +261,7 @@ export function MobileSidebar() {
 				<SheetHeader className="flex flex-row items-center gap-2.5 px-2">
 					<DockeeperLogo size={28} />
 					<SheetTitle className="text-lg font-semibold text-foreground">dockeeper</SheetTitle>
+					<SheetDescription className="sr-only">Main navigation</SheetDescription>
 				</SheetHeader>
 				<NavContent collapsed={false} onNavigate={() => setMobileOpen(false)} />
 				<SidebarFooter

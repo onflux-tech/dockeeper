@@ -53,7 +53,7 @@ function CommandDialog({
 				className={cn("overflow-hidden p-0", className)}
 				showCloseButton={showCloseButton}
 			>
-				<Command shouldFilter={shouldFilter} className={commandClassName}>
+				<Command shouldFilter={shouldFilter} label={title} className={commandClassName}>
 					{children}
 				</Command>
 			</DialogContent>

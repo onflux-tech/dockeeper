@@ -130,6 +130,7 @@ describe("sidebar", () => {
 		renderSidebar(true);
 		expect(screen.queryByText("Overview")).not.toBeInTheDocument();
 		expect(screen.queryByText("Servers")).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
 	});
 
