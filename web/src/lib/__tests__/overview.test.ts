@@ -156,6 +156,9 @@ describe("nextCronOccurrence", () => {
 		expect(
 			nextCronOccurrence("5/15 * * * *", new Date("2026-11-30T12:01:00Z"))?.toISOString(),
 		).toBe("2026-11-30T12:05:00.000Z");
+		expect(nextCronOccurrence("0 0 1 * 5/1", new Date("2026-12-05T12:00:00Z"))?.toISOString()).toBe(
+			"2026-12-11T00:00:00.000Z",
+		);
 		expect(nextCronOccurrence("nope", new Date())).toBeNull();
 	});
 });

@@ -77,11 +77,7 @@ export default function DashboardPage() {
 				<FirstRun canManageServers={canManageServers} checklist={checklist} />
 			) : (
 				<>
-					<OverviewBanner
-						staleAt={overview.staleAt}
-						onRetry={overview.refetchAll}
-						retrying={overview.isFetching}
-					/>
+					<OverviewBanner staleAt={overview.staleAt} onRetry={overview.refetchAll} />
 
 					<OverviewStats
 						counts={overview.counts}

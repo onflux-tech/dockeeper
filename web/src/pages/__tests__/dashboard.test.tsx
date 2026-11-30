@@ -172,7 +172,6 @@ function overviewData(overrides: Partial<OverviewData> = {}): OverviewData {
 		},
 		refetch,
 		staleAt: null,
-		isFetching: false,
 		refetchAll: vi.fn(),
 		refetchAttention: vi.fn(),
 		refetchUpNext: vi.fn(),
