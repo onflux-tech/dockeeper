@@ -1,4 +1,4 @@
-import { Activity, Bell, Home, Server, Settings } from "lucide-react";
+import { Bell, History, LayoutDashboard, Server, Settings } from "lucide-react";
 import type { ComponentType } from "react";
 
 export interface NavItem {
@@ -10,9 +10,9 @@ export interface NavItem {
 }
 
 export const navigation: NavItem[] = [
-	{ label: "Overview", href: "/", icon: Home },
+	{ label: "Overview", href: "/", icon: LayoutDashboard },
 	{ label: "Servers", href: "/servers", icon: Server, capability: "servers.view" },
 	{ label: "Alerts", href: "/alerts", icon: Bell, capability: "alerts.view" },
-	{ label: "Activity", href: "/events", icon: Activity, capability: "events.view" },
+	{ label: "Activity", href: "/events", icon: History, capability: "events.view" },
 	{ label: "Settings", href: "/settings", icon: Settings, capability: "settings.view" },
 ];

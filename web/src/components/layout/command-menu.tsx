@@ -31,6 +31,14 @@ import { useServerScope } from "@/hooks/use-server-scope";
 import { useServers } from "@/hooks/use-servers";
 import type { ComponentType } from "react";
 
+const SERVER_ONLY_GROUPS = new Set([
+	"networks",
+	"volumes",
+	"compose_stacks",
+	"traefik_routes",
+	"proxy_routes",
+]);
+
 const typeIcons: Record<string, ComponentType<{ className?: string }>> = {
 	servers: Server,
 	containers: Container,
@@ -142,10 +150,14 @@ function Footer({
 		<div className="flex h-[38px] shrink-0 items-center gap-3.5 border-t border-border bg-background px-4 text-[11px] text-subtle">
 			<Hint kbd="↑↓" label="navigate" />
 			<Hint kbd="↵" label={hasResults ? "open" : "run"} />
-			{hasScope && <Hint kbd="⌫" label="clear scope" />}
-			{hasScope && hasResults && <Hint kbd="Tab" label="search all servers" />}
+			{hasScope && !hasResults && <Hint kbd="⌫" label="clear scope" />}
+			{hasScope && hasResults && (
+				<span className="hidden sm:flex">
+					<Hint kbd="Tab" label="search all servers" />
+				</span>
+			)}
 			<span className="flex-1" />
-			<span className="truncate">
+			<span className="hidden truncate sm:inline">
 				{hasResults
 					? `${resultCount} results ${scopeName ? `in ${scopeName}` : "on all servers"}`
 					: "Type to search containers, apps, volumes and routes"}
@@ -196,7 +208,9 @@ export function CommandMenu() {
 
 	const hasSearch = search.trim().length >= 2;
 	const isWaiting = hasSearch && (isLoading || debouncedQuery !== search.trim());
-	const groups = results.filter((group) => group.items.length > 0);
+	const groups = results.filter(
+		(group) => group.items.length > 0 && (scope !== null || !SERVER_ONLY_GROUPS.has(group.type)),
+	);
 	const hasResults = groups.length > 0;
 	const resultCount = groups.reduce((sum, group) => sum + group.total, 0);
 	const scopeName = scope
@@ -205,6 +219,7 @@ export function CommandMenu() {
 			: servers?.find((server) => server.id === scope)?.name ||
 				servers?.find((server) => server.id === scope)?.hostname
 		: undefined;
+	const scopeCopy = scope ? scopeName || "this server" : undefined;
 	const scopeLabel = scopeName || "Server";
 	const goTo = scope
 		? goToItems
@@ -212,9 +227,13 @@ export function CommandMenu() {
 				.map((item) => ({ ...item, href: item.href(scope) }))
 		: [];
 	const otherServers = servers?.filter((server) => server.id !== scope) ?? [];
-	const emptyDescription = search.trim()
-		? `Nothing ${scopeName ? `in ${scopeName}` : "in any server"} matches "${search.trim()}". Try a container, app, volume or route name${scopeName ? ", or search every server" : ""}.`
-		: undefined;
+	const hasHiddenServerGroups =
+		!scope && results.some((group) => group.items.length > 0 && SERVER_ONLY_GROUPS.has(group.type));
+	const emptyDescription = hasHiddenServerGroups
+		? "Open a server to search its networks, volumes, compose stacks and proxy routes."
+		: search.trim()
+			? `Nothing ${scope ? `in ${scopeCopy}` : "in any server"} matches "${search.trim()}". Try a container, app, volume or route name${scope ? ", or search every server" : ""}.`
+			: undefined;
 
 	return (
 		<CommandDialog
@@ -333,7 +352,7 @@ export function CommandMenu() {
 						<p className="text-sm font-semibold">Searching...</p>
 						<p className="text-xs text-muted-foreground">
 							Containers, apps, volumes and routes{" "}
-							{scopeName ? `in ${scopeName}` : "across all servers"}
+							{scope ? `in ${scopeCopy}` : "across all servers"}
 						</p>
 					</div>
 				)}
@@ -406,7 +425,7 @@ export function CommandMenu() {
 				hasScope={scope !== null}
 				hasResults={hasResults}
 				resultCount={resultCount}
-				scopeName={scopeName}
+				scopeName={scopeCopy}
 			/>
 		</CommandDialog>
 	);

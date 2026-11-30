@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { composeReturnPath, serverResourcePath, serverScopedHref } from "../server-routes";
+import {
+	composeReturnPath,
+	proxyRouteKey,
+	serverResourcePath,
+	serverScopedHref,
+} from "../server-routes";
 
 describe("server routes", () => {
 	it("moves legacy resource links to the server route", () => {
@@ -30,5 +35,10 @@ describe("server routes", () => {
 	it("returns to the server compose page", () => {
 		expect(composeReturnPath("s1")).toBe("/servers/s1/compose");
 		expect(composeReturnPath(undefined)).toBe("/servers");
+	});
+
+	it("keys the proxies route by the server and query", () => {
+		expect(proxyRouteKey("s1", "?search=db")).toBe("s1:?search=db");
+		expect(proxyRouteKey("s1", "")).toBe("s1:");
 	});
 });

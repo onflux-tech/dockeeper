@@ -12,7 +12,6 @@ export interface FilterConfig {
 	searchFields: string[];
 	/** Custom filter keys that map to `eqFilter` (e.g. { server: "server", status: "status" }) */
 	customFilters?: Record<string, string>;
-	/** Values that override the URL and cannot be changed by the user. */
 	lockedFilters?: Record<string, string>;
 }
 
@@ -59,7 +58,6 @@ export function useListFilters(config: FilterConfig): UseListFiltersReturn {
 	const perPage = clampPerPage(Number(searchParams.get("perPage")) || 25);
 	const sort = searchParams.get("sort") || config.defaultSort;
 
-	// Read custom filters from URL, with locked values taking precedence.
 	const custom: Record<string, string> = {};
 	if (config.customFilters) {
 		for (const key of Object.keys(config.customFilters)) {

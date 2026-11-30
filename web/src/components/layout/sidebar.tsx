@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router";
-import { ChevronUp, LogOut, PanelLeft, PanelLeftClose, User } from "lucide-react";
+import { ChevronsUpDown, LogOut, PanelLeft, PanelLeftClose, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DockeeperLogo } from "@/components/dockeeper-logo";
 import { navigation } from "@/lib/navigation";
@@ -69,7 +69,7 @@ function NavItemLink({
 					: "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
 			)}
 		>
-			<item.icon className="size-[18px] shrink-0" />
+			<item.icon className={cn("size-[18px] shrink-0", isActive && "text-primary")} />
 			{!collapsed && <span className="flex-1 text-sm">{item.label}</span>}
 			{counter && !collapsed && (
 				<span
@@ -157,6 +157,7 @@ function SidebarFooter({
 				<button
 					type="button"
 					onClick={() => setCollapsed(!collapsed)}
+					aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
 					className={cn(
 						"flex items-center rounded-md text-subtle transition-colors hover:bg-secondary/60 hover:text-foreground",
 						collapsed ? "h-10 w-10 justify-center" : "h-8 w-full gap-2.5 px-2.5 text-[13px]",
@@ -197,7 +198,7 @@ function SidebarFooter({
 									</span>
 									<span className="block text-[11px] text-subtle">{role}</span>
 								</span>
-								<ChevronUp className="size-3.5 text-subtle" />
+								<ChevronsUpDown className="size-3.5 text-subtle" />
 							</>
 						)}
 					</button>
@@ -225,7 +226,7 @@ export function DesktopSidebar() {
 	return (
 		<aside
 			className={cn(
-				"hidden h-screen shrink-0 flex-col gap-7 border-r border-sidebar-border bg-sidebar transition-all duration-300 lg:flex",
+				"hidden h-screen shrink-0 flex-col gap-7 border-r border-sidebar-border bg-card transition-all duration-300 lg:flex",
 				collapsed ? "w-16 items-center px-0 py-5" : "w-60 px-3 py-5",
 			)}
 		>
@@ -242,7 +243,7 @@ export function MobileSidebar() {
 
 	return (
 		<Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-			<SheetContent side="left" className="flex w-64 flex-col gap-7 bg-sidebar px-3 py-5">
+			<SheetContent side="left" className="flex w-64 flex-col gap-7 bg-card px-3 py-5">
 				<SheetHeader className="flex flex-row items-center gap-2.5 px-2">
 					<DockeeperLogo size={28} />
 					<SheetTitle className="text-lg font-semibold text-foreground">dockeeper</SheetTitle>

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link, useLocation } from "react-router";
 import { BookOpen, ChevronRight, Menu, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,22 +106,24 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 				{crumbs.map((crumb, index) => {
 					const isLast = index === crumbs.length - 1;
 					return (
-						<BreadcrumbItem key={`${crumb.label}-${index}`} className="min-w-0 gap-2">
-							{isLast ? (
-								<BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
-							) : crumb.href ? (
-								<BreadcrumbLink asChild className="truncate text-subtle hover:text-foreground">
-									<Link to={crumb.href}>{crumb.label}</Link>
-								</BreadcrumbLink>
-							) : (
-								<span className="truncate text-subtle">{crumb.label}</span>
-							)}
+						<Fragment key={`${crumb.label}-${index}`}>
+							<BreadcrumbItem className="min-w-0">
+								{isLast ? (
+									<BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
+								) : crumb.href ? (
+									<BreadcrumbLink asChild className="truncate text-subtle hover:text-foreground">
+										<Link to={crumb.href}>{crumb.label}</Link>
+									</BreadcrumbLink>
+								) : (
+									<span className="truncate text-subtle">{crumb.label}</span>
+								)}
+							</BreadcrumbItem>
 							{!isLast && (
 								<BreadcrumbSeparator className="text-subtle">
 									<ChevronRight />
 								</BreadcrumbSeparator>
 							)}
-						</BreadcrumbItem>
+						</Fragment>
 					);
 				})}
 			</BreadcrumbList>

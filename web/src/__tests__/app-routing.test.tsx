@@ -76,18 +76,42 @@ describe("server resource routes", () => {
 	});
 
 	it("keeps the pages for a manage-only admin", async () => {
-		setAdmin(["networks.manage", "volumes.manage", "compose.manage", "proxies.manage"]);
+		setAdmin([
+			"servers.view",
+			"networks.manage",
+			"volumes.manage",
+			"compose.manage",
+			"proxies.manage",
+		]);
 
 		renderAt("/servers/s1/networks");
 		expect(await screen.findByText("networks:s1")).toBeInTheDocument();
 
 		renderAt("/servers/s1/volumes");
 		expect(await screen.findByText("volumes:s1")).toBeInTheDocument();
+
+		renderAt("/servers/s1/compose");
+		expect(await screen.findByText("compose:s1")).toBeInTheDocument();
+
+		renderAt("/servers/s1/proxies");
+		expect(await screen.findByText("proxies:s1")).toBeInTheDocument();
 	});
 
 	it("blocks a role without the resource capability", async () => {
 		setAdmin([]);
 		renderAt("/servers/s1/networks");
+		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+	});
+
+	it("blocks a role without the compose capability", async () => {
+		setAdmin([]);
+		renderAt("/servers/s1/compose");
+		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+	});
+
+	it("blocks a role without the proxies capability", async () => {
+		setAdmin([]);
+		renderAt("/servers/s1/proxies");
 		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
 	});
 });
