@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Server } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
@@ -8,19 +8,14 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { TagSelector } from "@/components/tag-selector";
 import { useUpdateServer } from "@/hooks/use-servers";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import type { ServerRecord } from "@/types/pocketbase";
+
+const DAY_MS = 86_400_000;
 
 interface EditServerDialogProps {
 	open: boolean;
@@ -35,10 +30,34 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 		server.view_scope || "auto",
 	);
 	const [nameError, setNameError] = useState("");
-
 	const updateMut = useUpdateServer();
 
-	const handleSubmit = (e: React.FormEvent) => {
+	const enrolledDays = server.enrolled_at
+		? Math.max(
+				0,
+				Math.floor((new Date().getTime() - new Date(server.enrolled_at).getTime()) / DAY_MS),
+			)
+		: 0;
+	const hasDocker = server.orchestrator !== "none";
+
+	const scopes: { value: ServerRecord["view_scope"]; label: string; sub: string }[] = [
+		{
+			value: "auto",
+			label: "Auto",
+			sub: hasDocker
+				? "Follows what the agent finds. Docker is running here."
+				: "Follows what the agent finds.",
+		},
+		{ value: "both", label: "Both", sub: "Apps, processes and containers" },
+		{ value: "docker", label: "Docker only", sub: "Hides Apps and Processes" },
+		{
+			value: "server",
+			label: "Server apps only",
+			sub: "Hides Containers and Docker storage",
+		},
+	];
+
+	function handleSubmit(e: React.FormEvent) {
 		e.preventDefault();
 
 		const trimmed = name.trim();
@@ -50,26 +69,25 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 
 		updateMut.mutate(
 			{ id: server.id, name: trimmed, description, view_scope: viewScope },
-			{
-				onSuccess: () => onOpenChange(false),
-			},
+			{ onSuccess: () => onOpenChange(false) },
 		);
-	};
+	}
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2">
-						<Server className="h-4 w-4" />
-						Edit Server
-					</DialogTitle>
-					<DialogDescription>Update the server name, description and view scope.</DialogDescription>
+					<DialogTitle>Edit server</DialogTitle>
+					<DialogDescription>
+						Enrolled {enrolledDays} days ago · agent {server.agent_version}
+					</DialogDescription>
 				</DialogHeader>
 
-				<form onSubmit={handleSubmit} className="space-y-4">
-					<div className="space-y-2">
-						<Label htmlFor="server-name">Name *</Label>
+				<form onSubmit={handleSubmit} className="flex flex-col gap-4">
+					<div className="flex flex-col gap-1.5">
+						<label htmlFor="server-name" className="text-[13px] font-medium">
+							Name <span className="text-destructive">*</span>
+						</label>
 						<Input
 							id="server-name"
 							value={name}
@@ -79,11 +97,13 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 							}}
 							placeholder="Server name"
 						/>
-						{nameError && <p className="text-xs text-destructive">{nameError}</p>}
+						{nameError ? <p className="text-xs text-destructive">{nameError}</p> : null}
 					</div>
 
-					<div className="space-y-2">
-						<Label htmlFor="server-description">Description</Label>
+					<div className="flex flex-col gap-1.5">
+						<label htmlFor="server-description" className="text-[13px] font-medium">
+							Description
+						</label>
 						<Textarea
 							id="server-description"
 							value={description}
@@ -93,22 +113,43 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 						/>
 					</div>
 
-					<div className="space-y-2">
-						<Label>View scope</Label>
-						<Select
-							value={viewScope}
-							onValueChange={(value) => setViewScope(value as ServerRecord["view_scope"])}
-						>
-							<SelectTrigger>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="auto">Auto (based on the runtime)</SelectItem>
-								<SelectItem value="server">Server apps only</SelectItem>
-								<SelectItem value="docker">Docker only</SelectItem>
-								<SelectItem value="both">Both</SelectItem>
-							</SelectContent>
-						</Select>
+					<div className="flex flex-col gap-1.5">
+						<span className="text-[13px] font-medium">Tags</span>
+						<TagSelector resourceType="server" resourceId={server.id} />
+					</div>
+
+					<div className="flex flex-col gap-1.5">
+						<span className="text-[13px] font-medium">View scope</span>
+						<p className="text-[12px] text-subtle">Chooses which tabs this server shows.</p>
+						<div role="radiogroup" className="grid grid-cols-2 gap-2">
+							{scopes.map((scope) => {
+								const selected = viewScope === scope.value;
+								return (
+									<button
+										key={scope.value}
+										type="button"
+										role="radio"
+										aria-checked={selected}
+										onClick={() => setViewScope(scope.value)}
+										className={cn(
+											"flex items-start gap-2.5 rounded-lg border p-3 text-left",
+											selected ? "border-primary bg-primary/5" : "border-border",
+										)}
+									>
+										<span
+											className={cn(
+												"mt-0.5 size-4 shrink-0 rounded-full border",
+												selected ? "border-primary bg-primary" : "border-subtle",
+											)}
+										/>
+										<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+											<span className="text-[13px] leading-normal font-medium">{scope.label}</span>
+											<span className="text-[12px] leading-normal text-subtle">{scope.sub}</span>
+										</span>
+									</button>
+								);
+							})}
+						</div>
 					</div>
 
 					<DialogFooter>
@@ -116,7 +157,7 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 							Cancel
 						</Button>
 						<Button type="submit" disabled={updateMut.isPending}>
-							{updateMut.isPending ? "Saving…" : "Save"}
+							Save changes
 						</Button>
 					</DialogFooter>
 				</form>

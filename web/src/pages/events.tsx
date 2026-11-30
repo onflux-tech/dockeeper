@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Activity, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -85,9 +86,10 @@ function EventDetailsCell({ event }: { event: EventRecord }) {
 }
 
 export default function EventsPage() {
+	const [searchParams] = useSearchParams();
 	const [eventType, setEventType] = useState("");
 	const [severity, setSeverity] = useState("");
-	const [serverId, setServerId] = useState("");
+	const [serverId, setServerId] = useState(searchParams.get("server") ?? "");
 	const [offset, setOffset] = useState(0);
 
 	const { data, isLoading } = useEvents({
