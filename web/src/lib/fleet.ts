@@ -49,7 +49,10 @@ export function filterAndSortServers(
 function compareServers(a: ServerRecord, b: ServerRecord, sort: FleetSortKey): number {
 	switch (sort) {
 		case "status":
-			return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) || a.name.localeCompare(b.name);
+			return (
+				(STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9) ||
+				a.name.localeCompare(b.name)
+			);
 		case "cpu":
 			return b.current_cpu - a.current_cpu;
 		case "ram":

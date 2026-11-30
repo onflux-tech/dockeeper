@@ -109,7 +109,9 @@ describe("CascadeDeleteDialog (server)", () => {
 		expect(
 			screen.getByText("If the agent was installed, it keeps running on the host"),
 		).toBeInTheDocument();
-		expect(screen.getByText(/rejected if it tries to enroll again with the global token/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/rejected if it tries to enroll again with the global token/),
+		).toBeInTheDocument();
 		expect(screen.getByText(/systemctl disable --now dockeeper-agent/)).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Docker" }));

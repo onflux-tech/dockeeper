@@ -51,9 +51,10 @@ describe("serverTags", () => {
 	});
 
 	it("parses a legacy JSON string", () => {
-		expect(
-			serverTags(makeServer({ tags: '["prod","web"]' as unknown as string[] })),
-		).toEqual(["prod", "web"]);
+		expect(serverTags(makeServer({ tags: '["prod","web"]' as unknown as string[] }))).toEqual([
+			"prod",
+			"web",
+		]);
 	});
 
 	it("returns an empty list without tags", () => {
@@ -62,9 +63,32 @@ describe("serverTags", () => {
 });
 
 describe("filterAndSortServers", () => {
-	const alpha = makeServer({ id: "s1", name: "alpha", hostname: "a", ip_address: "10.0.0.1", tags: ["prod"], current_cpu: 40 });
-	const beta = makeServer({ id: "s2", name: "beta", hostname: "b", ip_address: "10.0.0.2", tags: ["dev"], status: "offline", current_cpu: 10 });
-	const gamma = makeServer({ id: "s3", name: "gamma", hostname: "g", ip_address: "192.168.1.5", tags: ["prod"], status: "pending", current_cpu: 70 });
+	const alpha = makeServer({
+		id: "s1",
+		name: "alpha",
+		hostname: "a",
+		ip_address: "10.0.0.1",
+		tags: ["prod"],
+		current_cpu: 40,
+	});
+	const beta = makeServer({
+		id: "s2",
+		name: "beta",
+		hostname: "b",
+		ip_address: "10.0.0.2",
+		tags: ["dev"],
+		status: "offline",
+		current_cpu: 10,
+	});
+	const gamma = makeServer({
+		id: "s3",
+		name: "gamma",
+		hostname: "g",
+		ip_address: "192.168.1.5",
+		tags: ["prod"],
+		status: "pending",
+		current_cpu: 70,
+	});
 	const servers = [gamma, alpha, beta];
 
 	it("matches name, hostname and IP", () => {

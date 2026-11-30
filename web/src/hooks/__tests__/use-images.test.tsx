@@ -19,7 +19,15 @@ function jsonResponse(body: unknown) {
 }
 
 const IMAGES = [
-	{ id: "img1", server: "s1", image_id: "nginx:latest", tags: [], size: 10, in_use: true, created_at: "" },
+	{
+		id: "img1",
+		server: "s1",
+		image_id: "nginx:latest",
+		tags: [],
+		size: 10,
+		in_use: true,
+		created_at: "",
+	},
 ];
 
 describe("useImagesList", () => {

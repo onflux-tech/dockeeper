@@ -48,9 +48,7 @@ function renderSheet(initialMode: "named" | "quick" = "named") {
 			<Routes>
 				<Route
 					path="/servers/create"
-					element={
-						<AddServerSheet open onOpenChange={() => {}} initialMode={initialMode} />
-					}
+					element={<AddServerSheet open onOpenChange={() => {}} initialMode={initialMode} />}
 				/>
 				<Route path="/servers/:id" element={<div>server detail</div>} />
 			</Routes>
@@ -67,7 +65,12 @@ function provisionWith(mutate: ReturnType<typeof vi.fn>) {
 }
 
 describe("AddServerSheet", () => {
-	let provision: { mutate: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean; error: Error | null };
+	let provision: {
+		mutate: ReturnType<typeof vi.fn>;
+		isPending: boolean;
+		isError: boolean;
+		error: Error | null;
+	};
 	let update: { mutate: ReturnType<typeof vi.fn>; isPending: boolean };
 	let installScript: {
 		data?: { command: string };
@@ -88,12 +91,10 @@ describe("AddServerSheet", () => {
 		};
 		vi.mocked(useProvisionServer).mockReturnValue(provision as never);
 		vi.mocked(useUpdateServer).mockReturnValue(update as never);
-		vi.mocked(useInstallScript).mockImplementation(
-			((_id: string, mode: "binary" | "docker") => ({
-				...installScript,
-				data: { command: mode === "docker" ? DOCKER_COMMAND : NAMED_COMMAND },
-			})) as never,
-		);
+		vi.mocked(useInstallScript).mockImplementation(((_id: string, mode: "binary" | "docker") => ({
+			...installScript,
+			data: { command: mode === "docker" ? DOCKER_COMMAND : NAMED_COMMAND },
+		})) as never);
 		vi.mocked(useQuickInstallCommand).mockReturnValue({
 			data: { command: QUICK_COMMAND },
 			isLoading: false,
@@ -179,7 +180,8 @@ describe("AddServerSheet", () => {
 		});
 		const copy = screen.getByRole("button", { name: "Copy" });
 		fireEvent.click(copy);
-		expect(writeText).toHaveBeenCalledWith(NAMED_COMMAND);	});
+		expect(writeText).toHaveBeenCalledWith(NAMED_COMMAND);
+	});
 
 	it("switches the install mode to Docker", async () => {
 		const user = userEvent.setup();
@@ -268,9 +270,7 @@ describe("AddServerSheet", () => {
 		expect(screen.getByText(/One command for any number of servers/)).toBeInTheDocument();
 		expect(screen.getByText(/token=••••••••/)).toBeInTheDocument();
 		expect(screen.getByText("Anyone with this command can enroll a server")).toBeInTheDocument();
-		expect(
-			screen.getByText(/The global token is rejected for its hostname/),
-		).toBeInTheDocument();
+		expect(screen.getByText(/The global token is rejected for its hostname/)).toBeInTheDocument();
 		expect(screen.getByText("When to use which")).toBeInTheDocument();
 		expect(screen.queryByText(/Open Settings › System/)).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Create server" })).not.toBeInTheDocument();

@@ -1,7 +1,13 @@
 import { Link } from "react-router";
 import { useHasCapability } from "@/hooks/use-permissions";
 
-export type FleetTabKey = "servers" | "containers" | "apps" | "images" | "health-checks" | "backups";
+export type FleetTabKey =
+	| "servers"
+	| "containers"
+	| "apps"
+	| "images"
+	| "health-checks"
+	| "backups";
 
 export interface FleetTabCounts {
 	servers?: number;
@@ -26,12 +32,42 @@ export function FleetTabs({ active, counts }: FleetTabsProps) {
 	const canViewBackups = useHasCapability("backups.view");
 
 	const tabs = [
-		{ key: "servers", label: "Servers", href: "/servers", count: counts.servers, allowed: canViewServers },
-		{ key: "containers", label: "Containers", href: "/containers", count: counts.containers, allowed: canViewContainers },
+		{
+			key: "servers",
+			label: "Servers",
+			href: "/servers",
+			count: counts.servers,
+			allowed: canViewServers,
+		},
+		{
+			key: "containers",
+			label: "Containers",
+			href: "/containers",
+			count: counts.containers,
+			allowed: canViewContainers,
+		},
 		{ key: "apps", label: "Apps", href: "/apps", count: counts.apps, allowed: canViewApps },
-		{ key: "images", label: "Images", href: "/images", count: counts.images, allowed: canViewImages },
-		{ key: "health-checks", label: "Health checks", href: "/health-checks", count: counts.healthChecks, allowed: canViewHealth },
-		{ key: "backups", label: "Backups", href: "/backups", count: counts.backups, allowed: canViewBackups },
+		{
+			key: "images",
+			label: "Images",
+			href: "/images",
+			count: counts.images,
+			allowed: canViewImages,
+		},
+		{
+			key: "health-checks",
+			label: "Health checks",
+			href: "/health-checks",
+			count: counts.healthChecks,
+			allowed: canViewHealth,
+		},
+		{
+			key: "backups",
+			label: "Backups",
+			href: "/backups",
+			count: counts.backups,
+			allowed: canViewBackups,
+		},
 	];
 
 	return (

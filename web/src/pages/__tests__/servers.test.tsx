@@ -88,7 +88,13 @@ describe("ServersPage", () => {
 		vi.mocked(useHasCapability).mockReturnValue(true);
 		vi.mocked(useServers).mockReturnValue(serversQuery() as never);
 		vi.mocked(useContainerSummary).mockReturnValue({
-			data: { total: 428, running: 400, stopped: 28, by_server: { s1: 128 }, server_by_container: {} },
+			data: {
+				total: 428,
+				running: 400,
+				stopped: 28,
+				by_server: { s1: 128 },
+				server_by_container: {},
+			},
 		} as never);
 		vi.mocked(useHostAppSummary).mockReturnValue({
 			data: { total: 90, by_server: { s1: 4 } },
@@ -131,7 +137,9 @@ describe("ServersPage", () => {
 		expect(screen.getByText("128 containers")).toBeInTheDocument();
 		expect(screen.getByText("6.6%")).toBeInTheDocument();
 		expect(screen.getByText("510d")).toBeInTheDocument();
-		expect(screen.getByText("All 1 agents match the manager version (0.10.0).")).toBeInTheDocument();
+		expect(
+			screen.getByText("All 1 agents match the manager version (0.10.0)."),
+		).toBeInTheDocument();
 		expect(screen.getAllByRole("button", { name: /Add server/i }).length).toBeGreaterThan(0);
 	});
 
@@ -171,7 +179,9 @@ describe("ServersPage", () => {
 		renderPage();
 
 		expect(screen.getByText("Couldn't load servers")).toBeInTheDocument();
-		expect(screen.getByText("Tried 2 times · live updates resume on their own")).toBeInTheDocument();
+		expect(
+			screen.getByText("Tried 2 times · live updates resume on their own"),
+		).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: /Retry/i }));
 		expect(refetch).toHaveBeenCalled();
