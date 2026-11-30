@@ -25,7 +25,6 @@ const AlertsPage = lazy(() => import("@/pages/alerts"));
 const BackupsPage = lazy(() => import("@/pages/backups"));
 const SettingsPage = lazy(() => import("@/pages/settings"));
 const ProxiesPage = lazy(() => import("@/pages/proxies"));
-const ServerCreatePage = lazy(() => import("@/pages/server-create"));
 const AuditLogsPage = lazy(() => import("@/pages/audit-logs"));
 const UsersPage = lazy(() => import("@/pages/users"));
 const EventsPage = lazy(() => import("@/pages/events"));
@@ -75,7 +74,7 @@ function App() {
 								path="servers/create"
 								element={
 									<Cap cap="servers.manage">
-										<ServerCreatePage />
+										<ServersPage />
 									</Cap>
 								}
 							/>

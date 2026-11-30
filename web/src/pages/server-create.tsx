@@ -1,259 +1,606 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
-	ArrowLeft,
-	ArrowRight,
+	Archive,
+	ArrowUpRight,
 	Check,
+	ChevronDown,
+	CircleCheck,
+	Container,
 	Copy,
-	Loader2,
-	Monitor,
+	KeyRound,
+	LoaderCircle,
 	Server,
+	ShieldCheck,
+	Tag,
 	Terminal,
+	X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useProvisionServer, useInstallScript } from "@/hooks/use-servers";
+import {
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetTitle,
+} from "@/components/ui/sheet";
+import { useHasCapability } from "@/hooks/use-permissions";
+import {
+	useInstallScript,
+	useProvisionServer,
+	useQuickInstallCommand,
+	useServers,
+	useUpdateServer,
+} from "@/hooks/use-servers";
+import { connectionFacts, formatElapsed, maskCommand } from "@/lib/fleet";
 
-type Step = 0 | 1 | 2;
-type Mode = "docker" | "binary";
+type SheetMode = "named" | "quick";
+type InstallMode = "binary" | "docker";
 
-const STEPS = [
-	{ label: "Server Info" },
-	{ label: "Installation Method" },
-	{ label: "Install Agent" },
-];
+export interface AddServerSheetProps {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	initialMode?: SheetMode;
+}
 
-export default function ServerCreatePage() {
+export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: AddServerSheetProps) {
 	const navigate = useNavigate();
-	const [step, setStep] = useState<Step>(0);
+	const canViewSettings = useHasCapability("settings.view");
+
+	const [mode, setMode] = useState<SheetMode>(initialMode);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
-	const [mode, setMode] = useState<Mode>("docker");
-	const [serverId, setServerId] = useState("");
+	const [serverID, setServerID] = useState("");
+	const [provisionedName, setProvisionedName] = useState("");
+	const [installMode, setInstallMode] = useState<InstallMode>("binary");
+	const [editing, setEditing] = useState(false);
+	const [editName, setEditName] = useState("");
+	const [editDescription, setEditDescription] = useState("");
+	const [editError, setEditError] = useState("");
 	const [copied, setCopied] = useState(false);
+	const [elapsed, setElapsed] = useState(0);
 
 	const provision = useProvisionServer();
-	const { data: scriptData, isLoading: scriptLoading } = useInstallScript(serverId, mode);
+	const updateServer = useUpdateServer();
+	const installScript = useInstallScript(serverID, installMode);
+	const quickInstall = useQuickInstallCommand();
+	const serversQuery = useServers(!!serverID, 3000);
 
-	const handleProvision = () => {
+	const provisioned = serversQuery.data?.find((server) => server.id === serverID);
+	const connected = provisioned?.status === "online";
+
+	useEffect(() => {
+		if (!serverID || connected) return;
+		const startedAt = Date.now();
+		setElapsed(0);
+		const timer = setInterval(() => {
+			setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+		}, 1000);
+		return () => clearInterval(timer);
+	}, [serverID, connected]);
+
+	useEffect(() => {
+		setMode(initialMode);
+	}, [initialMode]);
+
+	function copyCommand(command: string | undefined) {
+		if (!command) return;
+		void navigator.clipboard.writeText(command).then(() => {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 2000);
+		});
+	}
+
+	function handleProvision() {
+		const trimmed = name.trim();
+		if (!trimmed) return;
 		provision.mutate(
-			{ name: name.trim(), description: description.trim() },
+			{ name: trimmed, description: description.trim() },
 			{
 				onSuccess: (data) => {
-					setServerId(data.id);
-					setStep(1);
+					setServerID(data.id);
+					setProvisionedName(data.name || trimmed);
 				},
 			},
 		);
-	};
+	}
 
-	const handleCopy = async () => {
-		if (!scriptData?.command) return;
-		await navigator.clipboard.writeText(scriptData.command);
-		setCopied(true);
-		setTimeout(() => setCopied(false), 2000);
-	};
+	function startEditing() {
+		setEditName(provisionedName);
+		setEditDescription(description);
+		setEditError("");
+		setEditing(true);
+	}
+
+	function saveEdit() {
+		const trimmed = editName.trim();
+		if (!trimmed) return;
+		updateServer.mutate(
+			{
+				id: serverID,
+				name: trimmed,
+				description: editDescription.trim(),
+				view_scope: provisioned?.view_scope ?? "auto",
+			},
+			{
+				onSuccess: (data) => {
+					setProvisionedName(data.name);
+					setDescription(data.description);
+					setEditing(false);
+				},
+				onError: (error) => setEditError(error.message),
+			},
+		);
+	}
+
+	const displayName = provisionedName || name.trim() || "this server";
+	const namedCommand = installScript.data?.command;
+	const quickCommand = quickInstall.data?.command;
 
 	return (
-		<div className="flex flex-col gap-6">
-			{/* Header */}
-			<div className="flex items-center gap-3">
-				<Button variant="ghost" size="icon" asChild>
-					<Link to="/servers">
-						<ArrowLeft className="h-4 w-4" />
-					</Link>
-				</Button>
-				<div className="flex items-center gap-2">
-					<Server className="h-5 w-5 text-muted-foreground" />
-					<h1 className="text-2xl font-semibold">Add Server</h1>
-				</div>
-			</div>
+		<Sheet open={open} onOpenChange={onOpenChange}>
+			<SheetContent
+				showCloseButton={false}
+				className="w-full gap-0 border-l border-border bg-card p-0 shadow-[-16px_0_48px_#00000099] sm:max-w-[640px]"
+			>
+				<SheetTitle className="sr-only">Add server</SheetTitle>
+				<SheetDescription className="sr-only">
+					Install the Dockeeper agent on a new server.
+				</SheetDescription>
 
-			{/* Step Indicator */}
-			<nav aria-label="Wizard steps" className="flex items-center gap-1 overflow-x-auto pb-2">
-				{STEPS.map((s, i) => {
-					const isCompleted = i < step;
-					const isCurrent = i === step;
-
-					return (
+				<div className="flex h-[63.5px] shrink-0 flex-wrap items-center gap-3 border-b border-border px-6">
+					<span className="flex size-8 items-center justify-center rounded-lg border border-border bg-secondary">
+						<Server className="size-4" />
+					</span>
+					<span className="text-[18px] font-semibold">Add server</span>
+					<span className="flex-1" />
+					<div className="flex gap-0.5 rounded-lg border border-border bg-background p-0.5">
 						<button
-							key={s.label}
 							type="button"
-							onClick={() => {
-								if (i <= step) setStep(i as Step);
-							}}
-							className={cn(
-								"flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors",
-								isCurrent && "bg-primary text-primary-foreground",
-								isCompleted && "text-primary hover:bg-accent",
-								!isCurrent && !isCompleted && "text-muted-foreground hover:bg-accent",
-							)}
+							onClick={() => setMode("named")}
+							className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
+								mode === "named" ? "bg-secondary text-foreground" : "text-muted-foreground"
+							}`}
 						>
-							<span
-								className={cn(
-									"flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium",
-									isCurrent && "bg-primary-foreground text-primary",
-									isCompleted && "bg-primary text-primary-foreground",
-									!isCurrent && !isCompleted && "border border-muted-foreground/40",
-								)}
-							>
-								{isCompleted ? <Check className="h-3.5 w-3.5" /> : i + 1}
-							</span>
-							<span className="hidden sm:inline">{s.label}</span>
+							Name it first
 						</button>
-					);
-				})}
-			</nav>
+						<button
+							type="button"
+							onClick={() => setMode("quick")}
+							className={`h-7 rounded-md px-2.5 text-[12px] font-medium ${
+								mode === "quick" ? "bg-secondary text-foreground" : "text-muted-foreground"
+							}`}
+						>
+							Quick install
+						</button>
+					</div>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Close"
+						onClick={() => onOpenChange(false)}
+					>
+						<X className="size-[18px]" />
+					</Button>
+				</div>
 
-			{/* Card */}
-			<Card>
-				<CardHeader>
-					<CardTitle>{STEPS[step].label}</CardTitle>
-					<CardDescription>
-						Step {step + 1} of {STEPS.length}
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					{/* Step 1: Name + Description */}
-					{step === 0 && (
-						<div className="space-y-4 max-w-md">
-							<div className="space-y-2">
-								<Label htmlFor="server-name">Server Name</Label>
-								<Input
-									id="server-name"
-									placeholder="e.g. production-web-01"
-									value={name}
-									onChange={(e) => setName(e.target.value)}
-									autoFocus
-								/>
+				{mode === "quick" ? (
+					<>
+						<div className="flex flex-1 flex-col gap-[18px] overflow-y-auto p-6">
+							<p className="text-[13px] leading-5 text-muted-foreground">
+								One command for any number of servers. Each one enrolls with the global enrollment
+								token and shows up under its hostname. Rename it afterwards.
+							</p>
+
+							<CommandBlock
+								command={quickCommand}
+								loading={quickInstall.isLoading}
+								error={quickInstall.isError ? "Couldn't load the install command." : ""}
+								onRetry={() => void quickInstall.refetch()}
+								copied={copied}
+								onCopy={() => copyCommand(quickCommand)}
+							/>
+
+							<Needs />
+
+							<div className="flex items-start gap-2.5 rounded-[10px] border border-border bg-background px-3.5 py-3">
+								<KeyRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+								<div className="flex flex-1 flex-col gap-1">
+									<span className="text-[13px] font-semibold">
+										Anyone with this command can enroll a server
+									</span>
+									<p className="text-[12px] leading-[17px] text-muted-foreground">
+										Share it like a password. Rotate the token in Settings › System to stop old
+										commands from enrolling new servers.
+									</p>
+									{canViewSettings && (
+										<Link
+											to="/settings?tab=system"
+											className="flex w-fit items-center gap-1.5 text-[12px] font-medium text-primary"
+										>
+											Open Settings › System
+											<ArrowUpRight className="size-3" />
+										</Link>
+									)}
+								</div>
 							</div>
-							<div className="space-y-2">
-								<Label htmlFor="server-desc">
-									Description <span className="text-muted-foreground">(optional)</span>
-								</Label>
-								<Input
-									id="server-desc"
-									placeholder="e.g. Main web server"
-									value={description}
-									onChange={(e) => setDescription(e.target.value)}
-								/>
+
+							<p className="text-[12px] leading-[17px] text-subtle">
+								Deleted a server before? The global token is rejected for its hostname until you
+								add it with Name it first.
+							</p>
+
+							<div className="flex flex-col gap-2">
+								<span className="text-[12px] font-medium text-subtle">When to use which</span>
+								<div className="flex gap-2.5 text-[12px]">
+									<span className="w-[110px] shrink-0 font-medium">Name it first</span>
+									<span className="text-muted-foreground">
+										one server, named before it connects, with its own token
+									</span>
+								</div>
+								<div className="flex gap-2.5 text-[12px]">
+									<span className="w-[110px] shrink-0 font-medium">Quick install</span>
+									<span className="text-muted-foreground">
+										many servers at once, named by hostname, one shared token
+									</span>
+								</div>
 							</div>
 						</div>
-					)}
 
-					{/* Step 2: Choose method */}
-					{step === 1 && (
-						<div className="grid gap-3 max-w-lg">
-							<button
-								type="button"
-								className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-colors hover:bg-accent ${
-									mode === "docker" ? "border-primary bg-accent" : ""
-								}`}
-								onClick={() => setMode("docker")}
-							>
-								<Monitor className="h-5 w-5 shrink-0 text-muted-foreground" />
-								<div>
-									<p className="font-medium">Docker</p>
-									<p className="text-sm text-muted-foreground">
-										Run agent as a Docker container. Requires Docker installed.
-									</p>
-								</div>
-							</button>
-							<button
-								type="button"
-								className={`flex items-center gap-3 rounded-lg border p-4 text-left transition-colors hover:bg-accent ${
-									mode === "binary" ? "border-primary bg-accent" : ""
-								}`}
-								onClick={() => setMode("binary")}
-							>
-								<Terminal className="h-5 w-5 shrink-0 text-muted-foreground" />
-								<div>
-									<p className="font-medium">Install Script</p>
-									<p className="text-sm text-muted-foreground">
-										Download binary and install as systemd service.
-									</p>
-								</div>
-							</button>
+						<div className="flex h-[63.5px] shrink-0 items-center justify-end gap-2.5 border-t border-border px-6">
+							<Button variant="ghost" className="h-9 px-3.5" onClick={() => onOpenChange(false)}>
+								Close
+							</Button>
 						</div>
-					)}
-
-					{/* Step 3: Install command */}
-					{step === 2 && (
-						<div className="space-y-4">
-							{scriptLoading ? (
-								<div className="flex items-center justify-center py-8">
-									<Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+					</>
+				) : (
+					<>
+						<div className="flex flex-1 flex-col overflow-y-auto px-6 py-2">
+							{!serverID ? (
+								<div className="flex flex-col gap-4 py-4">
+									<div className="flex flex-col gap-2">
+										<Label htmlFor="server-name">Server name</Label>
+										<Input
+											id="server-name"
+											value={name}
+											onChange={(event) => setName(event.target.value)}
+											placeholder="e.g. edge-01"
+											autoFocus
+										/>
+									</div>
+									<div className="flex flex-col gap-2">
+										<Label htmlFor="server-description">
+											Description <span className="font-normal text-muted-foreground">(optional)</span>
+										</Label>
+										<Input
+											id="server-description"
+											value={description}
+											onChange={(event) => setDescription(event.target.value)}
+											placeholder="e.g. Edge proxy in São Paulo"
+										/>
+									</div>
+									{provision.isError && (
+										<p className="text-[12px] text-destructive">{provision.error?.message}</p>
+									)}
 								</div>
 							) : (
 								<>
-									<div className="flex items-center gap-2">
-										<Badge variant="secondary">{mode === "docker" ? "Docker" : "Binary"}</Badge>
-										<span className="text-sm text-muted-foreground">
-											Run this command on your target server:
-										</span>
-									</div>
-									<div className="relative">
-										<pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-sm leading-relaxed">
-											{scriptData?.command ?? ""}
-										</pre>
-										<Button
-											variant="ghost"
-											size="icon"
-											className="absolute top-2 right-2 h-7 w-7"
-											onClick={handleCopy}
-										>
-											{copied ? (
-												<Check className="h-3.5 w-3.5 text-success" />
-											) : (
-												<Copy className="h-3.5 w-3.5" />
+									<StepShell done={!editing}>
+										<div className="flex w-full items-center gap-2">
+											<span className="text-[14px] font-semibold">Name</span>
+											<span className="flex-1" />
+											{!editing && (
+												<button
+													type="button"
+													className="text-[12px] font-medium text-primary"
+													onClick={startEditing}
+												>
+													Edit
+												</button>
 											)}
-										</Button>
-									</div>
-									<p className="text-xs text-muted-foreground">
-										The server will appear as <strong>online</strong> once the agent connects
-										successfully.
-									</p>
+										</div>
+										{editing ? (
+											<div className="flex w-full flex-col gap-3">
+												<Input
+													value={editName}
+													onChange={(event) => setEditName(event.target.value)}
+													aria-label="Server name"
+												/>
+												<Input
+													value={editDescription}
+													onChange={(event) => setEditDescription(event.target.value)}
+													aria-label="Description"
+												/>
+												{editError && <p className="text-[12px] text-destructive">{editError}</p>}
+												<div className="flex gap-2">
+													<Button
+														variant="ghost"
+														size="sm"
+														onClick={() => setEditing(false)}
+														className="h-8 px-3 text-[12px]"
+													>
+														Cancel
+													</Button>
+													<Button
+														size="sm"
+														onClick={saveEdit}
+														disabled={!editName.trim() || updateServer.isPending}
+														className="h-8 px-3 text-[12px]"
+													>
+														Save
+													</Button>
+												</div>
+											</div>
+										) : (
+											<div className="flex items-center gap-2">
+												<span className="font-mono text-[13px] font-medium">{provisionedName}</span>
+												{description && (
+													<span className="text-[13px] text-muted-foreground">· {description}</span>
+												)}
+											</div>
+										)}
+									</StepShell>
+
+									<StepShell done>
+										<span className="text-[14px] font-semibold">How the agent runs</span>
+										<div className="flex w-full flex-col gap-2.5 sm:flex-row">
+											<InstallOption
+												selected={installMode === "binary"}
+												title="Install script"
+												description="Binary and a systemd service. Sees containers and host apps (systemd, PM2)."
+												icon={Terminal}
+												onSelect={() => setInstallMode("binary")}
+											/>
+											<InstallOption
+												selected={installMode === "docker"}
+												title="Docker container"
+												description="Runs beside your containers with the Docker socket read-only. Host apps aren't visible from inside it."
+												icon={Container}
+												onSelect={() => setInstallMode("docker")}
+											/>
+										</div>
+									</StepShell>
+
+									<StepShell done>
+										<span className="text-[14px] font-semibold">Run this on {displayName}</span>
+										<CommandBlock
+											command={namedCommand}
+											loading={installScript.isLoading}
+											error={installScript.isError ? "Couldn't load the install command." : ""}
+											onRetry={() => void installScript.refetch()}
+											copied={copied}
+											onCopy={() => copyCommand(namedCommand)}
+										/>
+										<Needs />
+									</StepShell>
+
+									<StepShell done={connected} pending={!connected}>
+										<div className="flex w-full items-center gap-2">
+											<span className="text-[14px] font-semibold">
+												{connected ? `${displayName} connected` : `${displayName} is pending`}
+											</span>
+											<span className="flex-1" />
+											<span className="font-mono text-[12px] text-subtle">
+												{connected ? `after ${formatElapsed(elapsed)}` : formatElapsed(elapsed)}
+											</span>
+										</div>
+
+										{connected ? (
+											<div className="flex w-full items-center gap-3 rounded-[10px] border border-primary/25 bg-primary/[0.06] px-3.5 py-3">
+												<CircleCheck className="size-4 shrink-0 text-primary" />
+												<div className="flex flex-col gap-0.5">
+													<span className="text-[13px] font-semibold">{displayName} is online</span>
+													<span className="text-[12px] leading-[17px] text-muted-foreground">
+														{provisioned ? connectionFacts(provisioned) : "—"}
+													</span>
+												</div>
+											</div>
+										) : (
+											<div className="flex w-full items-center gap-3 rounded-[10px] border border-border bg-background px-3.5 py-3">
+												<LoaderCircle className="size-4 shrink-0 animate-spin" />
+												<div className="flex flex-1 flex-col gap-0.5">
+													<span className="text-[13px] font-semibold">{displayName} is pending</span>
+													<span className="text-[12px] leading-[17px] text-muted-foreground">
+														This updates by itself. You can close the sheet; {displayName} stays
+														pending in the list until the agent connects.
+													</span>
+												</div>
+											</div>
+										)}
+
+										{connected ? (
+											<div className="flex w-full flex-col gap-2">
+												<span className="text-[12px] font-medium text-subtle">Next</span>
+												<Link
+													to={`/servers/${serverID}`}
+													className="flex items-center gap-2 text-[12px] text-primary"
+												>
+													<Tag className="size-[13px]" />
+													Add tags so you can filter it in lists
+												</Link>
+												<Link to="/backups" className="flex items-center gap-2 text-[12px] text-primary">
+													<Archive className="size-[13px]" />
+													Set up backups for its volumes or apps
+												</Link>
+											</div>
+										) : (
+											<div className="flex w-full flex-col gap-2">
+												<span className="flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+													<ChevronDown className="size-[13px]" />
+													Not connecting?
+												</span>
+												<span className="pl-[19px] text-[12px] text-muted-foreground">
+													· Check that {displayName} reaches the manager on port 50051.
+												</span>
+												<span className="pl-[19px] text-[12px] text-muted-foreground">
+													· Follow the agent log:{" "}
+													{installMode === "docker"
+														? "docker logs -f dockeeper-agent"
+														: "journalctl -u dockeeper-agent -f"}
+												</span>
+											</div>
+										)}
+									</StepShell>
 								</>
 							)}
 						</div>
-					)}
-				</CardContent>
-			</Card>
 
-			{/* Navigation */}
-			<div className="flex items-center justify-between">
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => {
-						if (step === 0) navigate("/servers");
-						else setStep((step - 1) as Step);
-					}}
-					disabled={step === 0}
-				>
-					<ArrowLeft className="mr-1.5 h-4 w-4" />
-					Back
-				</Button>
-
-				{step === 2 ? (
-					<Button onClick={() => navigate("/servers")}>Done</Button>
-				) : step === 0 ? (
-					<Button onClick={handleProvision} disabled={!name.trim() || provision.isPending}>
-						{provision.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
-						Next
-						<ArrowRight className="ml-1.5 h-4 w-4" />
-					</Button>
-				) : (
-					<Button onClick={() => setStep(2)}>
-						Next
-						<ArrowRight className="ml-1.5 h-4 w-4" />
-					</Button>
+						<div className="flex h-[63.5px] shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-border px-6">
+							<Button variant="ghost" className="h-9 px-3.5" onClick={() => onOpenChange(false)}>
+								Close
+							</Button>
+							{!serverID ? (
+								<Button
+									className="h-9 px-3.5"
+									onClick={handleProvision}
+									disabled={!name.trim() || provision.isPending}
+								>
+									{provision.isPending && <LoaderCircle className="size-4 animate-spin" />}
+									Create server
+								</Button>
+							) : (
+								<Button
+									className="h-9 px-3.5"
+									disabled={!connected}
+									onClick={() => navigate(`/servers/${serverID}`, { replace: true })}
+								>
+									Open {displayName}
+								</Button>
+							)}
+						</div>
+					</>
 				)}
+			</SheetContent>
+		</Sheet>
+	);
+}
+
+function StepShell({
+	done,
+	pending = false,
+	children,
+}: {
+	done: boolean;
+	pending?: boolean;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="flex gap-3.5 border-b border-border py-4 last:border-b-0">
+			<span
+				className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+					done
+						? "bg-primary text-primary-foreground"
+						: pending
+							? "border-2 border-primary text-primary"
+							: "border border-border text-muted-foreground"
+				}`}
+			>
+				{done ? <Check className="size-[13px]" /> : pending ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+			</span>
+			<div className="flex min-w-0 flex-1 flex-col gap-3">{children}</div>
+		</div>
+	);
+}
+
+function InstallOption({
+	selected,
+	title,
+	description,
+	icon: Icon,
+	onSelect,
+}: {
+	selected: boolean;
+	title: string;
+	description: string;
+	icon: typeof Terminal;
+	onSelect: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onSelect}
+			className={`flex flex-1 flex-col gap-1.5 rounded-[10px] p-3 text-left ${
+				selected ? "border-[1.5px] border-primary bg-primary/12" : "border border-border"
+			}`}
+		>
+			<span className="flex w-full items-center gap-2">
+				<Icon className="size-[15px]" />
+				<span className="text-[13px] font-semibold">{title}</span>
+				<span className="flex-1" />
+				<span
+					className={`flex size-4 items-center justify-center rounded-full border-2 ${
+						selected ? "border-primary" : "border-muted-foreground"
+					}`}
+				>
+					{selected && <span className="size-2 rounded-full bg-primary" />}
+				</span>
+			</span>
+			<span className="text-[12px] leading-[17px] text-muted-foreground">{description}</span>
+		</button>
+	);
+}
+
+function CommandBlock({
+	command,
+	loading,
+	error,
+	onRetry,
+	copied,
+	onCopy,
+}: {
+	command?: string;
+	loading: boolean;
+	error: string;
+	onRetry: () => void;
+	copied: boolean;
+	onCopy: () => void;
+}) {
+	if (loading) {
+		return (
+			<div className="flex items-center justify-center rounded-lg border border-border bg-background p-4">
+				<LoaderCircle className="size-4 animate-spin text-muted-foreground" />
 			</div>
+		);
+	}
+
+	if (error) {
+		return (
+			<div className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/[0.08] p-3">
+				<span className="text-[12px] text-destructive">{error}</span>
+				<Button variant="secondary" size="sm" className="w-fit" onClick={onRetry}>
+					Retry
+				</Button>
+			</div>
+		);
+	}
+
+	if (!command) return null;
+
+	return (
+		<div className="flex items-start gap-2.5 rounded-lg border border-border bg-background p-3 pl-3.5">
+			<code className="min-w-0 flex-1 whitespace-pre-wrap font-mono text-[12px] leading-[18px]">
+				{maskCommand(command)}
+			</code>
+			<Button variant="secondary" size="sm" className="h-[30px] gap-2 px-3.5" onClick={onCopy}>
+				{copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+				{copied ? "Copied" : "Copy"}
+			</Button>
+		</div>
+	);
+}
+
+function Needs() {
+	return (
+		<div className="flex w-full flex-col gap-2 text-[12px] text-subtle sm:flex-row sm:gap-4">
+			<span className="flex items-center gap-1.5">
+				<ShieldCheck className="size-3" />
+				Token hidden here, included when copied
+			</span>
+			<span className="flex items-center gap-1.5">
+				<ArrowUpRight className="size-3" />
+				Needs sudo and outbound TCP to :50051
+			</span>
 		</div>
 	);
 }

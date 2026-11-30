@@ -114,7 +114,7 @@ export function FirstRun({ checklist, canManageServers }: FirstRunProps) {
 									</Link>
 								</Button>
 								<Button variant="ghost" asChild>
-									<Link to="/servers">
+									<Link to="/servers/create?mode=quick">
 										<Terminal aria-hidden />
 										Quick install
 									</Link>
