@@ -130,6 +130,18 @@ describe("server resource routes", () => {
 		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
 	});
 
+	it("renders the servers page on the create route for a manager", async () => {
+		setAdmin(["servers.manage"]);
+		renderAt("/servers/create");
+		expect(await screen.findByText("servers-page")).toBeInTheDocument();
+	});
+
+	it("blocks the create route without servers.manage", async () => {
+		setAdmin(["servers.view"]);
+		renderAt("/servers/create");
+		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+	});
+
 	it("remounts proxies when only the query changes", async () => {
 		const user = userEvent.setup();
 		renderAt("/servers/s1/proxies?search=db");

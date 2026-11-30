@@ -137,9 +137,7 @@ describe("ServersPage", () => {
 		expect(screen.getByText("128 containers")).toBeInTheDocument();
 		expect(screen.getByText("6.6%")).toBeInTheDocument();
 		expect(screen.getByText("510d")).toBeInTheDocument();
-		expect(
-			screen.getByText("All 1 agents match the manager version (0.10.0)."),
-		).toBeInTheDocument();
+		expect(screen.getByText("The agent matches the manager version (0.10.0).")).toBeInTheDocument();
 		expect(screen.getAllByRole("button", { name: /Add server/i }).length).toBeGreaterThan(0);
 	});
 
@@ -238,6 +236,15 @@ describe("ServersPage", () => {
 		renderPage();
 
 		expect(screen.getByText("0 containers")).toBeInTheDocument();
+	});
+
+	it("renders a zero metric for an online server", () => {
+		vi.mocked(useServers).mockReturnValue(
+			serversQuery({ data: [makeServer({ current_cpu: 0 })] }) as never,
+		);
+		renderPage();
+
+		expect(screen.getByText("0.0%")).toBeInTheDocument();
 	});
 
 	it("filters by tag", () => {

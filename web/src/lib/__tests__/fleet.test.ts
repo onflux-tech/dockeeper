@@ -160,6 +160,12 @@ describe("agentVersionNote", () => {
 		);
 	});
 
+	it("uses the singular for a single matching agent", () => {
+		expect(agentVersionNote([makeServer()], "0.10.0")).toBe(
+			"The agent matches the manager version (0.10.0).",
+		);
+	});
+
 	it("reports a partial match", () => {
 		expect(
 			agentVersionNote(
@@ -181,6 +187,9 @@ describe("maskCommand", () => {
 			"curl https://m.test/i?token=•••••••• | sudo bash",
 		);
 		expect(maskCommand("agent install --token=abc123")).toBe("agent install --token=••••••••");
+		expect(maskCommand("curl 'https://m.test/i?token=abc123' | sudo bash")).toBe(
+			"curl 'https://m.test/i?token=••••••••' | sudo bash",
+		);
 	});
 
 	it("keeps a command without a token", () => {

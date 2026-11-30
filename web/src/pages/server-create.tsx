@@ -59,7 +59,7 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 	const provision = useProvisionServer();
 	const updateServer = useUpdateServer();
 	const installScript = useInstallScript(serverID, installMode);
-	const quickInstall = useQuickInstallCommand();
+	const quickInstall = useQuickInstallCommand(mode === "quick");
 	const serversQuery = useServers(!!serverID, 3000);
 
 	const provisioned = serversQuery.data?.find((server) => server.id === serverID);
@@ -144,7 +144,7 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 					Install the Dockeeper agent on a new server.
 				</SheetDescription>
 
-				<div className="flex h-[63.5px] shrink-0 flex-wrap items-center gap-3 border-b border-border px-6">
+				<div className="flex min-h-[63.5px] shrink-0 flex-wrap items-center gap-3 border-b border-border px-6 py-2">
 					<span className="flex size-8 items-center justify-center rounded-lg border border-border bg-secondary">
 						<Server className="size-4" />
 					</span>

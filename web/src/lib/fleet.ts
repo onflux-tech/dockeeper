@@ -116,7 +116,10 @@ export function agentVersionNote(servers: ServerRecord[], managerVersion?: strin
 	if (devNames.length > 0) {
 		summary = `${matching} agents match the manager version (${target}).`;
 	} else if (matching === servers.length) {
-		summary = `All ${servers.length} agents match the manager version (${target}).`;
+		summary =
+			servers.length === 1
+				? `The agent matches the manager version (${target}).`
+				: `All ${servers.length} agents match the manager version (${target}).`;
 	} else {
 		summary = `${matching} of ${servers.length} agents match the manager version (${target}).`;
 	}
@@ -131,7 +134,7 @@ export function agentVersionNote(servers: ServerRecord[], managerVersion?: strin
 }
 
 export function maskCommand(command: string): string {
-	return command.replace(/((?:--?)?token=)(\S+)/g, "$1••••••••");
+	return command.replace(/((?:--?)?token=)([^\s'"]+)/g, "$1••••••••");
 }
 
 export function compactNumber(value: number): string {

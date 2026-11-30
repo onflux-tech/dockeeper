@@ -100,12 +100,13 @@ export function useUpdateServer() {
 	});
 }
 
-export function useQuickInstallCommand() {
+export function useQuickInstallCommand(enabled = true) {
 	return useQuery<{ command: string }>({
 		queryKey: ["quick-install-command"],
 		queryFn: () =>
 			fetchJson("/api/dk/servers/quick-install", {
 				headers: authHeaders(),
 			}),
+		enabled,
 	});
 }
