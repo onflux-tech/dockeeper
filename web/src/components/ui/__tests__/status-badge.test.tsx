@@ -11,7 +11,7 @@ describe("StatusBadge", () => {
 	] as const)("renders the %s status", (status, label) => {
 		const { container } = render(<StatusBadge status={status} />);
 
-		expect(screen.getByText(label)).toBeInTheDocument();
+		expect(screen.getByText(label)).toHaveAttribute("data-variant", status);
 		expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 	});
 });
