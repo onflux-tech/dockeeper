@@ -88,10 +88,7 @@ function breadcrumbFor(
 					{ label: "Settings", href: "/settings" },
 					{ label },
 				]
-			: [
-					{ label: "Manager", href: "/settings" },
-					{ label: "Settings" },
-				];
+			: [{ label: "Manager", href: "/settings" }, { label: "Settings" }];
 	}
 
 	const first = `/${pathname.split("/")[1]}`;
@@ -168,9 +165,7 @@ export function Header() {
 					className="hidden h-9 w-64 justify-start gap-2.5 bg-card px-3 text-subtle md:flex lg:w-80 xl:w-[440px]"
 				>
 					<Search className="size-4" />
-					<span className="flex-1 truncate text-left text-[13px]">
-						Search or run a command
-					</span>
+					<span className="flex-1 truncate text-left text-[13px]">Search or run a command</span>
 					<kbd className="rounded-sm border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
 						Ctrl K
 					</kbd>

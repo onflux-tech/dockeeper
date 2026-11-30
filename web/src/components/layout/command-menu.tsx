@@ -49,7 +49,12 @@ const goToItems: {
 	href: (serverId: string) => string;
 	capability: string;
 }[] = [
-	{ label: "Overview", icon: LayoutDashboard, href: (id) => `/servers/${id}`, capability: "servers.view" },
+	{
+		label: "Overview",
+		icon: LayoutDashboard,
+		href: (id) => `/servers/${id}`,
+		capability: "servers.view",
+	},
 	{
 		label: "Apps",
 		icon: LayoutGrid,
@@ -233,8 +238,11 @@ export function CommandMenu() {
 						setScope(null);
 					}
 				}}
-				leading={
-					scope ? <ScopeChip name={scopeLabel} onClear={() => setScope(null)} /> : undefined
+				leading={scope ? <ScopeChip name={scopeLabel} onClear={() => setScope(null)} /> : undefined}
+				trailing={
+					<kbd className="rounded-sm border border-border bg-secondary px-[5px] font-mono text-[11px] text-muted-foreground">
+						Esc
+					</kbd>
 				}
 			/>
 			<CommandList className="max-h-[min(70vh,560px)]">
@@ -266,9 +274,7 @@ export function CommandMenu() {
 											className="h-12 gap-2.5 rounded-lg px-2.5 text-[13px]"
 										>
 											<Server className="size-[18px]" />
-											<span className="flex-1 truncate">
-												{server.name || server.hostname}
-											</span>
+											<span className="flex-1 truncate">{server.name || server.hostname}</span>
 											<span className="truncate text-xs text-muted-foreground">
 												{server.hostname}
 											</span>
@@ -341,11 +347,7 @@ export function CommandMenu() {
 							action={
 								<div className="flex items-center gap-2">
 									{scope && (
-										<Button
-											variant="secondary"
-											type="button"
-											onClick={() => setScope(null)}
-										>
+										<Button variant="secondary" type="button" onClick={() => setScope(null)}>
 											<Server />
 											Search all servers
 										</Button>

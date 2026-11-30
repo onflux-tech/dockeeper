@@ -3,7 +3,9 @@ import { composeReturnPath, serverResourcePath, serverScopedHref } from "../serv
 
 describe("server routes", () => {
 	it("moves legacy resource links to the server route", () => {
-		expect(serverScopedHref("/networks?search=db&server=s1")).toBe("/servers/s1/networks?search=db");
+		expect(serverScopedHref("/networks?search=db&server=s1")).toBe(
+			"/servers/s1/networks?search=db",
+		);
 		expect(serverScopedHref("/volumes?server=s1")).toBe("/servers/s1/volumes");
 		expect(serverScopedHref("/compose?server=s1")).toBe("/servers/s1/compose");
 		expect(serverScopedHref("/proxies?server=s1")).toBe("/servers/s1/proxies");

@@ -75,9 +75,7 @@ function NavItemLink({
 				<span
 					className={cn(
 						"flex h-5 items-center rounded-[10px] px-[7px] font-mono text-xs font-semibold",
-						alertTone
-							? "bg-destructive/15 text-destructive"
-							: "bg-secondary text-muted-foreground",
+						alertTone ? "bg-destructive/15 text-destructive" : "bg-secondary text-muted-foreground",
 					)}
 				>
 					{formatCounter(count, cap)}
@@ -103,13 +101,7 @@ function NavItemLink({
 	return link;
 }
 
-function NavContent({
-	collapsed,
-	onNavigate,
-}: {
-	collapsed: boolean;
-	onNavigate?: () => void;
-}) {
+function NavContent({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
 	const { pathname } = useLocation();
 	const canSeeServers = useHasCapability("servers.view");
 	const canSeeAlerts = useHasCapability("alerts.view");
@@ -122,7 +114,7 @@ function NavContent({
 	};
 
 	return (
-		<nav className={cn("flex flex-col gap-0.5", collapsed ? "items-center px-2" : "px-3")}>
+		<nav className={cn("flex w-full flex-col gap-0.5", collapsed && "items-center")}>
 			{navigation.map((item) => (
 				<NavItemLink
 					key={item.href}

@@ -64,8 +64,12 @@ function CommandDialog({
 function CommandInput({
 	className,
 	leading,
+	trailing,
 	...props
-}: React.ComponentProps<typeof CommandPrimitive.Input> & { leading?: React.ReactNode }) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+	leading?: React.ReactNode;
+	trailing?: React.ReactNode;
+}) {
 	return (
 		<div
 			data-slot="command-input-wrapper"
@@ -81,6 +85,7 @@ function CommandInput({
 				)}
 				{...props}
 			/>
+			{trailing}
 		</div>
 	);
 }

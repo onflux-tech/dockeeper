@@ -204,26 +204,11 @@ function App() {
 									</Cap>
 								}
 							/>
-							<Route
-								path="networks"
-								element={<LegacyResourceRedirect resource="networks" />}
-							/>
-							<Route
-								path="volumes"
-								element={<LegacyResourceRedirect resource="volumes" />}
-							/>
-							<Route
-								path="compose"
-								element={<LegacyResourceRedirect resource="compose" />}
-							/>
-							<Route
-								path="proxies"
-								element={<LegacyResourceRedirect resource="proxies" />}
-							/>
-							<Route
-								path="traefik"
-								element={<LegacyResourceRedirect resource="proxies" />}
-							/>
+							<Route path="networks" element={<LegacyResourceRedirect resource="networks" />} />
+							<Route path="volumes" element={<LegacyResourceRedirect resource="volumes" />} />
+							<Route path="compose" element={<LegacyResourceRedirect resource="compose" />} />
+							<Route path="proxies" element={<LegacyResourceRedirect resource="proxies" />} />
+							<Route path="traefik" element={<LegacyResourceRedirect resource="proxies" />} />
 							<Route
 								path="settings"
 								element={
