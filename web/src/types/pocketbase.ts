@@ -21,7 +21,6 @@ export interface ServerRecord extends BaseRecord {
 	enrolled_at: string;
 	labels: unknown;
 	cert_expires_at: string;
-	enrollment_token: string;
 	description: string;
 	cpu_model: string;
 	cpu_cores: number;
@@ -30,6 +29,7 @@ export interface ServerRecord extends BaseRecord {
 	current_ram: number;
 	current_disk: number;
 	uptime_seconds: number;
+	tags: string[];
 	connectivity_status: "healthy" | "degraded" | "unknown";
 	connectivity_checked_at: string;
 	connectivity_latency_ms: number;

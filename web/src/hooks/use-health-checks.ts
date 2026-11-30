@@ -24,12 +24,13 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ── Queries ──────────────────────────────────────────────
 
-export function useHealthChecks(serverId?: string, refetchInterval = 30_000) {
+export function useHealthChecks(serverId?: string, refetchInterval = 30_000, enabled = true) {
 	const qs = serverId ? `?server_id=${serverId}` : "";
 	return useQuery<HealthCheckRecord[]>({
 		queryKey: ["health-checks", serverId ?? "all"],
 		queryFn: () => fetchJson(`/api/dk/health-checks${qs}`, { headers: authHeaders() }),
 		refetchInterval,
+		enabled,
 	});
 }
 
