@@ -56,22 +56,21 @@ function QueryState({
 				aria-label={title}
 				className={cn(
 					"flex w-full flex-col",
-					framed && "rounded-xl border border-dashed border-border p-6",
+					framed && "rounded-xl border border-dashed border-border",
 					className,
 				)}
 			>
-				{children ?? (
-					<div className="flex w-full flex-col gap-2.5" aria-hidden="true">
-						{skeletonWidths.map((width) => (
-							<Skeleton key={width} className={cn("h-9", width)} />
-						))}
-					</div>
-				)}
+				<div className={cn("flex w-full flex-col", framed && "p-6")}>
+					{children ?? (
+						<div className="flex w-full flex-col gap-2.5" aria-hidden="true">
+							{skeletonWidths.map((width) => (
+								<Skeleton key={width} className={cn("h-9", width)} />
+							))}
+						</div>
+					)}
+				</div>
 				{caption ? (
-					<div
-						aria-hidden="true"
-						className="flex items-center gap-1.5 border-t border-border px-3 py-2 text-[11px] text-subtle"
-					>
+					<div className="flex items-center gap-1.5 border-t border-border px-3 py-2 text-[11px] text-subtle">
 						<LoaderCircle className="size-3 animate-spin" />
 						{title}
 					</div>
@@ -108,14 +107,14 @@ function QueryState({
 			</span>
 			<p className="text-sm font-semibold">{title}</p>
 			{description ? (
-				<p
+				<div
 					className={cn(
 						"max-w-[300px] text-xs leading-[17px] text-muted-foreground",
 						descriptionClassName,
 					)}
 				>
 					{description}
-				</p>
+				</div>
 			) : null}
 			{isError && (onRetry || action) ? (
 				<div className="flex items-center justify-center gap-2">
@@ -133,7 +132,7 @@ function QueryState({
 				</div>
 			) : null}
 			{!isError && action ? action : null}
-			{footer ? <p className="text-[11px] text-subtle">{footer}</p> : null}
+			{footer ? <div className="text-[11px] text-subtle">{footer}</div> : null}
 		</div>
 	);
 }
