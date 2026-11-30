@@ -153,6 +153,13 @@ describe("sidebar", () => {
 		expect(screen.getByText("Settings")).toBeInTheDocument();
 	});
 
+	it("describes the mobile sheet", () => {
+		renderMobile(true);
+		expect(screen.getByRole("dialog", { name: "dockeeper" })).toHaveAccessibleDescription(
+			"Main navigation",
+		);
+	});
+
 	it("closes the mobile sheet from the profile item", async () => {
 		const setMobileOpen = vi.fn();
 		const user = userEvent.setup();
