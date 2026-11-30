@@ -1,0 +1,90 @@
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { badgeVariants } from "../badge-variants";
+import { buttonVariants } from "../button-variants";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "../dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import { Skeleton } from "../skeleton";
+import { tabsTriggerVariants } from "../tabs-variants";
+
+describe("design recipes", () => {
+	it("uses the soft danger button", () => {
+		expect(buttonVariants({ variant: "destructive" })).toContain("bg-destructive/12");
+		expect(buttonVariants({ variant: "destructive" })).toContain("text-destructive");
+	});
+
+	it("keeps status badges on their semantic tone", () => {
+		expect(badgeVariants({ variant: "online" })).toContain("bg-success/12");
+		expect(badgeVariants({ variant: "degraded" })).toContain("bg-warning/12");
+		expect(badgeVariants({ variant: "offline" })).toContain("bg-destructive/12");
+		expect(badgeVariants({ variant: "syncing" })).toContain("bg-info/12");
+	});
+
+	it("renders dialogs on the card surface with radius 12", () => {
+		render(
+			<Dialog open>
+				<DialogContent>
+					<DialogTitle>Prune images</DialogTitle>
+					<DialogDescription>Frees disk space.</DialogDescription>
+				</DialogContent>
+			</Dialog>,
+		);
+
+		expect(document.querySelector('[data-slot="dialog-content"]')).toHaveClass(
+			"bg-card",
+			"rounded-xl",
+			"border",
+		);
+	});
+
+	it("renders menus on the strong popover surface", () => {
+		render(
+			<DropdownMenu open>
+				<DropdownMenuTrigger>Open</DropdownMenuTrigger>
+				<DropdownMenuContent>
+					<DropdownMenuItem>Item</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>,
+		);
+
+		expect(document.querySelector('[data-slot="dropdown-menu-content"]')).toHaveClass(
+			"bg-popover",
+			"border-border-strong",
+			"rounded-[10px]",
+			"shadow-menu",
+		);
+	});
+
+	it("renders popovers on the strong popover surface", () => {
+		render(
+			<Popover open>
+				<PopoverTrigger>Open</PopoverTrigger>
+				<PopoverContent>Content</PopoverContent>
+			</Popover>,
+		);
+
+		expect(document.querySelector('[data-slot="popover-content"]')).toHaveClass(
+			"bg-popover",
+			"border-border-strong",
+			"rounded-[10px]",
+			"shadow-menu",
+		);
+	});
+
+	it("uses the muted skeleton", () => {
+		const { container } = render(<Skeleton />);
+
+		expect(container.firstChild).toHaveClass("bg-accent", "rounded-sm");
+	});
+
+	it("underlines the active tab with the primary color", () => {
+		expect(tabsTriggerVariants).toContain("data-[state=active]:border-primary");
+		expect(tabsTriggerVariants).toContain("data-[state=active]:text-foreground");
+	});
+});
