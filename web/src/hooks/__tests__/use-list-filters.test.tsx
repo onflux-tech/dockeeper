@@ -170,6 +170,26 @@ describe("useListFilters", () => {
 		expect(result.current.pbOptions.filter).not.toContain("server");
 	});
 
+	it("locked filters win over the URL and cannot be changed", () => {
+		const { result } = renderHook(
+			() =>
+				useListFilters({
+					defaultSort: "name",
+					searchFields: ["name"],
+					customFilters: { server: "server" },
+					lockedFilters: { server: "s1" },
+				}),
+			{ wrapper: wrapperWithParams(["/?server=s2"]) },
+		);
+
+		expect(result.current.filters.custom.server).toBe("s1");
+		expect(result.current.pbOptions.filter).toBe("server = 's1'");
+
+		act(() => result.current.setCustom("server", "s2"));
+		expect(result.current.filters.custom.server).toBe("s1");
+		expect(result.current.pbOptions.filter).toBe("server = 's1'");
+	});
+
 	it("pbOptions contains correct page/perPage/sort", () => {
 		const { result } = renderHook(
 			() =>

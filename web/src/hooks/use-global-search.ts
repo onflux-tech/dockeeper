@@ -29,11 +29,10 @@ function authHeaders(): Record<string, string> {
 	return h;
 }
 
-export function useGlobalSearch(query: string) {
+export function useGlobalSearch(query: string, server?: string, enabled = true) {
 	const [debouncedQuery, setDebouncedQuery] = useState("");
 	const abortRef = useRef<AbortController | undefined>(undefined);
 
-	// Debounce 300ms
 	useEffect(() => {
 		const trimmed = query.trim();
 		const timer = setTimeout(
@@ -44,14 +43,16 @@ export function useGlobalSearch(query: string) {
 	}, [query]);
 
 	const result = useQuery<SearchResponse>({
-		queryKey: ["global-search", debouncedQuery],
+		queryKey: ["global-search", debouncedQuery, server ?? ""],
 		queryFn: async () => {
-			// Cancel previous in-flight request
 			if (abortRef.current) abortRef.current.abort();
 			const controller = new AbortController();
 			abortRef.current = controller;
 
-			const res = await fetch(`/api/dk/search?q=${encodeURIComponent(debouncedQuery)}&limit=5`, {
+			const params = new URLSearchParams({ q: debouncedQuery, limit: "5" });
+			if (server) params.set("server", server);
+
+			const res = await fetch(`/api/dk/search?${params.toString()}`, {
 				headers: authHeaders(),
 				signal: controller.signal,
 			});
@@ -61,7 +62,7 @@ export function useGlobalSearch(query: string) {
 			}
 			return res.json();
 		},
-		enabled: debouncedQuery.length >= 2,
+		enabled: enabled && debouncedQuery.length >= 2,
 		staleTime: 30_000,
 	});
 
@@ -69,5 +70,8 @@ export function useGlobalSearch(query: string) {
 		results: result.data?.groups ?? [],
 		isLoading: result.isFetching,
 		isError: result.isError,
+		error: result.error,
+		debouncedQuery,
+		refetch: result.refetch,
 	};
 }

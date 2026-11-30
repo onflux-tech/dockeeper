@@ -76,17 +76,16 @@ export function CommandMenu() {
 				<CommandEmpty>{isLoading ? "Searching..." : "No results found."}</CommandEmpty>
 
 				{/* Static navigation items – only in navigation mode */}
-				{!hasSearch &&
-					navigation.map((group) => (
-						<CommandGroup key={group.label} heading={group.label}>
-							{group.items.map((item) => (
-								<CommandItem key={item.href} onSelect={() => runCommand(item.href)}>
-									<item.icon className="mr-2 h-4 w-4" />
-									{item.label}
-								</CommandItem>
-							))}
-						</CommandGroup>
-					))}
+				{!hasSearch && (
+					<CommandGroup heading="Navigate">
+						{navigation.map((item) => (
+							<CommandItem key={item.href} onSelect={() => runCommand(item.href)}>
+								<item.icon className="mr-2 h-4 w-4" />
+								{item.label}
+							</CommandItem>
+						))}
+					</CommandGroup>
+				)}
 
 				{/* Live entity search results – only in search mode */}
 				{hasSearch && isLoading && (
