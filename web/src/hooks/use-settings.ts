@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
@@ -268,86 +269,155 @@ export function useSystemVersion() {
 
 // ── Agent Update (SSE) ──────────────────────────────────
 
-export interface AgentUpdateProgress {
-	step: string;
-	message: string;
-	version?: string;
+export interface AgentUpdatePlan {
+	source: string;
+	from_version: string;
+	to_version: string;
+	available: boolean;
+	agent_runtime: string;
+}
+
+export type AgentUpdateStep =
+	| "idle"
+	| "resolved"
+	| "fallback"
+	| "downloading"
+	| "uploading"
+	| "done"
+	| "error";
+
+export interface AgentUpdateState {
+	step: AgentUpdateStep;
+	source: string;
+	fromVersion: string;
+	toVersion: string;
+	bytes: number;
+	chunkBytes: number;
+	error: string;
+	upToDate: boolean;
+	completedAt: number;
+}
+
+const emptyAgentUpdate: AgentUpdateState = {
+	step: "idle",
+	source: "",
+	fromVersion: "",
+	toVersion: "",
+	bytes: 0,
+	chunkBytes: 0,
+	error: "",
+	upToDate: false,
+	completedAt: 0,
+};
+
+export function useAgentUpdatePlan(serverId: string | undefined, enabled = true) {
+	return useQuery<AgentUpdatePlan, Error>({
+		queryKey: ["agent-update-plan", serverId],
+		queryFn: () => fetchJson(`/api/dk/system/update/agent/${serverId}`, { headers: authHeaders() }),
+		enabled: enabled && !!serverId,
+		retry: false,
+	});
+}
+
+function applyAgentUpdateEvent(
+	current: AgentUpdateState,
+	event: string,
+	data: Record<string, unknown>,
+): AgentUpdateState {
+	const next: AgentUpdateState = { ...current };
+	if (typeof data.source === "string") next.source = data.source;
+	if (typeof data.from_version === "string") next.fromVersion = data.from_version;
+	if (typeof data.to_version === "string") next.toVersion = data.to_version;
+	if (typeof data.bytes === "number") next.bytes = data.bytes;
+	if (typeof data.chunk_bytes === "number") next.chunkBytes = data.chunk_bytes;
+
+	if (event === "error") {
+		next.step = "error";
+		next.error = typeof data.message === "string" ? data.message : "Agent update failed";
+		return next;
+	}
+	if (event === "complete") {
+		next.step = "done";
+		next.completedAt = Date.now();
+		return next;
+	}
+	if (typeof data.step === "string") next.step = data.step as AgentUpdateStep;
+	return next;
+}
+
+async function streamAgentUpdate(
+	serverId: string,
+	onState: (state: AgentUpdateState) => void,
+): Promise<void> {
+	const token = getAccessToken();
+	const res = await fetch(`/api/dk/system/update/agent/${serverId}`, {
+		method: "POST",
+		headers: token ? { Authorization: token } : {},
+	});
+
+	if (!res.ok) {
+		const body = await res.json().catch(() => ({ error: res.statusText }));
+		throw new Error(body.error || body.message || res.statusText);
+	}
+
+	const contentType = res.headers.get("content-type") || "";
+	if (!contentType.includes("text/event-stream")) {
+		const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+		onState({
+			...emptyAgentUpdate,
+			step: "done",
+			upToDate: true,
+			source: typeof body.source === "string" ? body.source : "",
+			fromVersion: typeof body.from_version === "string" ? body.from_version : "",
+			toVersion: typeof body.to_version === "string" ? body.to_version : "",
+		});
+		return;
+	}
+
+	const reader = res.body?.getReader();
+	if (!reader) return;
+
+	const decoder = new TextDecoder();
+	let buffer = "";
+	let current = emptyAgentUpdate;
+
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		buffer += decoder.decode(value, { stream: true });
+		const blocks = buffer.split("\n\n");
+		buffer = blocks.pop() ?? "";
+		for (const block of blocks) {
+			let event = "";
+			let data: Record<string, unknown> = {};
+			for (const line of block.split("\n")) {
+				if (line.startsWith("event: ")) {
+					event = line.slice(7).trim();
+				} else if (line.startsWith("data: ")) {
+					try {
+						data = JSON.parse(line.slice(6)) as Record<string, unknown>;
+					} catch {
+						data = {};
+					}
+				}
+			}
+			if (!event) continue;
+			current = applyAgentUpdateEvent(current, event, data);
+			onState(current);
+			if (event === "error") return;
+		}
+	}
 }
 
 export function useAgentUpdate() {
-	return useMutation<void, Error, string>({
-		mutationFn: (serverId: string) =>
-			new Promise((resolve, reject) => {
-				const token = getAccessToken();
-				const url = `/api/dk/system/update/agent/${serverId}`;
-
-				fetch(url, {
-					method: "POST",
-					headers: token ? { Authorization: token } : {},
-				})
-					.then((res) => {
-						if (!res.ok) {
-							res
-								.json()
-								.then((b) => reject(new Error(b.error || b.message || res.statusText)))
-								.catch(() => reject(new Error(res.statusText)));
-							return;
-						}
-
-						const contentType = res.headers.get("content-type") || "";
-
-						// Non-SSE response (already up to date).
-						if (!contentType.includes("text/event-stream")) {
-							toast.info("Agent already up to date");
-							resolve();
-							return;
-						}
-
-						const reader = res.body?.getReader();
-						if (!reader) {
-							resolve();
-							return;
-						}
-
-						const decoder = new TextDecoder();
-						let buffer = "";
-
-						function read() {
-							reader!.read().then(({ done, value }) => {
-								if (done) {
-									resolve();
-									return;
-								}
-								buffer += decoder.decode(value, { stream: true });
-								const lines = buffer.split("\n");
-								buffer = lines.pop() || "";
-
-								for (const line of lines) {
-									if (line.startsWith("event: error")) {
-										// Next data line has the error.
-										const idx = lines.indexOf(line);
-										const dataLine = lines[idx + 1];
-										if (dataLine?.startsWith("data: ")) {
-											try {
-												const parsed = JSON.parse(dataLine.slice(6));
-												reject(new Error(parsed.message || "Agent update failed"));
-											} catch {
-												reject(new Error("Agent update failed"));
-											}
-										}
-										return;
-									}
-									if (line.startsWith("event: complete")) {
-										toast.success("Agent updated successfully");
-									}
-								}
-								read();
-							});
-						}
-						read();
-					})
-					.catch(reject);
-			}),
-		onError: (err) => toast.error(`Agent update failed: ${err.message}`),
+	const [state, setState] = useState<AgentUpdateState>(emptyAgentUpdate);
+	const reset = useCallback(() => setState(emptyAgentUpdate), []);
+	const mutation = useMutation<void, Error, string>({
+		mutationFn: (serverId) => streamAgentUpdate(serverId, setState),
+		onError: (err) => {
+			setState((current) => ({ ...current, step: "error", error: err.message }));
+			toast.error(`Agent update failed: ${err.message}`);
+		},
 	});
+	return { ...mutation, state, reset };
 }

@@ -1,0 +1,251 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentUpdatePlan, AgentUpdateState } from "@/hooks/use-settings";
+import type { ServerRecord } from "@/types/pocketbase";
+import { AgentUpdateDialog } from "../agent-update-dialogs";
+
+const mocks = vi.hoisted(() => ({
+	plan: undefined as AgentUpdatePlan | undefined,
+	loading: false,
+	state: {
+		step: "idle",
+		source: "",
+		fromVersion: "",
+		toVersion: "",
+		bytes: 0,
+		chunkBytes: 0,
+		error: "",
+		upToDate: false,
+		completedAt: 0,
+	} as AgentUpdateState,
+	mutate: vi.fn(),
+	reset: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-settings", () => ({
+	useAgentUpdatePlan: () => ({ data: mocks.plan, isLoading: mocks.loading }),
+	useAgentUpdate: () => ({
+		state: mocks.state,
+		mutate: mocks.mutate,
+		reset: mocks.reset,
+		isPending: false,
+	}),
+}));
+
+const serverFixture: ServerRecord = {
+	id: "srv1",
+	collectionId: "servers",
+	collectionName: "servers",
+	created: "",
+	updated: "",
+	name: "TakeFlow PROD",
+	hostname: "prod",
+	ip_address: "10.0.0.1",
+	os: "linux",
+	arch: "amd64",
+	docker_version: "27.0.0",
+	agent_version: "0.10.0",
+	agent_runtime: "host",
+	status: "online",
+	orchestrator: "none",
+	last_seen: "",
+	enrolled_at: "",
+	labels: {},
+	cert_expires_at: "",
+	description: "",
+	cpu_model: "",
+	cpu_cores: 0,
+	mem_total: 0,
+	current_cpu: 0,
+	current_ram: 0,
+	current_disk: 0,
+	uptime_seconds: 0,
+	tags: [],
+	connectivity_status: "healthy",
+	connectivity_checked_at: "",
+	connectivity_latency_ms: 0,
+	connectivity_details: null,
+	view_scope: "auto",
+};
+
+const releasePlan: AgentUpdatePlan = {
+	source: "release",
+	from_version: "0.10.0",
+	to_version: "0.11.0",
+	available: true,
+	agent_runtime: "host",
+};
+
+function renderDialog(server: ServerRecord = serverFixture) {
+	return render(<AgentUpdateDialog open onOpenChange={vi.fn()} server={server} />);
+}
+
+describe("AgentUpdateDialog", () => {
+	beforeEach(() => {
+		mocks.plan = { ...releasePlan };
+		mocks.loading = false;
+		mocks.state = {
+			step: "idle",
+			source: "",
+			fromVersion: "",
+			toVersion: "",
+			bytes: 0,
+			chunkBytes: 0,
+			error: "",
+			upToDate: false,
+			completedAt: 0,
+		};
+		mocks.mutate.mockClear();
+		mocks.reset.mockClear();
+	});
+
+	it("shows the versions, the platform and the release notes of the target", () => {
+		renderDialog();
+
+		expect(screen.getByText("Update the agent on TakeFlow PROD?")).toBeInTheDocument();
+		expect(screen.getByText("0.10.0")).toBeInTheDocument();
+		expect(screen.getByText("0.11.0")).toBeInTheDocument();
+		expect(screen.getByText("linux/amd64")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /Release notes/ })).toHaveAttribute(
+			"href",
+			"https://github.com/onflux-tech/dockeeper/releases/tag/v0.11.0",
+		);
+	});
+
+	it("hides the release notes when the agent comes from the manager bundle", () => {
+		mocks.plan = { ...releasePlan, source: "bundled" };
+		renderDialog();
+
+		expect(screen.queryByRole("link", { name: /Release notes/ })).toBeNull();
+		expect(screen.getByText(/bundled with it \(0\.11\.0\)/)).toBeInTheDocument();
+	});
+
+	it("warns that recreating the container reverts the binary", () => {
+		mocks.plan = { ...releasePlan, agent_runtime: "docker" };
+		renderDialog();
+
+		expect(screen.getByText(/Recreating the container reverts the binary/)).toBeInTheDocument();
+	});
+
+	it("creates a blackout window of ten minutes when the alerts are muted", async () => {
+		const user = userEvent.setup();
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+		globalThis.fetch = fetchMock;
+		renderDialog();
+
+		await user.click(screen.getByRole("checkbox"));
+		await user.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe("/api/dk/blackout-windows");
+		const body = JSON.parse(init.body);
+		expect(body.server_ids).toEqual(["srv1"]);
+		expect(body.duration_minutes).toBe(10);
+		expect(body.enabled).toBe(true);
+		expect(mocks.mutate).toHaveBeenCalledWith("srv1");
+	});
+
+	it("shows the four steps of the update while the agent is being updated", async () => {
+		const user = userEvent.setup();
+		const { rerender } = renderDialog();
+
+		await user.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "downloading",
+			source: "release",
+			fromVersion: "0.10.0",
+			toVersion: "0.11.0",
+			bytes: 25798208,
+			chunkBytes: 65536,
+		};
+		rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={serverFixture} />);
+
+		expect(screen.getByText("Updating TakeFlow PROD to 0.11.0")).toBeInTheDocument();
+		expect(
+			screen.getByText("Downloaded dockeeper-agent_0.11.0_linux_amd64.tar.gz"),
+		).toBeInTheDocument();
+		expect(screen.getByText("24.6 MB")).toBeInTheDocument();
+		expect(screen.getByText("Sending it over the agent's connection")).toBeInTheDocument();
+		expect(screen.getByText("64 KB chunks")).toBeInTheDocument();
+		expect(screen.getByText("Agent checks the SHA-256 and swaps the binary")).toBeInTheDocument();
+		expect(screen.getByText("Agent restarts and reconnects")).toBeInTheDocument();
+	});
+
+	it("swaps the origin and the target version when the release download fails", async () => {
+		const user = userEvent.setup();
+		const { rerender } = renderDialog();
+
+		await user.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "fallback",
+			source: "bundled",
+			fromVersion: "0.10.0",
+			toVersion: "0.10.5",
+		};
+		rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={serverFixture} />);
+
+		expect(screen.getByText("Updating TakeFlow PROD to 0.10.5")).toBeInTheDocument();
+		expect(screen.getByText("Agent · 0.10.0 → 0.10.5")).toBeInTheDocument();
+	});
+
+	it("shows the reason and the retry when the update fails", async () => {
+		const user = userEvent.setup();
+		const { rerender } = renderDialog();
+
+		await user.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "error",
+			error: "checksum mismatch: expected 9f2c1d0a, got 41ab77e3",
+			fromVersion: "0.10.0",
+			toVersion: "0.11.0",
+		};
+		rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={serverFixture} />);
+
+		expect(screen.getByText("The agent wasn't updated")).toBeInTheDocument();
+		expect(
+			screen.getByText("checksum mismatch: expected 9f2c1d0a, got 41ab77e3"),
+		).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+	});
+
+	it("shows the systemd commands when the agent does not come back in two minutes", async () => {
+		vi.useFakeTimers();
+		try {
+			const { rerender } = renderDialog();
+
+			await act(async () => {
+				fireEvent.click(screen.getByRole("button", { name: /Update agent/ }));
+			});
+
+			mocks.state = {
+				...mocks.state,
+				step: "done",
+				source: "release",
+				fromVersion: "0.10.0",
+				toVersion: "0.11.0",
+				bytes: 25798208,
+			};
+			const offlineServer = { ...serverFixture, status: "offline" as const };
+			rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={offlineServer} />);
+
+			await act(async () => {
+				vi.advanceTimersByTime(2 * 60 * 1000 + 10);
+			});
+			rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={offlineServer} />);
+
+			expect(screen.getByText("TakeFlow PROD hasn't reconnected")).toBeInTheDocument();
+			expect(screen.getByRole("button", { name: /Copy commands/ })).toBeInTheDocument();
+			expect(screen.getByText(/systemctl status dockeeper-agent/)).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
