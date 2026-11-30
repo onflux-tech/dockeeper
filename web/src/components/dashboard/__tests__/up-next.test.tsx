@@ -76,7 +76,7 @@ describe("UpNext", () => {
 	it("marks a failed backup in the ruler", () => {
 		renderUpNext({ items: [{ ...backupItem, failed: true }] });
 
-		expect(screen.getByTitle("data backup")).toHaveClass("border-destructive");
+		expect(screen.getByTitle("data backup")).toHaveClass("outline-destructive");
 	});
 
 	it("offers Back up now and Edit on the first backup", async () => {

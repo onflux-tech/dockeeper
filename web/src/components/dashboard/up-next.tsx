@@ -22,6 +22,12 @@ interface UpNextProps {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+const markerOutline = {
+	outlineWidth: "1.5px",
+	outlineStyle: "solid",
+	outlineOffset: "-0.75px",
+} as const;
+
 function clampPercent(value: number): number {
 	return Math.min(100, Math.max(0, value));
 }
@@ -203,10 +209,10 @@ export function UpNext({
 									key={mark.id}
 									title={mark.title}
 									className={cn(
-										"absolute top-[9px] size-2.5 -translate-x-1/2 rounded-full border-[1.5px] bg-card",
-										mark.failed ? "border-destructive" : "border-subtle",
+										"absolute top-[9px] size-2.5 -translate-x-1/2 rounded-full bg-card",
+										mark.failed ? "outline-destructive" : "outline-subtle",
 									)}
-									style={{ left: `${mark.percent}%` }}
+									style={{ left: `${mark.percent}%`, ...markerOutline }}
 								/>
 							))}
 						</div>
@@ -257,11 +263,12 @@ export function UpNext({
 											</div>
 											<span
 												className={cn(
-													"flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px]",
+													"flex size-6 shrink-0 items-center justify-center rounded-full",
 													item.kind === "blackout"
-														? "border-info bg-info/15 text-info"
-														: "border-muted-foreground/40 bg-secondary text-muted-foreground",
+														? "bg-info/15 text-info outline-info"
+														: "bg-secondary text-muted-foreground outline-muted-foreground/40",
 												)}
+												style={markerOutline}
 											>
 												<Icon className="size-[13px]" aria-hidden />
 											</span>
