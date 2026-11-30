@@ -1,5 +1,12 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogTitle,
+} from "../alert-dialog";
 import { badgeVariants } from "../badge-variants";
 import { buttonVariants } from "../button-variants";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../dialog";
@@ -10,6 +17,7 @@ import {
 	DropdownMenuTrigger,
 } from "../dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select";
 import { Skeleton } from "../skeleton";
 import { tabsTriggerVariants } from "../tabs-variants";
 
@@ -40,6 +48,48 @@ describe("design recipes", () => {
 			"bg-card",
 			"rounded-xl",
 			"border",
+		);
+	});
+
+	it("renders alert dialogs on the card surface with a soft danger action", () => {
+		render(
+			<AlertDialog open>
+				<AlertDialogContent>
+					<AlertDialogTitle>Delete user</AlertDialogTitle>
+					<AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
+					<AlertDialogAction variant="destructive">Delete</AlertDialogAction>
+				</AlertDialogContent>
+			</AlertDialog>,
+		);
+
+		expect(document.querySelector('[data-slot="alert-dialog-content"]')).toHaveClass(
+			"bg-card",
+			"rounded-xl",
+			"border",
+		);
+		expect(screen.getByRole("button", { name: "Delete" })).toHaveClass(
+			"bg-destructive/12",
+			"text-destructive",
+		);
+	});
+
+	it("renders selects on the strong popover surface", () => {
+		render(
+			<Select open>
+				<SelectTrigger>
+					<SelectValue placeholder="Pick a server" />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value="a">Server A</SelectItem>
+				</SelectContent>
+			</Select>,
+		);
+
+		expect(document.querySelector('[data-slot="select-content"]')).toHaveClass(
+			"bg-popover",
+			"border-border-strong",
+			"rounded-[10px]",
+			"shadow-menu",
 		);
 	});
 
