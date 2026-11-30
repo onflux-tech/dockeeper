@@ -40,6 +40,20 @@ func (f *fakeAgentUpdateService) HasAsset(*services.Release, string, string) boo
 	return f.hasAsset
 }
 
+func (f *fakeAgentUpdateService) FindAgentAsset(release *services.Release, goos, goarch string) *services.ReleaseAsset {
+	if release == nil {
+		return nil
+	}
+	suffix := "_" + goos + "_" + goarch
+	for _, asset := range release.Assets {
+		if strings.HasPrefix(asset.Name, "dockeeper-agent_") && strings.Contains(asset.Name, suffix) {
+			a := asset
+			return &a
+		}
+	}
+	return nil
+}
+
 func (f *fakeAgentUpdateService) DownloadAsset(*services.Release, string, string, string) ([]byte, string, error) {
 	return f.assetData, "checksum", f.assetErr
 }
@@ -282,6 +296,50 @@ func TestAgentUpdatePostFallsBackToBundled(t *testing.T) {
 	require.Equal(t, "v0.9.0", data["from_version"])
 	require.Equal(t, "v0.10.0", data["to_version"])
 	require.Equal(t, "v0.10.0", svc.updatedTo)
+}
+
+func TestAgentUpdatePostReportsAssetSize(t *testing.T) {
+	app := newSystemTestApp(t)
+	useBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "docker")
+	svc := &fakeAgentUpdateService{
+		current: "v0.9.0",
+		release: &services.Release{
+			TagName: "v0.10.0",
+			Assets: []services.ReleaseAsset{
+				{Name: "dockeeper-agent_0.10.0_linux_amd64.tar.gz", Size: 25798208},
+			},
+		},
+		hasAsset:  true,
+		assetData: make([]byte, 2048),
+	}
+
+	rec := doAgentRequest(t, app, handleAgentUpdate(app, svc), http.MethodPost, server.Id)
+
+	_, data := sseEvent(t, rec.Body.String(), "downloading")
+	require.Equal(t, float64(25798208), data["bytes"])
+
+	_, data = sseEvent(t, rec.Body.String(), "uploading")
+	require.Equal(t, float64(65536), data["chunk_bytes"])
+}
+
+func TestAgentUpdatePostReportsBundledAssetSize(t *testing.T) {
+	app := newSystemTestApp(t)
+	useBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.8.0", "host")
+	svc := &fakeAgentUpdateService{
+		current:  "v0.9.0",
+		release:  &services.Release{TagName: "v0.9.0"},
+		hasAsset: true,
+	}
+
+	rec := doAgentRequest(t, app, handleAgentUpdate(app, svc), http.MethodPost, server.Id)
+
+	_, data := sseEvent(t, rec.Body.String(), "downloading")
+	require.Equal(t, float64(2048), data["bytes"])
+
+	_, data = sseEvent(t, rec.Body.String(), "uploading")
+	require.Equal(t, float64(65536), data["chunk_bytes"])
 }
 
 func TestAgentUpdatePostReportsDownloadErrorWithoutBundled(t *testing.T) {

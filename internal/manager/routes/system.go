@@ -114,6 +114,7 @@ type agentUpdateService interface {
 	CheckForUpdate() (*services.Release, bool, error)
 	DownloadAsset(release *services.Release, component, goos, goarch string) ([]byte, string, error)
 	HasAsset(release *services.Release, goos, goarch string) bool
+	FindAgentAsset(release *services.Release, goos, goarch string) *services.ReleaseAsset
 	UpdateAgent(ctx context.Context, serverID, version string, binaryData []byte, checksum string) error
 }
 
@@ -189,17 +190,44 @@ func agentUpdatePlanFields(plan services.AgentUpdatePlan) map[string]any {
 	}
 }
 
-func loadAgentUpdateBinary(svc agentUpdateService, plan services.AgentUpdatePlan, goos, goarch, installed string) ([]byte, string, string, string, error) {
+type agentUpdateBinary struct {
+	data     []byte
+	checksum string
+	source   string
+	version  string
+	size     int64
+}
+
+func loadAgentUpdateBinary(svc agentUpdateService, plan services.AgentUpdatePlan, goos, goarch, installed string) (agentUpdateBinary, error) {
 	if plan.Source == services.AgentUpdateSourceBundled {
 		data, checksum, err := readLocalAgentBinary(goos, goarch)
-		return data, checksum, plan.Source, plan.ToVersion, err
+		if err != nil {
+			return agentUpdateBinary{}, err
+		}
+		return agentUpdateBinary{
+			data:     data,
+			checksum: checksum,
+			source:   plan.Source,
+			version:  plan.ToVersion,
+			size:     int64(len(data)),
+		}, nil
 	}
 
 	release, _, releaseErr := svc.CheckForUpdate()
 	if releaseErr == nil {
 		data, checksum, err := svc.DownloadAsset(release, "agent", goos, goarch)
 		if err == nil {
-			return data, checksum, plan.Source, plan.ToVersion, nil
+			var size int64
+			if asset := svc.FindAgentAsset(release, goos, goarch); asset != nil {
+				size = asset.Size
+			}
+			return agentUpdateBinary{
+				data:     data,
+				checksum: checksum,
+				source:   plan.Source,
+				version:  plan.ToVersion,
+				size:     size,
+			}, nil
 		}
 		releaseErr = err
 	}
@@ -211,11 +239,20 @@ func loadAgentUpdateBinary(svc agentUpdateService, plan services.AgentUpdatePlan
 		BundledAvailable: bundledErr == nil,
 	})
 	if !fallback.Available || fallback.Source != services.AgentUpdateSourceBundled {
-		return nil, "", "", "", releaseErr
+		return agentUpdateBinary{}, releaseErr
 	}
 
 	data, checksum, err := readLocalAgentBinary(goos, goarch)
-	return data, checksum, fallback.Source, fallback.ToVersion, err
+	if err != nil {
+		return agentUpdateBinary{}, err
+	}
+	return agentUpdateBinary{
+		data:     data,
+		checksum: checksum,
+		source:   fallback.Source,
+		version:  fallback.ToVersion,
+		size:     int64(len(data)),
+	}, nil
 }
 
 func handleAgentUpdate(app core.App, svc agentUpdateService) func(e *core.RequestEvent) error {
@@ -264,33 +301,38 @@ func handleAgentUpdate(app core.App, svc agentUpdateService) func(e *core.Reques
 
 		sendSSE("progress", agentUpdateEvent("resolved", plan, ""))
 
-		binaryData, checksum, source, version, err := loadAgentUpdateBinary(svc, plan, goos, goarch, server.GetString("agent_version"))
+		binary, err := loadAgentUpdateBinary(svc, plan, goos, goarch, server.GetString("agent_version"))
 		if err != nil {
 			sendSSE("error", map[string]any{"message": err.Error()})
 			return nil
 		}
-		if source != plan.Source {
-			plan.Source = source
-			plan.ToVersion = version
-			sendSSE("progress", agentUpdateEvent("fallback", plan, "Release download failed, using bundled agent "+version+"..."))
+		if binary.source != plan.Source {
+			plan.Source = binary.source
+			plan.ToVersion = binary.version
+			sendSSE("progress", agentUpdateEvent("fallback", plan, "Release download failed, using bundled agent "+binary.version+"..."))
 		}
 
-		message := fmt.Sprintf("Downloading agent %s for %s/%s...", version, goos, goarch)
-		if source == services.AgentUpdateSourceBundled {
+		message := fmt.Sprintf("Downloading agent %s for %s/%s...", binary.version, goos, goarch)
+		if binary.source == services.AgentUpdateSourceBundled {
 			message = fmt.Sprintf("Using bundled agent binary for %s/%s...", goos, goarch)
 		}
-		sendSSE("progress", agentUpdateEvent("downloading", plan, message))
-		sendSSE("progress", agentUpdateEvent("uploading", plan, fmt.Sprintf("Streaming binary to agent (%d bytes)...", len(binaryData))))
+		downloading := agentUpdateEvent("downloading", plan, message)
+		downloading["bytes"] = binary.size
+		sendSSE("progress", downloading)
+
+		uploading := agentUpdateEvent("uploading", plan, fmt.Sprintf("Streaming binary to agent (%d bytes)...", len(binary.data)))
+		uploading["chunk_bytes"] = services.ChunkSize
+		sendSSE("progress", uploading)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		if err := svc.UpdateAgent(ctx, serverID, version, binaryData, checksum); err != nil {
+		if err := svc.UpdateAgent(ctx, serverID, binary.version, binary.data, binary.checksum); err != nil {
 			sendSSE("error", map[string]any{"message": err.Error()})
 			return nil
 		}
 
-		complete := agentUpdateEvent("done", plan, "Agent updated to "+version+". Agent will restart automatically.")
-		complete["version"] = version
+		complete := agentUpdateEvent("done", plan, "Agent updated to "+binary.version+". Agent will restart automatically.")
+		complete["version"] = binary.version
 		sendSSE("complete", complete)
 		return nil
 	}

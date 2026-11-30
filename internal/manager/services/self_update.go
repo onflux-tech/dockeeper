@@ -42,6 +42,9 @@ type ReleaseAsset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
+// ChunkSize is the size of each chunk streamed to an agent during an update.
+const ChunkSize = 64 * 1024
+
 // SelfUpdateService handles checking for and applying updates.
 type SelfUpdateService struct {
 	currentVersion string
@@ -256,9 +259,8 @@ func (s *SelfUpdateService) UpdateAgent(ctx context.Context, serverID, version s
 		}
 
 		// Send binary data in 64KB chunks via the stream.
-		const chunkSize = 64 * 1024
-		for i := 0; i < len(binaryData); i += chunkSize {
-			end := i + chunkSize
+		for i := 0; i < len(binaryData); i += ChunkSize {
+			end := i + ChunkSize
 			if end > len(binaryData) {
 				end = len(binaryData)
 			}
@@ -429,6 +431,11 @@ func (s *SelfUpdateService) findAsset(release *Release, component, goos, goarch 
 
 func (s *SelfUpdateService) HasAsset(release *Release, goos, goarch string) bool {
 	return release != nil && s.findAsset(release, "agent", goos, goarch) != nil
+}
+
+// FindAgentAsset locates the agent binary asset for the given OS/arch.
+func (s *SelfUpdateService) FindAgentAsset(release *Release, goos, goarch string) *ReleaseAsset {
+	return s.findAsset(release, "agent", goos, goarch)
 }
 
 // findChecksumAsset finds the checksums file from release assets.
