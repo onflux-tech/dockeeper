@@ -74,6 +74,8 @@ No processo completo, antes do `/review`:
 | 2026-11-29 | Volumes: `nfs`/`tmpfs` viram `local` com `DriverOpts`, e `driver_opts` é campo aditivo que exige agent novo. Tamanho por volume vem de `/system/df` com cache de 5 min e timeout de 10 s, só para volume `local` sem mount options. |
 | 2026-11-29 | Registry credentials: Images › Pull e auto-pull do create levam `registry_auth` base64url; o cache recarrega em create/update/delete e normaliza `docker.io`/`registry-1.docker.io` no lookup. Os campos são aditivos e o agent antigo ignora a auth. |
 | 2026-11-30 | Gotcha de teste de frontend: assert de placeholder em `Select` do Radix é vacuoso com value preenchido; assere o item selecionado ou `combobox`. |
+| 2026-11-30 | Gotcha de fontes independentes: pending de seção agregada usa `||` (loading até todas settle); `&&` mostra vazio falso no primeiro load. |
+| 2026-11-30 | QA de UI: contrato visual declarado no plano/issue torna o frame exportado a régua (ícone, medida, copy e estado); contador do painel casa com as linhas exibidas. |
 
 ## Cadência
 
