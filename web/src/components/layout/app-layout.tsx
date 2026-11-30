@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { Outlet } from "react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Outlet, useNavigate } from "react-router";
+import { orderByPinned, usePinnedServers } from "@/hooks/use-pinned-servers";
+import { useServers } from "@/hooks/use-servers";
 import { SidebarContext } from "./sidebar-context";
 import { DesktopSidebar, MobileSidebar } from "./sidebar";
 import { Header } from "./header";
@@ -36,6 +38,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export default function AppLayout() {
 	const [collapsed, setCollapsedState] = useState(readCollapsed);
 	const [mobileOpen, setMobileOpen] = useState(false);
+	const { data: servers } = useServers();
+	const { pinned } = usePinnedServers();
+	const navigate = useNavigate();
+	const orderedServers = useMemo(() => orderByPinned(servers ?? [], pinned), [servers, pinned]);
 
 	const setCollapsed = useCallback((value: boolean) => {
 		setCollapsedState(value);
@@ -55,6 +61,20 @@ export default function AppLayout() {
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, []);
+
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent) {
+			if (event.metaKey || event.ctrlKey || event.altKey) return;
+			if (isTypingTarget(event.target)) return;
+			const index = Number(event.key) - 1;
+			if (!Number.isInteger(index) || index < 0 || index > 2) return;
+			const target = orderedServers[index];
+			if (!target) return;
+			navigate(`/servers/${target.id}`);
+		}
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [orderedServers, navigate]);
 
 	return (
 		<SidebarContext.Provider value={{ collapsed, setCollapsed, mobileOpen, setMobileOpen }}>
