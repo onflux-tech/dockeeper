@@ -389,6 +389,35 @@ func TestExecuteServerCascadeRemovesNewCollections(t *testing.T) {
 	require.Equal(t, "srv-a", markers[0].GetString("hostname"))
 }
 
+func TestContainerCascadeRemovesNotificationLogsWithoutAlerts(t *testing.T) {
+	app, server, channel := newCascadeFixture(t)
+	container := seedContainer(t, app, server, "web")
+
+	alert := saveCascadeRecord(t, app, "alert_rules", map[string]any{
+		"name": "container-cpu", "metric": "cpu_percent", "operator": "gt",
+		"threshold": 90, "target_type": "container", "target_id": container.Id,
+	})
+	log := saveCascadeRecord(t, app, "notification_logs", map[string]any{
+		"channel": channel.Id, "alert_rule": alert.Id, "status": "sent",
+	})
+
+	svc := NewCascadeService(app, store.NewAuditStore(app), nil)
+	_, err := svc.ExecuteContainerCascade(
+		context.Background(),
+		container.Id,
+		server.Id,
+		ContainerCascadeOptions{RemoveNotificationLogs: true},
+		"user",
+		"127.0.0.1",
+	)
+	require.NoError(t, err)
+
+	_, err = app.FindRecordById(constants.CollAlertRules, alert.Id)
+	require.NoError(t, err)
+	_, err = app.FindRecordById(constants.CollNotificationLogs, log.Id)
+	require.Error(t, err)
+}
+
 func TestContainerCascadeUsesAlertRuleForNotificationLogs(t *testing.T) {
 	app, server, channel := newCascadeFixture(t)
 	container := seedContainer(t, app, server, "web")
