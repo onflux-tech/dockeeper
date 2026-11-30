@@ -39,7 +39,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
 	return (
 		<TabsPrimitive.Trigger
 			data-slot="tabs-trigger"
-			className={cn(tabsTriggerVariants(), className)}
+			className={cn(tabsTriggerVariants, className)}
 			{...props}
 		/>
 	);
