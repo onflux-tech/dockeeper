@@ -93,7 +93,6 @@ func TestContainerSummaryRequiresContainersView(t *testing.T) {
 }
 
 func TestContainerSummaryForbiddenWithoutCapability(t *testing.T) {
-	// groups.capabilities is required JSON; use an unrelated capability, not nil/empty.
 	fixture := newReadGuardFixture(t, []string{constants.CapServersView})
 
 	rec := performAuthorizedRequest(
