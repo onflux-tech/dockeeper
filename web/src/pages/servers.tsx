@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { PageHeader } from "@/components/ui/page-header";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -331,28 +332,28 @@ export default function ServersPage() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="flex items-end justify-between gap-4">
-				<div className="flex flex-col gap-1">
-					<h1 className="text-[28px] font-semibold tracking-[-0.6px]">Servers</h1>
-					<p className="text-[15px] text-muted-foreground">
-						{serversQuery.data
-							? fleetSubtitle(servers)
-							: serversQuery.isError
-								? "The fleet list is unavailable"
-								: "Loading your fleet"}
-					</p>
-				</div>
-				{canManage && (
-					<Button
-						variant="secondary"
-						className="h-9 gap-2 px-3.5"
-						onClick={() => navigate("/servers/create")}
-					>
-						<Plus className="size-4" />
-						Add server
-					</Button>
-				)}
-			</div>
+			<PageHeader
+				title="Servers"
+				subtitle={
+					serversQuery.data
+						? fleetSubtitle(servers)
+						: serversQuery.isError
+							? "The fleet list is unavailable"
+							: "Loading your fleet"
+				}
+				actions={
+					canManage ? (
+						<Button
+							variant="secondary"
+							className="h-9 gap-2 px-3.5 has-[>svg]:px-3.5"
+							onClick={() => navigate("/servers/create")}
+						>
+							<Plus className="size-4" />
+							Add server
+						</Button>
+					) : undefined
+				}
+			/>
 
 			<FleetTabs active="servers" counts={tabCounts} />
 
