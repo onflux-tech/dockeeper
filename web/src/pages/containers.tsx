@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { Box, Plus, Search } from "lucide-react";
 import { Link } from "react-router";
@@ -6,6 +7,7 @@ import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { useCollection } from "@/hooks/use-collection";
 import { useListFilters } from "@/hooks/use-list-filters";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useServers } from "@/hooks/use-servers";
 import { ContainerTable } from "@/components/server/container-table";
 import { CONTAINER_SORT_FIELDS, type SortDir, type SortKey } from "@/lib/container-constants";
 import { statusOptions } from "@/lib/container-constants";
@@ -59,6 +61,13 @@ export default function ContainersPage() {
 	const { data: containersResult, isLoading } = useCollection("containers", finalOptions);
 
 	useRealtime("containers");
+
+	const { data: serversData } = useServers();
+	const serverStatus = useMemo(() => {
+		const map: Record<string, string> = {};
+		for (const server of serversData ?? []) map[server.id] = server.status;
+		return map;
+	}, [serversData]);
 
 	const containers = containersResult?.items ?? [];
 	const totalContainers = containersResult?.totalItems ?? 0;
@@ -139,6 +148,7 @@ export default function ContainersPage() {
 				sortKey={sortKey}
 				sortDir={sortDir}
 				onSortChange={handleSortChange}
+				serverStatus={serverStatus}
 			/>
 
 			<div className="flex items-center justify-between">

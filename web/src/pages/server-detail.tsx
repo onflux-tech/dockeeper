@@ -261,6 +261,7 @@ export default function ServerDetailPage() {
 									sortKey={containerSortKey}
 									sortDir={containerSortDir}
 									onSortChange={handleContainerSort}
+									serverStatus={server ? { [server.id]: server.status } : undefined}
 								/>
 								<PaginationControls
 									className="mt-4 flex items-center justify-between gap-3"
