@@ -228,6 +228,18 @@ describe("ServersPage", () => {
 		expect(await screen.findByText("TakeFlow PROD")).toBeInTheDocument();
 	});
 
+	it("shows zero containers for a server without any", () => {
+		vi.mocked(useServers).mockReturnValue(
+			serversQuery({ data: [makeServer({ id: "s2", name: "empty" })] }) as never,
+		);
+		vi.mocked(useContainerSummary).mockReturnValue({
+			data: { total: 0, running: 0, stopped: 0, by_server: {}, server_by_container: {} },
+		} as never);
+		renderPage();
+
+		expect(screen.getByText("0 containers")).toBeInTheDocument();
+	});
+
 	it("filters by tag", () => {
 		vi.mocked(useServers).mockReturnValue(
 			serversQuery({

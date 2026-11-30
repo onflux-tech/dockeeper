@@ -350,7 +350,7 @@ export default function ServersPage() {
 			<FleetTabs active="servers" counts={tabCounts} />
 
 			<div className="flex flex-wrap items-center gap-2.5">
-				<div className="relative w-full sm:w-[300px]">
+				<div className="relative w-full sm:w-[300px] lg:w-[280px] xl:w-[300px]">
 					<Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
 					<Input
 						value={filters.search}
@@ -532,8 +532,12 @@ export default function ServersPage() {
 							<TableHeadRow />
 							<TableBody>
 								{visible.map((server) => {
-									const containers = containerSummary.data?.by_server?.[server.id];
-									const apps = hostAppSummary.data?.by_server?.[server.id];
+									const containers = canViewContainers
+										? (containerSummary.data?.by_server?.[server.id] ?? 0)
+										: undefined;
+									const apps = canViewApps
+										? (hostAppSummary.data?.by_server?.[server.id] ?? 0)
+										: undefined;
 									const runsCount = server.orchestrator === "none" ? apps : containers;
 									const runsNoun = server.orchestrator === "none" ? "apps" : "containers";
 									return (

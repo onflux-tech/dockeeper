@@ -134,7 +134,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 	return (
 		<DialogContent
 			showCloseButton={false}
-			className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] gap-[18px] overflow-y-auto p-6 sm:max-w-[580px]"
+			className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] grid-cols-1 gap-[18px] overflow-y-auto overflow-x-hidden p-6 sm:max-w-[580px]"
 		>
 			<div className="flex items-start gap-3.5">
 				<span className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-destructive/12">
@@ -198,7 +198,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 					</div>
 				</div>
 
-				<div className="overflow-hidden rounded-lg border border-border bg-background">
+				<div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">
 					<div className="flex h-[31.5px] items-center gap-1 border-b border-border px-2">
 						<button
 							type="button"
@@ -228,7 +228,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 							{copied ? "Copied" : "Copy"}
 						</button>
 					</div>
-					<pre className="flex flex-col gap-1 p-2.5 px-3 font-mono text-[11px] leading-[17px] text-muted-foreground">
+					<pre className="flex w-full min-w-0 flex-col gap-1 overflow-x-auto p-2.5 px-3 font-mono text-[11px] leading-[17px] text-muted-foreground">
 						{commands.map((command) => (
 							<span key={command}>{command}</span>
 						))}
