@@ -29,3 +29,7 @@ export function serverScopedHref(href: string): string {
 export function composeReturnPath(serverId?: string): string {
 	return serverId ? serverResourcePath(serverId, "compose") : "/servers";
 }
+
+export function proxyRouteKey(serverId: string, search: string): string {
+	return `${serverId}:${search}`;
+}

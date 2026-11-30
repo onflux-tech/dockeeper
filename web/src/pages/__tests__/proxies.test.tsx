@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { proxyRouteKey } from "@/lib/server-routes";
 
 vi.mock("@/hooks/use-collection", () => ({
 	useCollection: (name: string) => {
@@ -99,5 +100,30 @@ describe("ProxiesPage", () => {
 
 		expect(proxyCalls.at(-1)).toEqual(expect.objectContaining({ server: "s1" }));
 		expect(screen.queryByText("All servers")).not.toBeInTheDocument();
+	});
+
+	it("reads the search and kind from the URL", () => {
+		render(
+			<MemoryRouter initialEntries={["/servers/s1/proxies?search=db&kind=nginx"]}>
+				<ProxiesPage serverId="s1" />
+			</MemoryRouter>,
+		);
+
+		expect(proxyCalls.at(-1)).toEqual(
+			expect.objectContaining({ server: "s1", search: "db", kind: "nginx" }),
+		);
+	});
+
+	it("uses the route key helper for the server query", () => {
+		expect(proxyRouteKey("s1", "?search=api")).toBe("s1:?search=api");
+		render(
+			<MemoryRouter initialEntries={["/servers/s1/proxies?search=api"]}>
+				<ProxiesPage key={proxyRouteKey("s1", "?search=api")} serverId="s1" />
+			</MemoryRouter>,
+		);
+
+		expect(proxyCalls.at(-1)).toEqual(
+			expect.objectContaining({ server: "s1", search: "api", kind: undefined }),
+		);
 	});
 });

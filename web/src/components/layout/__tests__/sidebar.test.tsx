@@ -3,14 +3,15 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAlertRules } from "@/hooks/use-alerts";
+import { useServers } from "@/hooks/use-servers";
 import { useAuthStore } from "@/stores/auth-store";
 import { SidebarContext } from "../sidebar-context";
 import { DesktopSidebar, MobileSidebar } from "../sidebar";
 
 vi.mock("@/hooks/use-servers", () => ({
-	useServers: () => ({
+	useServers: vi.fn(() => ({
 		data: Array.from({ length: 5 }, (_, index) => ({ id: `s${index}`, name: `Server ${index}` })),
-	}),
+	})),
 }));
 
 vi.mock("@/hooks/use-alerts", () => ({
@@ -78,7 +79,10 @@ function renderMobile(collapsed: boolean) {
 }
 
 describe("sidebar", () => {
-	beforeEach(() => setAdmin(["servers.view", "alerts.view", "events.view", "settings.view"], true));
+	beforeEach(() => {
+		vi.clearAllMocks();
+		setAdmin(["servers.view", "alerts.view", "events.view", "settings.view"], true);
+	});
 
 	it("shows the five shell items with their counters", () => {
 		renderSidebar(false);
@@ -90,6 +94,30 @@ describe("sidebar", () => {
 		expect(screen.getByText("Settings")).toBeInTheDocument();
 		expect(screen.getByText("5")).toBeInTheDocument();
 		expect(screen.getByText("3")).toBeInTheDocument();
+		expect(vi.mocked(useServers)).toHaveBeenCalledWith(true);
+		expect(vi.mocked(useAlertRules)).toHaveBeenCalledWith(undefined, true);
+	});
+
+	it("caps the counters", () => {
+		vi.mocked(useServers).mockReturnValueOnce({
+			data: Array.from({ length: 500 }, (_, index) => ({ id: `s${index}` })),
+		} as unknown as ReturnType<typeof useServers>);
+		vi.mocked(useAlertRules).mockReturnValueOnce({
+			data: Array.from({ length: 200 }, () => ({ state: "firing" })),
+		} as unknown as ReturnType<typeof useAlertRules>);
+
+		renderSidebar(false);
+
+		expect(screen.getByText("500+")).toBeInTheDocument();
+		expect(screen.getByText("200+")).toBeInTheDocument();
+	});
+
+	it("does not load servers without the capability", () => {
+		setAdmin(["alerts.view", "events.view", "settings.view"]);
+		renderSidebar(false);
+
+		expect(screen.queryByText("Servers")).not.toBeInTheDocument();
+		expect(vi.mocked(useServers)).toHaveBeenCalledWith(false);
 	});
 
 	it("marks the active route", () => {
@@ -101,6 +129,12 @@ describe("sidebar", () => {
 		renderSidebar(true);
 		expect(screen.queryByText("Overview")).not.toBeInTheDocument();
 		expect(screen.queryByText("Servers")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+	});
+
+	it("labels the collapse button", () => {
+		renderSidebar(false);
+		expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
 	});
 
 	it("hides alerts without the capability", () => {

@@ -45,6 +45,12 @@ describe("header", () => {
 		expect(screen.getAllByText("Activity").length).toBeGreaterThan(0);
 	});
 
+	it("shows the settings level without a tab", () => {
+		renderHeader("/settings");
+		expect(screen.getByText("Manager")).toBeInTheDocument();
+		expect(screen.getByText("Settings")).toBeInTheDocument();
+	});
+
 	it("adds the settings tab as a third level", () => {
 		renderHeader("/settings?tab=retention");
 		expect(screen.getByText("Manager")).toBeInTheDocument();

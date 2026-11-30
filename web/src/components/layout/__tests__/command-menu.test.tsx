@@ -153,6 +153,8 @@ describe("command menu", () => {
 	});
 
 	it("normalizes a legacy resource href", async () => {
+		scopeState.serverId = "s1";
+		scopeState.serverName = "TakeFlow PROD";
 		searchState.results = [
 			group({
 				type: "networks",
@@ -175,6 +177,8 @@ describe("command menu", () => {
 	});
 
 	it("offers view all for a truncated group", async () => {
+		scopeState.serverId = "s1";
+		scopeState.serverName = "TakeFlow PROD";
 		searchState.results = [group({ total: 12, viewAllHref: "/networks?search=db&server=s1" })];
 		searchState.debouncedQuery = "db";
 		const user = userEvent.setup();
@@ -185,6 +189,31 @@ describe("command menu", () => {
 		await user.click(screen.getByText("View all 12"));
 
 		expect(navigateMock).toHaveBeenCalledWith("/servers/s1/networks?search=db");
+	});
+
+	it("hides server-only groups without a scope", async () => {
+		searchState.results = [
+			group({
+				type: "networks",
+				label: "Networks",
+				viewAllHref: "/networks?search=db",
+				items: [{ id: "n1", name: "db-net", subtitle: "bridge", href: "/networks?search=db" }],
+			}),
+		];
+		searchState.debouncedQuery = "db";
+		const user = userEvent.setup();
+		render(<CommandMenu />);
+		openPalette();
+
+		await user.type(screen.getByPlaceholderText(/search or run a command/i), "db");
+
+		expect(screen.queryByText("db-net")).not.toBeInTheDocument();
+		expect(screen.getByText("No results found.")).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"Open a server to search its networks, volumes, compose stacks and proxy routes.",
+			),
+		).toBeInTheDocument();
 	});
 
 	it("shows the searching state", async () => {

@@ -62,20 +62,24 @@ describe("server scoped pages", () => {
 		renderPage(<NetworksPage serverId="s1" />, "/servers/s1/networks");
 
 		expect(filterFor("networks")).toContain("server = 's1'");
-		expect(screen.queryByText("All servers")).not.toBeInTheDocument();
+		expect(screen.queryByText("takeflow")).not.toBeInTheDocument();
 	});
 
 	it("locks volumes to the server", () => {
 		renderPage(<VolumesPage serverId="s1" />, "/servers/s1/volumes");
 
 		expect(filterFor("volumes")).toContain("server = 's1'");
-		expect(screen.queryByText("All servers")).not.toBeInTheDocument();
+		expect(screen.queryByText("takeflow")).not.toBeInTheDocument();
 	});
 
 	it("locks compose to the server", () => {
 		renderPage(<ComposePage serverId="s1" />, "/servers/s1/compose");
 
 		expect(filterFor("compose_stacks")).toContain("server = 's1'");
-		expect(screen.queryByText("All servers")).not.toBeInTheDocument();
+		expect(screen.queryByText("takeflow")).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /create stack/i })).toHaveAttribute(
+			"href",
+			"/compose/create?server=s1",
+		);
 	});
 });

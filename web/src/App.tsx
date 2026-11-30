@@ -1,8 +1,9 @@
 import { Suspense, lazy } from "react";
 import { Loader2 } from "lucide-react";
-import { Routes, Route, Navigate, useParams } from "react-router";
+import { Routes, Route, Navigate, useParams, useLocation } from "react-router";
 import { RequireCapability } from "@/components/layout/require-capability";
 import { LegacyResourceRedirect } from "@/components/layout/legacy-resource-redirect";
+import { proxyRouteKey } from "@/lib/server-routes";
 
 const ProtectedRoute = lazy(() => import("@/components/layout/protected-route"));
 const AppLayout = lazy(() => import("@/components/layout/app-layout"));
@@ -51,6 +52,8 @@ function ServerResourceRoute({ children }: { children: (serverId: string) => Rea
 }
 
 function App() {
+	const location = useLocation();
+
 	return (
 		<div className="min-h-screen bg-background text-foreground">
 			<Suspense fallback={<RouteFallback />}>
@@ -175,7 +178,9 @@ function App() {
 								element={
 									<Cap cap="proxies.view">
 										<ServerResourceRoute>
-											{(id) => <ProxiesPage key={id} serverId={id} />}
+											{(id) => (
+												<ProxiesPage key={proxyRouteKey(id, location.search)} serverId={id} />
+											)}
 										</ServerResourceRoute>
 									</Cap>
 								}
