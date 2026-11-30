@@ -25,6 +25,18 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Rebuilt the shell with a collapsible sidebar, breadcrumb header and a scoped command palette, and moved networks, volumes, compose and proxies to server routes with legacy redirects.",
 			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Added a container summary route so the overview can count containers for readers without opening the containers collection to dk_users.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt the overview with derived attention, servers, activity and up-next panels, a first-run checklist and explicit loading, partial, stale and offline states.",
+			},
 		],
 	},
 	{
