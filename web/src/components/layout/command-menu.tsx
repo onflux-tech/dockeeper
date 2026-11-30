@@ -244,6 +244,7 @@ export function CommandMenu() {
 			className="top-[88px] translate-y-0 gap-0 p-0 sm:max-w-[640px]"
 		>
 			<CommandInput
+				autoFocus
 				placeholder="Search or run a command…"
 				value={search}
 				onValueChange={setSearch}

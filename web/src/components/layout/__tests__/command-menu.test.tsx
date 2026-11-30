@@ -335,4 +335,16 @@ describe("command menu", () => {
 		await user.click(screen.getByText("Networks"));
 		expect(navigateMock).toHaveBeenCalledWith("/servers/s1/networks");
 	});
+
+	it("focuses the input when the palette opens with a scope", async () => {
+		scopeState.serverId = "s1";
+		scopeState.serverName = "TakeFlow PROD";
+		render(<CommandMenu />);
+		openPalette();
+
+		const input = screen.getByPlaceholderText(/search or run a command/i);
+		expect(await screen.findByText("TakeFlow PROD")).toBeInTheDocument();
+		expect(input).toHaveAccessibleName("Command Palette");
+		await waitFor(() => expect(input).toHaveFocus());
+	});
 });
