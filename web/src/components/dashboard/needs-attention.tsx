@@ -2,6 +2,7 @@ import {
 	Archive,
 	ArchiveX,
 	BellRing,
+	CircleCheck,
 	FileWarning,
 	HeartPulse,
 	TriangleAlert,
@@ -156,6 +157,7 @@ export function NeedsAttention({
 					<QueryState
 						variant="empty"
 						tone="success"
+						icon={CircleCheck}
 						title="All clear"
 						description="No firing alerts, failing health checks or failed backups right now."
 						footer={`${alertRulesActive} alert rules active · ${healthyChecks} health checks healthy`}
@@ -188,8 +190,8 @@ export function NeedsAttention({
 										<Icon className="size-4" aria-hidden />
 									</span>
 									<div className="flex min-w-[160px] flex-1 flex-col gap-[3px]">
-										<p className="truncate text-[14px] font-medium">{item.title}</p>
-										<p className="truncate text-[12px] text-subtle">{item.meta}</p>
+										<p className="truncate text-[14px] leading-tight font-medium">{item.title}</p>
+										<p className="truncate text-[12px] leading-tight text-subtle">{item.meta}</p>
 									</div>
 									<div className="ml-auto flex shrink-0 items-center gap-1.5">
 										{renderActions(item)}
@@ -223,7 +225,7 @@ export function NeedsAttention({
 	return (
 		<OverviewPanel
 			title="Needs attention"
-			count={items.length}
+			count={Math.min(items.length, 4)}
 			linkLabel={canViewAlerts ? "All alerts" : undefined}
 			linkHref="/alerts"
 		>

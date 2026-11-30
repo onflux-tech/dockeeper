@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -82,6 +82,7 @@ describe("ServersTable", () => {
 
 		expect(screen.getByText("since 14:02")).toBeInTheDocument();
 		expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
+		expect(screen.getByRole("img", { name: "Offline" })).toBeInTheDocument();
 	});
 
 	it("shows the container column states", () => {
@@ -120,6 +121,11 @@ describe("ServersTable", () => {
 		const props = renderTable({ error: true });
 
 		expect(screen.getByRole("alert")).toBeInTheDocument();
+		expect(
+			screen.getByText("The manager didn't answer. The other sections keep working."),
+		).toBeInTheDocument();
+		const header = screen.getByRole("heading", { name: "Servers" }).parentElement;
+		expect(within(header as HTMLElement).queryByText("1")).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Retry" }));
 		expect(props.onRetry).toHaveBeenCalled();
 	});

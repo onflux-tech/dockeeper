@@ -30,7 +30,7 @@ export function OverviewHeader({
 	firstRun,
 }: OverviewHeaderProps) {
 	return (
-		<header className="flex flex-wrap items-end justify-between gap-3">
+		<header className="flex flex-wrap items-end justify-between gap-6">
 			<div className="flex flex-col gap-1.5">
 				<h1 className="text-[28px] leading-none font-semibold tracking-[-0.6px]">{title}</h1>
 				<div className="text-[15px] text-muted-foreground">{subtitle}</div>

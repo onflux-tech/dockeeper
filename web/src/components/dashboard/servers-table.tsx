@@ -52,14 +52,14 @@ function uptimeLabel(seconds: number): string {
 
 function StatusIcon({ server }: { server: ServerRecord }) {
 	if (server.status === "offline")
-		return <CircleX className="size-4 text-destructive" aria-hidden />;
+		return <CircleX className="size-4 text-destructive" role="img" aria-label="Offline" />;
 	if (server.status === "error")
-		return <TriangleAlert className="size-4 text-destructive" aria-hidden />;
+		return <TriangleAlert className="size-4 text-destructive" role="img" aria-label="Error" />;
 	if (server.status === "pending")
-		return <CircleDashed className="size-4 text-subtle" aria-hidden />;
+		return <CircleDashed className="size-4 text-subtle" role="img" aria-label="Pending" />;
 	if (server.connectivity_status === "degraded")
-		return <TriangleAlert className="size-4 text-warning" aria-hidden />;
-	return <CircleCheck className="size-4 text-primary" aria-hidden />;
+		return <TriangleAlert className="size-4 text-warning" role="img" aria-label="Degraded" />;
+	return <CircleCheck className="size-4 text-primary" role="img" aria-label="Online" />;
 }
 
 function MetricCell({ value, unavailable }: { value: number; unavailable: boolean }) {
@@ -123,7 +123,7 @@ export function ServersTable({
 					<QueryState
 						variant="error"
 						title="Couldn't load servers"
-						description="The server list failed to load."
+						description="The manager didn't answer. The other sections keep working."
 						onRetry={onRetry}
 					/>
 				</div>
@@ -265,7 +265,7 @@ export function ServersTable({
 	return (
 		<OverviewPanel
 			title="Servers"
-			count={servers.length}
+			count={pending || error || servers.length === 0 ? undefined : servers.length}
 			linkLabel={canViewServers ? "Manage servers" : undefined}
 			linkHref="/servers"
 		>

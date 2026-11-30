@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -89,6 +89,7 @@ describe("NeedsAttention", () => {
 			screen.getByText("No firing alerts, failing health checks or failed backups right now."),
 		).toBeInTheDocument();
 		expect(screen.getByText("4 alert rules active · 6 health checks healthy")).toBeInTheDocument();
+		expect(document.querySelector(".lucide-circle-check")).not.toBeNull();
 	});
 
 	it("renders an item and triggers the backup", async () => {
@@ -138,6 +139,8 @@ describe("NeedsAttention", () => {
 		expect(screen.getByText("Item 1")).toBeInTheDocument();
 		expect(screen.getByText("Item 4")).toBeInTheDocument();
 		expect(screen.queryByText("Item 5")).not.toBeInTheDocument();
+		const header = screen.getByRole("heading", { name: "Needs attention" }).parentElement;
+		expect(within(header as HTMLElement).getByText("4")).toBeInTheDocument();
 	});
 
 	it("gates the actions by capability", () => {
