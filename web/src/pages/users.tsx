@@ -301,7 +301,7 @@ function UsersTab() {
 						<AlertDialogAction
 							onClick={() => confirmDeleteId && handleDelete(confirmDeleteId)}
 							disabled={deleteUser.isPending}
-							className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+							variant="destructive"
 						>
 							Delete
 						</AlertDialogAction>
@@ -557,7 +557,7 @@ function GroupsTab() {
 						<AlertDialogAction
 							onClick={() => confirmDeleteId && handleDelete(confirmDeleteId)}
 							disabled={deleteGroup.isPending}
-							className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+							variant="destructive"
 						>
 							Delete
 						</AlertDialogAction>
@@ -777,7 +777,7 @@ function APIKeysTab() {
 						<AlertDialogAction
 							onClick={() => confirmDeleteId && handleDelete(confirmDeleteId)}
 							disabled={deleteKey.isPending}
-							className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+							variant="destructive"
 						>
 							Revoke
 						</AlertDialogAction>

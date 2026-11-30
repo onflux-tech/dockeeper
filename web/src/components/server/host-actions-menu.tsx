@@ -137,11 +137,7 @@ export function HostActionsMenu({ serverID, app, serverOnline = false }: HostAct
 						<AlertDialogCancel>Cancel</AlertDialogCancel>
 						<AlertDialogAction
 							onClick={confirm}
-							className={
-								pendingAction?.destructive
-									? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-									: undefined
-							}
+							variant={pendingAction?.destructive ? "destructive" : "default"}
 						>
 							{pendingAction?.label}
 						</AlertDialogAction>
