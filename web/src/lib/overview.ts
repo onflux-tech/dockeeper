@@ -17,7 +17,12 @@ const DAY = 24 * HOUR;
 
 export type OverviewRange = "1h" | "6h" | "24h" | "7d";
 
-export const OVERVIEW_RANGES: { value: OverviewRange; label: string; short: string; hours: number }[] = [
+export const OVERVIEW_RANGES: {
+	value: OverviewRange;
+	label: string;
+	short: string;
+	hours: number;
+}[] = [
 	{ value: "1h", label: "Hour", short: "1h", hours: 1 },
 	{ value: "6h", label: "6 hours", short: "6h", hours: 6 },
 	{ value: "24h", label: "24 hours", short: "24h", hours: 24 },
@@ -258,7 +263,8 @@ export interface OverviewSourceState {
 	error: boolean;
 }
 
-export type AttentionKind = "backup" | "health" | "alert";export type AttentionHrefKind = "backups" | "health" | "server" | "alerts";
+export type AttentionKind = "backup" | "health" | "alert";
+export type AttentionHrefKind = "backups" | "health" | "server" | "alerts";
 
 export interface AttentionItem {
 	id: string;
@@ -419,7 +425,9 @@ export function buildUpNextItems({
 
 		const lastRun = backups
 			.filter((record) => record.policy === policy.id)
-			.sort((a, b) => (toDate(b.started_at)?.getTime() ?? 0) - (toDate(a.started_at)?.getTime() ?? 0))[0];
+			.sort(
+				(a, b) => (toDate(b.started_at)?.getTime() ?? 0) - (toDate(a.started_at)?.getTime() ?? 0),
+			)[0];
 		const failed = lastRun?.status === "failed";
 
 		const target = policy.volume || policy.app_name || "App";
@@ -680,8 +688,8 @@ export function buildSetupSteps({
 	return [
 		{
 			id: "server",
-			title: "Connect your first server",
-			description: "Install the agent and watch the server appear here.",
+			title: "Connect a server",
+			description: "Everything else builds on it",
 			summary:
 				servers.length > 0
 					? `${servers.length} server${servers.length === 1 ? "" : "s"} connected`
@@ -693,7 +701,7 @@ export function buildSetupSteps({
 		{
 			id: "channel",
 			title: "Add a notification channel",
-			description: "Send alerts to Slack, Telegram, email or a webhook.",
+			description: "Slack, Discord, Telegram, email and more",
 			summary:
 				enabledChannels.length > 0
 					? `${enabledChannels.length} channel${enabledChannels.length === 1 ? "" : "s"} enabled`
@@ -705,7 +713,7 @@ export function buildSetupSteps({
 		{
 			id: "team",
 			title: "Invite your team",
-			description: "Give teammates their own account and role.",
+			description: "Add users and pick their groups",
 			summary:
 				enabledUsers.length > 0
 					? `${enabledUsers.length} user${enabledUsers.length === 1 ? "" : "s"}`
@@ -716,8 +724,8 @@ export function buildSetupSteps({
 		},
 		{
 			id: "alerts",
-			title: "Create an alert rule",
-			description: "Get notified when a server or container crosses a line.",
+			title: "Create alert rules",
+			description: "After a server is connected",
 			summary:
 				enabledAlerts.length > 0
 					? `${enabledAlerts.length} rule${enabledAlerts.length === 1 ? "" : "s"} enabled`
@@ -728,13 +736,11 @@ export function buildSetupSteps({
 		},
 		{
 			id: "backups",
-			title: "Schedule your first backup",
-			description: "Back up volumes and apps to S3 on a schedule.",
+			title: "Schedule backups",
+			description: "Needs a server and backup storage",
 			summary:
 				enabledPolicies.length > 0
-					? `${enabledPolicies.length} polic${
-							enabledPolicies.length === 1 ? "y" : "ies"
-						} enabled`
+					? `${enabledPolicies.length} polic${enabledPolicies.length === 1 ? "y" : "ies"} enabled`
 					: "No policies enabled",
 			href: "/backups",
 			capabilities: ["backups.manage"],
@@ -747,11 +753,22 @@ export function setupProgress(steps: SetupStep[]): number {
 	return steps.filter((step) => step.status === "done").length;
 }
 
+const SETUP_LABELS: Record<SetupStepId, string> = {
+	server: "Servers",
+	channel: "notification channels",
+	team: "team",
+	alerts: "alert rules",
+	backups: "backups",
+};
+
+const SETUP_ORDER: SetupStepId[] = ["server", "alerts", "team", "channel", "backups"];
+
 export function setupSummary(steps: SetupStep[]): string {
-	return steps
-		.filter((step) => step.status === "done")
-		.map((step) => step.summary)
-		.join(" · ");
+	const done = new Set(steps.filter((step) => step.status === "done").map((step) => step.id));
+	const labels = SETUP_ORDER.filter((id) => done.has(id)).map((id) => SETUP_LABELS[id]);
+	if (labels.length === 0) return "";
+	if (labels.length === 1) return `${labels[0]} is set up`;
+	return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]} are set up`;
 }
 
 export type SourceFailureSource = "alerts" | "health" | "backups" | "policies" | "blackouts";
