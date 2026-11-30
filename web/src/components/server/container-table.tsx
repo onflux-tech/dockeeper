@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SortableHead } from "@/components/ui/sortable-head";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
 	Table,
 	TableBody,
@@ -67,6 +68,7 @@ interface ContainerTableProps {
 	sortKey: SortKey;
 	sortDir: SortDir;
 	onSortChange: (key: SortKey) => void;
+	serverStatus?: Record<string, string>;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -91,6 +93,7 @@ export function ContainerTable({
 	sortKey,
 	sortDir,
 	onSortChange,
+	serverStatus,
 }: ContainerTableProps) {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<{ ids: string[]; name: string } | null>(null);
@@ -123,6 +126,10 @@ export function ContainerTable({
 
 	// ── Selection helpers ────────────────────────────────────────────────
 	const allSelected = processed.length > 0 && processed.every((c) => selected.has(c.id));
+
+	const selectedOffline = processed.some(
+		(c) => selected.has(c.id) && isServerOffline(c, serverStatus),
+	);
 
 	function toggleAll() {
 		if (allSelected) {
@@ -236,7 +243,7 @@ export function ContainerTable({
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={bulkLoading}
+						disabled={bulkLoading || selectedOffline}
 						onClick={() => handleBulk("start")}
 					>
 						<Play className="mr-1 h-3 w-3" /> Start
@@ -244,7 +251,7 @@ export function ContainerTable({
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={bulkLoading}
+						disabled={bulkLoading || selectedOffline}
 						onClick={() => handleBulk("stop")}
 					>
 						<Square className="mr-1 h-3 w-3" /> Stop
@@ -252,7 +259,7 @@ export function ContainerTable({
 					<Button
 						size="sm"
 						variant="outline"
-						disabled={bulkLoading}
+						disabled={bulkLoading || selectedOffline}
 						onClick={() => handleBulk("restart")}
 					>
 						<RotateCcw className="mr-1 h-3 w-3" /> Restart
@@ -260,7 +267,7 @@ export function ContainerTable({
 					<Button
 						size="sm"
 						variant="destructive"
-						disabled={bulkLoading}
+						disabled={bulkLoading || selectedOffline}
 						onClick={() => handleBulk("remove")}
 					>
 						<Trash2 className="mr-1 h-3 w-3" /> Remove
@@ -386,6 +393,7 @@ export function ContainerTable({
 										<RowActions
 											container={c}
 											actions={actions}
+											serverOnline={!isServerOffline(c, serverStatus)}
 											onRemove={() => setRemoveTarget({ ids: [c.id], name: c.name })}
 											onUpdate={() => setUpdateTarget(c.id)}
 										/>
@@ -457,14 +465,23 @@ export function ContainerTable({
 
 // ── Subcomponents ────────────────────────────────────────────────────────────
 
+function isServerOffline(
+	container: ContainerRecord,
+	serverStatus?: Record<string, string>,
+): boolean {
+	return serverStatus?.[container.server] === "offline";
+}
+
 function RowActions({
 	container,
 	actions,
+	serverOnline,
 	onRemove,
 	onUpdate,
 }: {
 	container: ContainerRecord;
 	actions: ReturnType<typeof useContainerActions>;
+	serverOnline: boolean;
 	onRemove: () => void;
 	onUpdate: () => void;
 }) {
@@ -472,10 +489,25 @@ function RowActions({
 	const isPaused = container.status === "paused";
 	const isStopped = container.status === "exited" || container.status === "created";
 
+	if (!serverOnline) {
+		return (
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<span className="inline-flex">
+						<Button variant="ghost" size="icon" className="h-8 w-8" disabled aria-label="Actions">
+							<MoreHorizontal className="h-4 w-4" />
+						</Button>
+					</span>
+				</TooltipTrigger>
+				<TooltipContent side="bottom">Server is offline</TooltipContent>
+			</Tooltip>
+		);
+	}
+
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<Button variant="ghost" size="icon" className="h-8 w-8">
+				<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions">
 					<MoreHorizontal className="h-4 w-4" />
 				</Button>
 			</DropdownMenuTrigger>

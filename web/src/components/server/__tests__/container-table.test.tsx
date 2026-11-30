@@ -1,0 +1,116 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+import { ContainerTable } from "../container-table";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { ContainerRecord } from "@/types/pocketbase";
+
+vi.mock("@/hooks/use-tags", () => ({
+	useTags: () => ({ data: { items: [] } }),
+}));
+
+vi.mock("@/hooks/use-container-actions", () => ({
+	useContainerActions: () => ({
+		start: { mutate: vi.fn() },
+		stop: { mutate: vi.fn() },
+		pause: { mutate: vi.fn() },
+		unpause: { mutate: vi.fn() },
+		restart: { mutate: vi.fn() },
+		update: { mutate: vi.fn() },
+	}),
+	useRemoveContainerWithCascade: () => ({ mutate: vi.fn() }),
+	executeBulkRemoveWithCascade: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-batch", () => ({
+	useBatchSubmit: () => ({ mutateAsync: vi.fn() }),
+}));
+
+vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
+vi.mock("@/components/cascade-delete-dialog", () => ({
+	CascadeDeleteDialog: () => null,
+}));
+
+const containerFixture: ContainerRecord = {
+	id: "ctr1",
+	collectionId: "containers",
+	collectionName: "containers",
+	created: "",
+	updated: "",
+	server: "srv1",
+	container_id: "docker1",
+	name: "api",
+	image: "ghcr.io/app/api:2.8.1",
+	status: "running",
+	desired_state: "running",
+	ports: [],
+	labels: [],
+	env_vars: [],
+	volumes: [],
+	networks: [],
+	resource_limits: {},
+	restart_policy: "unless-stopped",
+	command: "",
+	entrypoint: "",
+	container_created_at: "",
+	started_at: "",
+	compose_stack: "",
+	compose_project: "",
+	compose_service: "",
+	update_digest: "",
+	running_digest: "",
+	update_available: false,
+	last_update_check: "",
+	current_cpu: 3,
+	current_ram: 1024,
+	current_ram_limit: 0,
+};
+
+function renderTable(serverStatus?: Record<string, string>) {
+	return render(
+		<MemoryRouter>
+			<TooltipProvider>
+				<ContainerTable
+					containers={[containerFixture]}
+					isLoading={false}
+					sortKey="name"
+					sortDir="asc"
+					onSortChange={vi.fn()}
+					serverStatus={serverStatus}
+				/>
+			</TooltipProvider>
+		</MemoryRouter>,
+	);
+}
+
+describe("ContainerTable server status", () => {
+	it("disables the row actions and explains why when the server is offline", async () => {
+		const user = userEvent.setup();
+		renderTable({ srv1: "offline" });
+
+		const trigger = screen.getByRole("button", { name: "Actions" });
+		expect(trigger).toBeDisabled();
+
+		await user.hover(trigger.parentElement as HTMLElement);
+		expect((await screen.findByRole("tooltip")).textContent).toBe("Server is offline");
+	});
+
+	it("keeps the row actions enabled when the server is online", () => {
+		renderTable({ srv1: "online" });
+
+		expect(screen.getByRole("button", { name: "Actions" })).toBeEnabled();
+	});
+
+	it("keeps the row actions enabled when the server status is unknown", () => {
+		renderTable();
+
+		expect(screen.getByRole("button", { name: "Actions" })).toBeEnabled();
+	});
+
+	it("keeps the row actions enabled when the server is degraded", () => {
+		renderTable({ srv1: "degraded" });
+
+		expect(screen.getByRole("button", { name: "Actions" })).toBeEnabled();
+	});
+});
