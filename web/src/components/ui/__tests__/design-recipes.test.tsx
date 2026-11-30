@@ -16,6 +16,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../dropdown-menu";
+import { Input } from "../input";
 import { Popover, PopoverContent, PopoverTrigger } from "../popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select";
 import { Skeleton } from "../skeleton";
@@ -135,7 +136,14 @@ describe("design recipes", () => {
 			"border-border-strong",
 			"rounded-[10px]",
 			"shadow-menu",
+			"p-4",
 		);
+	});
+
+	it("keeps the mobile input font from triggering auto zoom", () => {
+		const { container } = render(<Input />);
+
+		expect(container.firstChild).toHaveClass("bg-card", "rounded-lg", "text-base", "md:text-sm");
 	});
 
 	it("uses the muted skeleton", () => {
