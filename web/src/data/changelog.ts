@@ -6,7 +6,14 @@ export const changelog: ChangelogEntry[] = [
 		date: "2026-11-29",
 		title: "Next release",
 		summary: "Work in progress.",
-		changes: [],
+		changes: [
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Applied the redesign tokens and Geist fonts, aligned buttons, badges and tabs with the design system, and updated dialogs, menus, toasts and skeletons.",
+			},
+		],
 	},
 	{
 		version: "0.10.0",
