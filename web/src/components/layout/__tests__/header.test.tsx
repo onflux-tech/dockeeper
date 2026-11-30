@@ -93,4 +93,28 @@ describe("header", () => {
 		expect(event.metaKey).toBe(true);
 		document.removeEventListener("keydown", listener);
 	});
+
+	it("gives the search the same side columns so it stays centered", () => {
+		const { container } = renderHeader("/");
+
+		const header = container.querySelector("header");
+		expect(header).toHaveClass("grid-cols-[1fr_auto_1fr]");
+
+		const columns = [...(header?.children ?? [])];
+		expect(columns).toHaveLength(3);
+		expect(columns[1]).toContainElement(
+			screen.getByRole("button", { name: /search or run a command/i }),
+		);
+	});
+
+	it("keeps the mobile menu and the breadcrumb in the same cell", () => {
+		const { container } = renderHeader("/");
+
+		const header = container.querySelector("header");
+		const left = header?.children[0];
+
+		expect(left).toHaveClass("min-w-0");
+		expect(left).toContainElement(screen.getByText("Fleet"));
+		expect(left?.querySelector("button")).not.toBeNull();
+	});
 });

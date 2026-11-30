@@ -139,20 +139,22 @@ export function Header() {
 	const crumbs = breadcrumbFor(location.pathname, location.search, serverId, serverName);
 
 	return (
-		<header className="flex h-14 items-center gap-2 border-b border-border bg-background px-4 lg:px-8">
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				onClick={() => setMobileOpen(true)}
-				className="lg:hidden"
-				aria-label="Open navigation"
-			>
-				<Menu className="h-5 w-5" />
-			</Button>
+		<header className="grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-border bg-background px-4 lg:px-8">
+			<div className="flex min-w-0 items-center gap-2">
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					onClick={() => setMobileOpen(true)}
+					className="lg:hidden"
+					aria-label="Open navigation"
+				>
+					<Menu className="h-5 w-5" />
+				</Button>
 
-			<Breadcrumbs crumbs={crumbs} />
+				<Breadcrumbs crumbs={crumbs} />
+			</div>
 
-			<div className="flex flex-1 items-center justify-end gap-2 md:justify-center">
+			<div className="flex items-center justify-center gap-2">
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -175,7 +177,7 @@ export function Header() {
 				</Button>
 			</div>
 
-			<div className="flex items-center gap-4">
+			<div className="flex items-center justify-end gap-4">
 				<span className="hidden items-center gap-1.5 text-xs text-muted-foreground xl:flex">
 					<span className="size-1.5 rounded-full bg-primary" />
 					Live
