@@ -244,3 +244,58 @@ func TestGlobalSearchHostAppHrefEscapesName(t *testing.T) {
 	require.Len(t, group.Items, 1)
 	require.Equal(t, "/apps?search=my+nginx", group.Items[0].Href)
 }
+
+func TestGlobalSearchServerScopeFiltersResults(t *testing.T) {
+	fixture := newSearchFixture(t, []string{constants.CapContainersView, constants.CapHostAppsView, constants.CapProxiesView})
+	saveSearchHostApp(t, fixture.app, fixture.server.Id, "search-alpha", "running", "systemd")
+	saveSearchHostApp(t, fixture.app, fixture.other.Id, "search-beta", "running", "systemd")
+	saveSearchProxyRoute(t, fixture.app, fixture.server.Id, "route-alpha", []string{"search-alpha.example.com"}, "healthy")
+	saveSearchProxyRoute(t, fixture.app, fixture.other.Id, "route-beta", []string{"search-beta.example.com"}, "healthy")
+
+	path := "/api/dk/search?q=search&server=" + fixture.server.Id
+	rec := performAuthorizedRequest(searchMux(t, fixture.app), http.MethodGet, path, fixture.token)
+	body := decodeSearchResponse(t, rec)
+
+	hostApps := findSearchGroup(t, body, "host_apps")
+	require.Equal(t, 1, hostApps.Total)
+	require.Len(t, hostApps.Items, 1)
+	require.Equal(t, "search-alpha", hostApps.Items[0].Name)
+	require.Equal(t, "/apps?search=search-alpha&server="+fixture.server.Id, hostApps.Items[0].Href)
+	require.Equal(t, "/apps?search=search&server="+fixture.server.Id, hostApps.ViewAllHref)
+
+	routes := findSearchGroup(t, body, "proxy_routes")
+	require.Equal(t, 1, routes.Total)
+	require.Len(t, routes.Items, 1)
+	require.Equal(t, "route-alpha", routes.Items[0].Name)
+	require.Equal(t, "/proxies?search=route-alpha&server="+fixture.server.Id, routes.Items[0].Href)
+	require.Equal(t, "/proxies?search=search&server="+fixture.server.Id, routes.ViewAllHref)
+
+	for _, group := range body.Groups {
+		require.NotEqual(t, "servers", group.Type)
+	}
+}
+
+func TestGlobalSearchEmptyServerIsUnscoped(t *testing.T) {
+	fixture := newSearchFixture(t, []string{constants.CapContainersView, constants.CapHostAppsView, constants.CapProxiesView})
+	saveSearchHostApp(t, fixture.app, fixture.server.Id, "search-alpha", "running", "systemd")
+	saveSearchHostApp(t, fixture.app, fixture.other.Id, "search-beta", "running", "systemd")
+	saveSearchProxyRoute(t, fixture.app, fixture.server.Id, "route-alpha", []string{"search-alpha.example.com"}, "healthy")
+	saveSearchProxyRoute(t, fixture.app, fixture.other.Id, "route-beta", []string{"search-beta.example.com"}, "healthy")
+
+	rec := performAuthorizedRequest(searchMux(t, fixture.app), http.MethodGet, "/api/dk/search?q=search&server=", fixture.token)
+	body := decodeSearchResponse(t, rec)
+
+	require.Equal(t, 2, findSearchGroup(t, body, "host_apps").Total)
+	require.Equal(t, 2, findSearchGroup(t, body, "proxy_routes").Total)
+}
+
+func TestGlobalSearchUnknownServerReturnsNotFound(t *testing.T) {
+	fixture := newSearchFixture(t, []string{constants.CapContainersView})
+
+	rec := performAuthorizedRequest(searchMux(t, fixture.app), http.MethodGet, "/api/dk/search?q=search&server=missing", fixture.token)
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "server not found", body["error"])
+}

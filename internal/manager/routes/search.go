@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -60,6 +62,17 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 	}
 	if limit > 20 {
 		limit = 20
+	}
+
+	server := strings.TrimSpace(e.Request.URL.Query().Get("server"))
+	if server != "" {
+		if _, err := app.FindRecordById(constants.CollServers, server); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return e.JSON(http.StatusNotFound, map[string]string{"error": "server not found"})
+			}
+			slog.Warn("global search: server lookup failed", "server", server, "error", err)
+			return e.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to load server"})
+		}
 	}
 
 	// Define which collections to search and how.
@@ -253,6 +266,9 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 		if def.capability != "" && !isSuperuser && !middleware.HasCap(caps, def.capability) {
 			continue
 		}
+		if server != "" && !def.serverScoped {
+			continue
+		}
 		active = append(active, def)
 	}
 
@@ -273,6 +289,10 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 			}
 			filter := "(" + strings.Join(filterParts, " || ") + ")"
 			filterParams := dbx.Params{"q": q}
+			if server != "" && d.serverScoped {
+				filter += " && server = {:server}"
+				filterParams["server"] = server
+			}
 
 			// Count total.
 			allRecords, countErr := app.FindRecordsByFilter(
@@ -320,11 +340,15 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 								hrefValue = url.QueryEscape(name)
 							}
 						}
+						href := d.hrefPrefix + hrefValue
+						if server != "" && strings.Contains(d.hrefPrefix, "?search=") {
+							href += "&server=" + url.QueryEscape(server)
+						}
 						items = append(items, searchResultItem{
 							ID:       r.Id,
 							Name:     name,
 							Subtitle: d.subtitleFn(r),
-							Href:     d.hrefPrefix + hrefValue,
+							Href:     href,
 						})
 					}
 				}
@@ -335,11 +359,15 @@ func handleGlobalSearch(e *core.RequestEvent, app core.App) error {
 			if d.escapeHref {
 				viewAllValue = url.QueryEscape(q)
 			}
+			viewAllHref := d.viewAllHref + viewAllValue
+			if server != "" {
+				viewAllHref += "&server=" + url.QueryEscape(server)
+			}
 			groups[idx] = searchResultGroup{
 				Type:        d.entityType,
 				Label:       d.label,
 				Total:       total,
-				ViewAllHref: d.viewAllHref + viewAllValue,
+				ViewAllHref: viewAllHref,
 				Items:       items,
 			}
 			mu.Unlock()
