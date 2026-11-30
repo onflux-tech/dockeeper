@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
@@ -254,6 +255,12 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 		containerIDs = append(containerIDs, c.Id)
 	}
 
+	hostApps, _ := s.app.FindRecordsByFilter(constants.CollHostApps, serverFilter, "", 0, 0, serverParams)
+	var hostAppIDs []string
+	for _, app := range hostApps {
+		hostAppIDs = append(hostAppIDs, app.Id)
+	}
+
 	// 3. Delete alert_rules (server-targeted).
 	serverAlertFilter := "target_type = 'server' && target_id = {:tid}"
 	serverAlertParams := map[string]any{"tid": serverID}
@@ -277,9 +284,21 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 		}
 	}
 
+	// Delete host app-targeted alert_rules.
+	for _, appID := range hostAppIDs {
+		hostAppAlertFilter := "target_type = 'host_app' && target_id = {:tid}"
+		hostAppAlertParams := map[string]any{"tid": appID}
+		hostAppAlerts, err := s.app.FindRecordsByFilter(constants.CollAlertRules, hostAppAlertFilter, "", 0, 0, hostAppAlertParams)
+		if err == nil {
+			for _, a := range hostAppAlerts {
+				allAlertIDs = append(allAlertIDs, a.Id)
+			}
+		}
+	}
+
 	// Delete notification_logs for all collected alerts.
 	for _, alertID := range allAlertIDs {
-		notifFilter := "alert = {:aid}"
+		notifFilter := "alert_rule = {:aid}"
 		notifParams := map[string]any{"aid": alertID}
 		result.DeletedResources["notification_logs"] += s.deleteByFilter(constants.CollNotificationLogs, notifFilter, notifParams)
 	}
@@ -338,6 +357,7 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 		{constants.CollServerMetricsRaw, "server_metrics_raw"},
 		{constants.CollServerMetricsHourly, "server_metrics_hourly"},
 		{constants.CollServerMetricsDaily, "server_metrics_daily"},
+		{constants.CollHostAppMetricsRaw, "host_app_metrics_raw"},
 	}
 
 	totalMetrics := int64(0)
@@ -892,144 +912,63 @@ func (s *CascadeService) PreviewServerDelete(serverID string) (*ServerCascadePre
 
 	serverName := serverRecord.GetString("hostname")
 
-	serverFilter := fmt.Sprintf("server = '%s'", escapeFilterValue(serverID))
+	serverFilter := "server = {:sid}"
+	serverParams := map[string]any{"sid": serverID}
 
-	// 2. Count containers
-	containers, err := s.app.FindRecordsByFilter(constants.CollContainers, serverFilter, "", 999, 0)
-	containersCount := int64(0)
-	if err == nil {
-		containersCount = int64(len(containers))
-	}
+	containers, _ := s.app.FindRecordsByFilter(constants.CollContainers, serverFilter, "", 0, 0, serverParams)
+	containerIDs := getRecordIDs(containers)
 
-	// 3. Count volumes
-	volumes, err := s.app.FindRecordsByFilter(constants.CollVolumes, serverFilter, "", 999, 0)
-	volumesCount := int64(0)
-	if err == nil {
-		volumesCount = int64(len(volumes))
-	}
+	hostApps, _ := s.app.FindRecordsByFilter(constants.CollHostApps, serverFilter, "", 0, 0, serverParams)
+	hostAppIDs := getRecordIDs(hostApps)
 
-	// 4. Count images
-	images, err := s.app.FindRecordsByFilter(constants.CollImages, serverFilter, "", 999, 0)
-	imagesCount := int64(0)
-	if err == nil {
-		imagesCount = int64(len(images))
-	}
+	serverAlertFilter := "target_type = 'server' && target_id = {:tid}"
+	serverAlerts, _ := s.app.FindRecordsByFilter(constants.CollAlertRules, serverAlertFilter, "", 0, 0, map[string]any{"tid": serverID})
+	serverAlertsCount, _ := s.app.CountRecords(
+		constants.CollAlertRules,
+		dbx.HashExp{"target_type": "server", "target_id": serverID},
+	)
 
-	// 5. Count networks
-	networks, err := s.app.FindRecordsByFilter(constants.CollNetworks, serverFilter, "", 999, 0)
-	networksCount := int64(0)
-	if err == nil {
-		networksCount = int64(len(networks))
-	}
+	allAlertIDs := getRecordIDs(serverAlerts)
+	alertsCount := serverAlertsCount
 
-	// 6. Count compose_stacks
-	stacksFilter := fmt.Sprintf("server = '%s'", escapeFilterValue(serverID))
-	stacks, err := s.app.FindRecordsByFilter(constants.CollComposeStacks, stacksFilter, "", 999, 0)
-	stacksCount := int64(0)
-	if err == nil {
-		stacksCount = int64(len(stacks))
-	}
-
-	// 7. Count alert_rules (both server and container targets)
-	alertFilter := fmt.Sprintf("target_type = 'server' && target_id = '%s'", escapeFilterValue(serverID))
-	serverAlerts, err := s.app.FindRecordsByFilter(constants.CollAlertRules, alertFilter, "", 999, 0)
-	serverAlertsCount := int64(0)
-	if err == nil {
-		serverAlertsCount = int64(len(serverAlerts))
-	}
-
-	// Also get container-targeted alerts
-	var containerIDs []string
-	for _, container := range containers {
-		containerIDs = append(containerIDs, container.Id)
-	}
-	containerAlertsCount := int64(0)
 	if len(containerIDs) > 0 {
-		containerAlertFilter := fmt.Sprintf("target_type = 'container' && target_id IN ('%s')", strings.Join(containerIDs, "','"))
-		containerAlerts, err := s.app.FindRecordsByFilter(constants.CollAlertRules, containerAlertFilter, "", 999, 0)
-		if err == nil {
-			containerAlertsCount = int64(len(containerAlerts))
-		}
-	}
-	totalAlertsCount := serverAlertsCount + containerAlertsCount
-
-	// 8. Count backup_policies
-	polFilter := fmt.Sprintf("volume IN ('%s')", strings.Join(getRecordIDs(volumes), "','"))
-	policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 999, 0)
-	policiesCount := int64(0)
-	if err == nil && len(volumes) > 0 {
-		policiesCount = int64(len(policies))
+		containerAlertsCount, _ := s.app.CountRecords(
+			constants.CollAlertRules,
+			dbx.HashExp{"target_type": "container", "target_id": stringSliceToAny(containerIDs)},
+		)
+		allAlertIDs = append(allAlertIDs, s.alertIDsByTarget("container", containerIDs)...)
+		alertsCount += containerAlertsCount
 	}
 
-	// 9. Count backup_records for these policies
-	backupRecordsCount := int64(0)
-	if policiesCount > 0 {
-		var policyIDs []string
-		for _, policy := range policies {
-			policyIDs = append(policyIDs, policy.Id)
-		}
-		recordFilter := fmt.Sprintf("policy IN ('%s')", strings.Join(policyIDs, "','"))
-		records, err := s.app.FindRecordsByFilter(constants.CollBackupRecords, recordFilter, "", 999, 0)
-		if err == nil {
-			backupRecordsCount = int64(len(records))
-		}
+	if len(hostAppIDs) > 0 {
+		hostAppAlertsCount, _ := s.app.CountRecords(
+			constants.CollAlertRules,
+			dbx.HashExp{"target_type": "host_app", "target_id": stringSliceToAny(hostAppIDs)},
+		)
+		allAlertIDs = append(allAlertIDs, s.alertIDsByTarget("host_app", hostAppIDs)...)
+		alertsCount += hostAppAlertsCount
 	}
 
-	// 10. Count notification_logs (for all alerts)
 	notifCount := int64(0)
-	var allAlertIDs []string
-	if serverAlertsCount > 0 {
-		for _, alert := range serverAlerts {
-			allAlertIDs = append(allAlertIDs, alert.Id)
-		}
-	}
-	// Also add container alert IDs
-	if containerAlertsCount > 0 && len(containerIDs) > 0 {
-		containerAlertFilter := fmt.Sprintf("target_type = 'container' && target_id IN ('%s')", strings.Join(containerIDs, "','"))
-		containerAlerts, err := s.app.FindRecordsByFilter(constants.CollAlertRules, containerAlertFilter, "", 999, 0)
-		if err == nil {
-			for _, alert := range containerAlerts {
-				allAlertIDs = append(allAlertIDs, alert.Id)
-			}
-		}
-	}
-
 	if len(allAlertIDs) > 0 {
-		notifFilter := fmt.Sprintf("alert IN ('%s')", strings.Join(allAlertIDs, "','"))
-		notifLogs, err := s.app.FindRecordsByFilter(constants.CollNotificationLogs, notifFilter, "", 999, 0)
-		if err == nil {
-			notifCount = int64(len(notifLogs))
-		}
+		notifCount, _ = s.app.CountRecords(
+			constants.CollNotificationLogs,
+			dbx.HashExp{"alert_rule": stringSliceToAny(allAlertIDs)},
+		)
 	}
 
-	// 11. Count terminal_sessions
-	var containerIDsStr []string
-	for _, container := range containers {
-		containerIDsStr = append(containerIDsStr, container.Id)
+	metricsCollections := []string{
+		constants.CollContainerMetricsRaw,
+		constants.CollContainerMetricsHourly,
+		constants.CollContainerMetricsDaily,
+		constants.CollServerMetricsRaw,
+		constants.CollServerMetricsHourly,
+		constants.CollServerMetricsDaily,
+		constants.CollHostAppMetricsRaw,
 	}
-	terminalCount := int64(0)
-	if len(containerIDsStr) > 0 {
-		terminalFilter := fmt.Sprintf("container IN ('%s')", strings.Join(containerIDsStr, "','"))
-		terminalSessions, err := s.app.FindRecordsByFilter(constants.CollTerminalSessions, terminalFilter, "", 999, 0)
-		if err == nil {
-			terminalCount = int64(len(terminalSessions))
-		}
-	}
-
-	// 12. Count traefik_routes
-	routesFilter := fmt.Sprintf("server = '%s'", escapeFilterValue(serverID))
-	routes, err := s.app.FindRecordsByFilter(constants.CollTraefikRoutes, routesFilter, "", 999, 0)
-	routesCount := int64(0)
-	if err == nil {
-		routesCount = int64(len(routes))
-	}
-
-	// 13. Count metrics_records (server metrics)
-	metricsFilter := fmt.Sprintf("server = '%s'", escapeFilterValue(serverID))
-	metricsRecords, err := s.app.FindRecordsByFilter(constants.CollServerMetricsRaw, metricsFilter, "", 999, 0)
-	metricsCount := int64(0)
-	if err == nil {
-		metricsCount = int64(len(metricsRecords))
+	var metricsCount int64
+	for _, collection := range metricsCollections {
+		metricsCount += s.countServerRecords(collection, serverID)
 	}
 
 	preview := &ServerCascadePreview{
@@ -1040,35 +979,59 @@ func (s *CascadeService) PreviewServerDelete(serverID string) (*ServerCascadePre
 		},
 		Impact: ServerCascadeImpact{
 			Containers: ResourceCount{
-				Deletable: containersCount,
+				Deletable: s.countServerRecords(constants.CollContainers, serverID),
 				Protected: 0,
 			},
 			Volumes: ResourceCount{
-				Deletable: volumesCount,
+				Deletable: s.countServerRecords(constants.CollVolumes, serverID),
 				Protected: 0,
 			},
 			Images: ResourceCount{
-				Deletable: imagesCount,
+				Deletable: s.countServerRecords(constants.CollImages, serverID),
 				Protected: 0,
 			},
 			Networks: ResourceCount{
-				Deletable: networksCount,
+				Deletable: s.countServerRecords(constants.CollNetworks, serverID),
 				Protected: 0,
 			},
 			ComposeStacks: ResourceCount{
-				Deletable: stacksCount,
+				Deletable: s.countServerRecords(constants.CollComposeStacks, serverID),
+				Protected: 0,
+			},
+			HostApps: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollHostApps, serverID),
+				Protected: 0,
+			},
+			HostProcesses: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollHostProcesses, serverID),
+				Protected: 0,
+			},
+			ConnectivitySamples: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollServerConnectivityRaw, serverID),
+				Protected: 0,
+			},
+			ProxyInstances: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollProxyInstances, serverID),
+				Protected: 0,
+			},
+			ProxyRoutes: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollProxyRoutes, serverID),
+				Protected: 0,
+			},
+			HealthChecks: ResourceCount{
+				Deletable: s.countServerRecords(constants.CollHealthChecks, serverID),
 				Protected: 0,
 			},
 			AlertRules: ResourceCount{
-				Deletable: totalAlertsCount,
+				Deletable: alertsCount,
 				Protected: 0,
 			},
 			BackupPolicies: ResourceCount{
-				Deletable: policiesCount,
+				Deletable: s.countServerRecords(constants.CollBackupPolicies, serverID),
 				Protected: 0,
 			},
 			BackupRecords: ResourceCount{
-				Deletable: backupRecordsCount,
+				Deletable: s.countServerRecords(constants.CollBackupRecords, serverID),
 				Protected: 0,
 			},
 			NotificationLogs: ResourceCount{
@@ -1076,11 +1039,11 @@ func (s *CascadeService) PreviewServerDelete(serverID string) (*ServerCascadePre
 				Protected: 0,
 			},
 			TerminalSessions: ResourceCount{
-				Deletable: terminalCount,
+				Deletable: s.countServerRecords(constants.CollTerminalSessions, serverID),
 				Protected: 0,
 			},
 			TraefikRoutes: ResourceCount{
-				Deletable: routesCount,
+				Deletable: s.countServerRecords(constants.CollTraefikRoutes, serverID),
 				Protected: 0,
 			},
 			MetricsRecords: ResourceCount{
@@ -1094,6 +1057,55 @@ func (s *CascadeService) PreviewServerDelete(serverID string) (*ServerCascadePre
 }
 
 // ── Helper Functions ────────────────────────────────
+
+func stringSliceToAny(values []string) []any {
+	result := make([]any, len(values))
+	for i, value := range values {
+		result[i] = value
+	}
+	return result
+}
+
+func (s *CascadeService) alertIDsByTarget(targetType string, targetIDs []string) []string {
+	if len(targetIDs) == 0 {
+		return nil
+	}
+
+	allowed := make(map[string]struct{}, len(targetIDs))
+	for _, id := range targetIDs {
+		allowed[id] = struct{}{}
+	}
+
+	records, err := s.app.FindRecordsByFilter(
+		constants.CollAlertRules,
+		fmt.Sprintf("target_type = '%s'", targetType),
+		"",
+		0,
+		0,
+	)
+	if err != nil {
+		return nil
+	}
+
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		if _, ok := allowed[record.GetString("target_id")]; ok {
+			ids = append(ids, record.Id)
+		}
+	}
+	return ids
+}
+
+func (s *CascadeService) countServerRecords(collection, serverID string) int64 {
+	count, err := s.app.CountRecords(
+		collection,
+		dbx.NewExp("server = {:sid}", dbx.Params{"sid": serverID}),
+	)
+	if err != nil {
+		return 0
+	}
+	return count
+}
 
 // getRecordIDs extracts IDs from a slice of records.
 func getRecordIDs(records []*core.Record) []string {

@@ -57,18 +57,24 @@ type VolumeCascadeImpact struct {
 
 // ServerCascadeImpact for server deletion (full impact).
 type ServerCascadeImpact struct {
-	Containers       ResourceCount `json:"containers"`
-	Volumes          ResourceCount `json:"volumes"`
-	Images           ResourceCount `json:"images"`
-	Networks         ResourceCount `json:"networks"`
-	ComposeStacks    ResourceCount `json:"compose_stacks"`
-	AlertRules       ResourceCount `json:"alert_rules"`
-	BackupPolicies   ResourceCount `json:"backup_policies"`
-	BackupRecords    ResourceCount `json:"backup_records"`
-	NotificationLogs ResourceCount `json:"notification_logs"`
-	TerminalSessions ResourceCount `json:"terminal_sessions"`
-	TraefikRoutes    ResourceCount `json:"traefik_routes"`
-	MetricsRecords   ResourceCount `json:"metrics_records"`
+	Containers          ResourceCount `json:"containers"`
+	Volumes             ResourceCount `json:"volumes"`
+	Images              ResourceCount `json:"images"`
+	Networks            ResourceCount `json:"networks"`
+	ComposeStacks       ResourceCount `json:"compose_stacks"`
+	HostApps            ResourceCount `json:"host_apps"`
+	HostProcesses       ResourceCount `json:"host_processes"`
+	ConnectivitySamples ResourceCount `json:"connectivity_samples"`
+	ProxyInstances      ResourceCount `json:"proxy_instances"`
+	ProxyRoutes         ResourceCount `json:"proxy_routes"`
+	HealthChecks        ResourceCount `json:"health_checks"`
+	AlertRules          ResourceCount `json:"alert_rules"`
+	BackupPolicies      ResourceCount `json:"backup_policies"`
+	BackupRecords       ResourceCount `json:"backup_records"`
+	NotificationLogs    ResourceCount `json:"notification_logs"`
+	TerminalSessions    ResourceCount `json:"terminal_sessions"`
+	TraefikRoutes       ResourceCount `json:"traefik_routes"`
+	MetricsRecords      ResourceCount `json:"metrics_records"`
 }
 
 // ResourceCount represents deletable and protected counts.
