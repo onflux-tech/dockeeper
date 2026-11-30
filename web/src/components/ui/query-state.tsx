@@ -60,7 +60,10 @@ function QueryState({
 					className,
 				)}
 			>
-				<div className={cn("flex w-full flex-col", framed && "p-6")}>
+				<div
+					data-slot="query-state-content"
+					className={cn("flex w-full flex-col", framed && "p-6")}
+				>
 					{children ?? (
 						<div className="flex w-full flex-col gap-2.5" aria-hidden="true">
 							{skeletonWidths.map((width) => (
@@ -71,7 +74,7 @@ function QueryState({
 				</div>
 				{caption ? (
 					<div className="flex items-center gap-1.5 border-t border-border px-3 py-2 text-[11px] text-subtle">
-						<LoaderCircle className="size-3 animate-spin" />
+						<LoaderCircle className="size-3 animate-spin" aria-hidden />
 						{title}
 					</div>
 				) : null}
