@@ -17,7 +17,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
-import { formatUptime } from "@/lib/format";
 import { formatSince, percentTone } from "@/lib/overview";
 import { cn } from "@/lib/utils";
 import type { ServerRecord } from "@/types/pocketbase";
@@ -48,8 +47,7 @@ const toneText = {
 
 function uptimeLabel(seconds: number): string {
 	if (!seconds || seconds <= 0) return "—";
-	const days = Math.floor(seconds / 86_400);
-	return days > 0 ? `${days}d` : formatUptime(seconds);
+	return `${Math.floor(seconds / 86_400)}d`;
 }
 
 function StatusIcon({ server }: { server: ServerRecord }) {

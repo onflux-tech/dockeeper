@@ -257,7 +257,6 @@ export function useOverview(range: OverviewRange): OverviewData {
 		containersQuery,
 		alertsQuery,
 		healthQuery,
-		eventsQuery,
 		backupsQuery,
 		policiesQuery,
 		blackoutsQuery,

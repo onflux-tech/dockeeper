@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hasCapability } from "@/hooks/use-permissions";
 import type { SetupStep } from "@/lib/overview";
 import { SetupChecklist } from "../setup-checklist";
 
@@ -77,6 +78,7 @@ function renderChecklist(overrides: Partial<React.ComponentProps<typeof SetupChe
 describe("SetupChecklist", () => {
 	beforeEach(() => {
 		localStorage.clear();
+		vi.mocked(hasCapability).mockReturnValue(true);
 	});
 
 	it("shows a skeleton while pending", () => {
@@ -146,14 +148,8 @@ describe("SetupChecklist", () => {
 		expect(screen.queryByText("Finish setting up your fleet")).not.toBeInTheDocument();
 	});
 
-	it("requires both capabilities for the channel link", async () => {
-		const { useCapabilities } = await import("@/hooks/use-permissions");
-		vi.mocked(useCapabilities).mockReturnValue([
-			"servers.manage",
-			"notifications.manage",
-			"users.manage",
-			"backups.manage",
-		]);
+	it("requires both capabilities for the channel link", () => {
+		vi.mocked(hasCapability).mockImplementation((capability) => capability !== "alerts.view");
 
 		renderChecklist();
 

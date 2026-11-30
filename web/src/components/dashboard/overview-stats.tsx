@@ -41,11 +41,26 @@ function alertsMeta(alerts: OverviewCounts["alerts"]): string {
 	return `on ${servers} + ${alerts.unresolved} across targets`;
 }
 
+function containersMeta(containers: OverviewCounts["containers"]): string {
+	if (!containers.offline) {
+		return `${containers.running} running · ${containers.stopped} stopped`;
+	}
+	const more = containers.offline.more > 0 ? ` (+${containers.offline.more} more offline)` : "";
+	return `Includes ${containers.offline.containers} on ${containers.offline.name}${more}, last seen ${formatClock(
+		containers.offline.lastSeen,
+	)}`;
+}
+
 function backupsMeta(backups: OverviewCounts["backups"], short: string): string {
-	const next = backups.next ? ` · next run in ${backups.next.eta}` : "";
-	if (backups.total === 0) return `No backups in the last ${short}${next}`;
-	if (backups.failed > 0) return `${backups.failed} failed${next}`;
-	return `All succeeded${next}`;
+	const next = backups.next
+		? backups.next.eta === "now"
+			? " · next run now"
+			: ` · next run in ${backups.next.eta}`
+		: "";
+	const capped = backups.capped ? " · latest 200" : "";
+	if (backups.total === 0) return `No backups in the last ${short}${next}${capped}`;
+	if (backups.failed > 0) return `${backups.failed} failed${next}${capped}`;
+	return `All succeeded${next}${capped}`;
 }
 
 function KpiTile({
@@ -119,7 +134,7 @@ export function OverviewStats({ counts, sources, staleAt, range }: OverviewStats
 				icon={Boxes}
 				label="Containers"
 				value={countLabel(counts.containers.total, false)}
-				meta={`${counts.containers.running} running · ${counts.containers.stopped} stopped`}
+				meta={containersMeta(counts.containers)}
 				source={sources.containers}
 				stale={stale}
 			/>

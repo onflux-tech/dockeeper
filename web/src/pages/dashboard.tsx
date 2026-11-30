@@ -53,9 +53,9 @@ export default function DashboardPage() {
 	const setupPending = !overview.setupReady && !setupFailed;
 
 	const attentionPending =
-		sources.alerts.pending && sources.health.pending && sources.backups.pending;
+		sources.alerts.pending || sources.health.pending || sources.backups.pending;
 	const attentionError = sources.alerts.error && sources.health.error && sources.backups.error;
-	const upNextPending = sources.policies.pending && sources.blackouts.pending;
+	const upNextPending = sources.policies.pending || sources.blackouts.pending;
 	const upNextError = sources.policies.error && sources.blackouts.error;
 
 	const checklist = setupFailed ? null : (

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CheckCheck, ChevronRight, Circle, CircleDashed, Lock, X } from "lucide-react";
 import { Link } from "react-router";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
+import { hasCapability } from "@/hooks/use-permissions";
 import { setupProgress, setupSummary, type SetupStep } from "@/lib/overview";
 import { cn } from "@/lib/utils";
 
@@ -16,8 +16,6 @@ interface SetupChecklistProps {
 
 export function SetupChecklist({ steps, firstRun, pending }: SetupChecklistProps) {
 	const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY) === "1");
-	const capabilities = useCapabilities();
-	const isSuperuser = useIsSuperuser();
 
 	if (pending) {
 		return (
@@ -36,16 +34,7 @@ export function SetupChecklist({ steps, firstRun, pending }: SetupChecklistProps
 	const done = setupProgress(steps);
 	if (steps.length > 0 && done === steps.length) return null;
 
-	const has = (capability: string) => {
-		if (isSuperuser) return true;
-		if (capabilities.includes(capability)) return true;
-		if (capability.endsWith(".view")) {
-			return capabilities.includes(capability.replace(/\.view$/, ".manage"));
-		}
-		return false;
-	};
-
-	const allowed = (step: SetupStep) => step.capabilities.every(has);
+	const allowed = (step: SetupStep) => step.capabilities.every(hasCapability);
 	const locked = (step: SetupStep) => firstRun && (step.id === "alerts" || step.id === "backups");
 	const next = steps.find((step) => step.status === "pending");
 	const others = steps.filter((step) => step.id !== next?.id && step.status !== "done");
@@ -129,10 +118,7 @@ export function SetupChecklist({ steps, firstRun, pending }: SetupChecklistProps
 							const Icon = isLocked ? Lock : Circle;
 							return (
 								<li key={step.id} className="flex items-center gap-3 px-3 py-2">
-									<Icon
-										className={cn("size-[18px] shrink-0", isLocked ? "text-subtle" : "text-subtle")}
-										aria-hidden
-									/>
+									<Icon className="size-[18px] shrink-0 text-subtle" aria-hidden />
 									<div className="min-w-0 flex-1">
 										<p
 											className={cn(
