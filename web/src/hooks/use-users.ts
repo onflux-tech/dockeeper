@@ -70,10 +70,12 @@ export interface CreatedAPIKey {
 
 // ── Users Queries ────────────────────────────────────────
 
-export function useUsers() {
+export function useUsers(enabled = true, refetchInterval?: number) {
 	return useQuery<User[]>({
 		queryKey: ["users"],
 		queryFn: () => fetchJson("/api/dk/users", { headers: authHeaders() }),
+		enabled,
+		refetchInterval,
 	});
 }
 
