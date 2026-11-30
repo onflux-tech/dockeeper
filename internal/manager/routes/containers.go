@@ -17,6 +17,8 @@ import (
 func RegisterContainerRoutes(se *core.ServeEvent, svc *services.ContainerService, cascadeSvc *services.CascadeService, rbac *middleware.RBAC) {
 	containers := se.Router.Group("/api/dk/containers")
 
+	containers.GET("/summary", handleContainerSummary(se.App)).BindFunc(rbac.RequireCapability(constants.CapContainersView))
+
 	containers.POST("/{id}/start", handleAction(svc, agentpb.CommandType_COMMAND_TYPE_START)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
 	containers.POST("/{id}/stop", handleAction(svc, agentpb.CommandType_COMMAND_TYPE_STOP)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
 	containers.POST("/{id}/restart", handleAction(svc, agentpb.CommandType_COMMAND_TYPE_RESTART)).BindFunc(rbac.RequireCapability(constants.CapContainersManage))
@@ -77,6 +79,52 @@ func handleInspect(svc *services.ContainerService) func(e *core.RequestEvent) er
 		}
 
 		return e.JSON(http.StatusOK, record)
+	}
+}
+
+type containerSummary struct {
+	Total             int               `json:"total"`
+	Running           int               `json:"running"`
+	Stopped           int               `json:"stopped"`
+	ByServer          map[string]int    `json:"by_server"`
+	ServerByContainer map[string]string `json:"server_by_container"`
+}
+
+func buildContainerSummary(records []*core.Record) containerSummary {
+	summary := containerSummary{
+		Total:             len(records),
+		ByServer:          make(map[string]int),
+		ServerByContainer: make(map[string]string),
+	}
+
+	for _, record := range records {
+		server := record.GetString("server")
+		if server != "" {
+			summary.ByServer[server]++
+		}
+		if record.GetString("status") == "running" {
+			summary.Running++
+		}
+		if record.Id != "" {
+			summary.ServerByContainer[record.Id] = server
+		}
+		if dockerID := record.GetString("container_id"); dockerID != "" {
+			summary.ServerByContainer[dockerID] = server
+		}
+	}
+
+	summary.Stopped = summary.Total - summary.Running
+	return summary
+}
+
+func handleContainerSummary(app core.App) func(e *core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		records, err := app.FindRecordsByFilter(constants.CollContainers, "", "", 0, 0)
+		if err != nil {
+			return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+
+		return e.JSON(http.StatusOK, buildContainerSummary(records))
 	}
 }
 
