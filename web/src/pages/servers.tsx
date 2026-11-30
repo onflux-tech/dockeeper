@@ -21,13 +21,25 @@ import {
 	X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/ui/table";
 import { CascadeDeleteDialog } from "@/components/cascade-delete-dialog";
 import { EditServerDialog } from "@/components/server/edit-server-dialog";
 import { FleetTabs } from "@/components/servers/fleet-tabs";
@@ -42,7 +54,13 @@ import { useHasCapability } from "@/hooks/use-permissions";
 import { useServers, useDeleteServer } from "@/hooks/use-servers";
 import { useSystemVersion } from "@/hooks/use-settings";
 import { useTagNames } from "@/hooks/use-tags";
-import { agentVersionNote, filterAndSortServers, fleetSubtitle, serverTags, type FleetSortKey } from "@/lib/fleet";
+import {
+	agentVersionNote,
+	filterAndSortServers,
+	fleetSubtitle,
+	serverTags,
+	type FleetSortKey,
+} from "@/lib/fleet";
 import type { ServerRecord } from "@/types/pocketbase";
 
 const SORT_LABELS: Record<FleetSortKey, string> = {
@@ -139,9 +157,7 @@ function TagsCell({ server }: { server: ServerRecord }) {
 					{tag}
 				</span>
 			))}
-			{extra > 0 && (
-				<span className="text-[11px] font-medium text-subtle">+{extra}</span>
-			)}
+			{extra > 0 && <span className="text-[11px] font-medium text-subtle">+{extra}</span>}
 		</div>
 	);
 }
@@ -151,13 +167,25 @@ function TableHeadRow() {
 		<TableHeader>
 			<TableRow className="h-[38px] border-border bg-background/60 hover:bg-background/60">
 				<TableHead className="text-[12px] font-medium text-subtle">Server</TableHead>
-				<TableHead className="hidden w-[150px] text-[12px] font-medium text-subtle xl:table-cell">Tags</TableHead>
-				<TableHead className="hidden w-[170px] text-[12px] font-medium text-subtle lg:table-cell">Runs</TableHead>
+				<TableHead className="hidden w-[150px] text-[12px] font-medium text-subtle xl:table-cell">
+					Tags
+				</TableHead>
+				<TableHead className="hidden w-[170px] text-[12px] font-medium text-subtle lg:table-cell">
+					Runs
+				</TableHead>
 				<TableHead className="w-[112px] text-[12px] font-medium text-subtle">CPU</TableHead>
-				<TableHead className="hidden w-[112px] text-[12px] font-medium text-subtle sm:table-cell">RAM</TableHead>
-				<TableHead className="hidden w-[112px] text-[12px] font-medium text-subtle xl:table-cell">Disk</TableHead>
-				<TableHead className="hidden w-[116px] text-[12px] font-medium text-subtle xl:table-cell">Agent</TableHead>
-				<TableHead className="hidden w-[56px] text-[12px] font-medium text-subtle lg:table-cell">Up</TableHead>
+				<TableHead className="hidden w-[112px] text-[12px] font-medium text-subtle sm:table-cell">
+					RAM
+				</TableHead>
+				<TableHead className="hidden w-[112px] text-[12px] font-medium text-subtle xl:table-cell">
+					Disk
+				</TableHead>
+				<TableHead className="hidden w-[116px] text-[12px] font-medium text-subtle xl:table-cell">
+					Agent
+				</TableHead>
+				<TableHead className="hidden w-[56px] text-[12px] font-medium text-subtle lg:table-cell">
+					Up
+				</TableHead>
 				<TableHead className="w-[36px]" />
 			</TableRow>
 		</TableHeader>
@@ -308,7 +336,11 @@ export default function ServersPage() {
 					</p>
 				</div>
 				{canManage && (
-					<Button variant="secondary" className="h-9 gap-2 px-3.5" onClick={() => navigate("/servers/create")}>
+					<Button
+						variant="secondary"
+						className="h-9 gap-2 px-3.5"
+						onClick={() => navigate("/servers/create")}
+					>
 						<Plus className="size-4" />
 						Add server
 					</Button>
@@ -339,7 +371,9 @@ export default function ServersPage() {
 						}`}
 					>
 						All
-						{serversQuery.data && <span className="font-mono text-[11px] text-subtle">{servers.length}</span>}
+						{serversQuery.data && (
+							<span className="font-mono text-[11px] text-subtle">{servers.length}</span>
+						)}
 					</button>
 					{tags.map((tag) => (
 						<button
@@ -404,7 +438,10 @@ export default function ServersPage() {
 						description="Install the agent on a host. It connects out to this manager on port 50051."
 						action={
 							canManage ? (
-								<Button className="h-8 gap-2 px-3.5 text-[13px]" onClick={() => navigate("/servers/create")}>
+								<Button
+									className="h-8 gap-2 px-3.5 text-[13px]"
+									onClick={() => navigate("/servers/create")}
+								>
 									<Plus className="size-3.5" />
 									Add server
 								</Button>
@@ -432,7 +469,11 @@ export default function ServersPage() {
 								{tagValue !== "all" && (
 									<span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">
 										{tagValue}
-										<button type="button" onClick={() => setTagFilter("all")} aria-label="Clear tag filter">
+										<button
+											type="button"
+											onClick={() => setTagFilter("all")}
+											aria-label="Clear tag filter"
+										>
 											<X className="size-[11px]" />
 										</button>
 									</span>
@@ -440,7 +481,11 @@ export default function ServersPage() {
 							</div>
 						}
 						action={
-							<Button variant="secondary" className="h-8 gap-2 px-3.5 text-[13px]" onClick={clearFilters}>
+							<Button
+								variant="secondary"
+								className="h-8 gap-2 px-3.5 text-[13px]"
+								onClick={clearFilters}
+							>
 								<X className="size-3.5" />
 								Clear filters
 							</Button>
@@ -453,7 +498,9 @@ export default function ServersPage() {
 						{partial && (
 							<div className="flex h-[31.5px] items-center gap-2 border-b border-warning/20 bg-warning/[0.08] px-3 text-[12px] text-muted-foreground">
 								<CloudOff className="size-[13px] text-warning" />
-								<span>Couldn't refresh · showing the list from {clockLabel(serversQuery.dataUpdatedAt)}</span>
+								<span>
+									Couldn't refresh · showing the list from {clockLabel(serversQuery.dataUpdatedAt)}
+								</span>
 								<span className="flex-1" />
 								<button
 									type="button"
@@ -510,7 +557,9 @@ export default function ServersPage() {
 													/>
 													<div className="flex min-w-0 flex-col gap-0.5">
 														<div className="flex items-center gap-2">
-															<span className="truncate text-[14px] font-semibold">{server.name}</span>
+															<span className="truncate text-[14px] font-semibold">
+																{server.name}
+															</span>
 															<span
 																className={`text-[11px] font-medium ${
 																	STATUS_TONES[server.status] ?? "text-muted-foreground"
@@ -520,7 +569,8 @@ export default function ServersPage() {
 															</span>
 														</div>
 														<span className="truncate font-mono text-[12px] text-subtle">
-															{[server.hostname, server.ip_address].filter(Boolean).join(" · ") || "—"}
+															{[server.hostname, server.ip_address].filter(Boolean).join(" · ") ||
+																"—"}
 														</span>
 													</div>
 												</div>
@@ -530,7 +580,9 @@ export default function ServersPage() {
 											</TableCell>
 											<TableCell className="hidden lg:table-cell">
 												<div className="flex flex-col gap-0.5">
-													<span className="text-[13px] font-medium">{runsLabel(server.orchestrator)}</span>
+													<span className="text-[13px] font-medium">
+														{runsLabel(server.orchestrator)}
+													</span>
 													<span className="text-[12px] text-subtle">
 														{runsCount !== undefined ? `${runsCount} ${runsNoun}` : `— ${runsNoun}`}
 													</span>
@@ -593,7 +645,10 @@ export default function ServersPage() {
 															<Ellipsis className="size-4" />
 														</Button>
 													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+													<DropdownMenuContent
+														align="end"
+														onClick={(event) => event.stopPropagation()}
+													>
 														<DropdownMenuItem onClick={() => navigate(`/servers/${server.id}`)}>
 															<ExternalLink />
 															View details
@@ -604,7 +659,10 @@ export default function ServersPage() {
 																	<Pencil />
 																	Edit
 																</DropdownMenuItem>
-																<DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(server)}>
+																<DropdownMenuItem
+																	variant="destructive"
+																	onClick={() => setDeleteTarget(server)}
+																>
 																	<Trash2 />
 																	Delete server
 																</DropdownMenuItem>

@@ -287,7 +287,9 @@ function ImpactGrid({ preview }: { preview: ServerCascadePreview }) {
 		{ label: "host apps", value: String(preview.impact.host_apps.deletable) },
 		{
 			label: "proxy routes",
-			value: String(preview.impact.proxy_routes.deletable + preview.impact.traefik_routes.deletable),
+			value: String(
+				preview.impact.proxy_routes.deletable + preview.impact.traefik_routes.deletable,
+			),
 		},
 		{ label: "health checks", value: String(preview.impact.health_checks.deletable) },
 		{ label: "alert rules", value: String(preview.impact.alert_rules.deletable) },

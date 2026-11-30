@@ -19,12 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-	Sheet,
-	SheetContent,
-	SheetDescription,
-	SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useHasCapability } from "@/hooks/use-permissions";
 import {
 	useInstallScript,
@@ -227,8 +222,8 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 							</div>
 
 							<p className="text-[12px] leading-[17px] text-subtle">
-								Deleted a server before? The global token is rejected for its hostname until you
-								add it with Name it first.
+								Deleted a server before? The global token is rejected for its hostname until you add
+								it with Name it first.
 							</p>
 
 							<div className="flex flex-col gap-2">
@@ -271,7 +266,8 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 									</div>
 									<div className="flex flex-col gap-2">
 										<Label htmlFor="server-description">
-											Description <span className="font-normal text-muted-foreground">(optional)</span>
+											Description{" "}
+											<span className="font-normal text-muted-foreground">(optional)</span>
 										</Label>
 										<Input
 											id="server-description"
@@ -400,7 +396,9 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 											<div className="flex w-full items-center gap-3 rounded-[10px] border border-border bg-background px-3.5 py-3">
 												<LoaderCircle className="size-4 shrink-0 animate-spin" />
 												<div className="flex flex-1 flex-col gap-0.5">
-													<span className="text-[13px] font-semibold">{displayName} is pending</span>
+													<span className="text-[13px] font-semibold">
+														{displayName} is pending
+													</span>
 													<span className="text-[12px] leading-[17px] text-muted-foreground">
 														This updates by itself. You can close the sheet; {displayName} stays
 														pending in the list until the agent connects.
@@ -419,7 +417,10 @@ export function AddServerSheet({ open, onOpenChange, initialMode = "named" }: Ad
 													<Tag className="size-[13px]" />
 													Add tags so you can filter it in lists
 												</Link>
-												<Link to="/backups" className="flex items-center gap-2 text-[12px] text-primary">
+												<Link
+													to="/backups"
+													className="flex items-center gap-2 text-[12px] text-primary"
+												>
 													<Archive className="size-[13px]" />
 													Set up backups for its volumes or apps
 												</Link>
@@ -496,7 +497,11 @@ function StepShell({
 							: "border border-border text-muted-foreground"
 				}`}
 			>
-				{done ? <Check className="size-[13px]" /> : pending ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+				{done ? (
+					<Check className="size-[13px]" />
+				) : pending ? (
+					<span className="size-1.5 rounded-full bg-primary" />
+				) : null}
 			</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-3">{children}</div>
 		</div>
