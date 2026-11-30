@@ -46,7 +46,7 @@ export interface ContainerCascadeOptions {
 	remove_alerts: boolean;
 	remove_volumes: boolean;
 	remove_backups: boolean;
-	remove_notifications: boolean;
+	remove_notification_logs: boolean;
 }
 
 export interface VolumeCascadeOptions {
@@ -149,6 +149,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 				<Button
 					variant="ghost"
 					size="icon-sm"
+					className="size-7"
 					aria-label="Close"
 					onClick={() => onOpenChange(false)}
 				>
@@ -202,6 +203,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 					<div className="flex h-[31.5px] items-center gap-1 border-b border-border px-2">
 						<button
 							type="button"
+							aria-pressed={codeTab === "systemd"}
 							onClick={() => setCodeTab("systemd")}
 							className={`h-6 rounded-[5px] px-2 text-[12px] font-medium ${
 								codeTab === "systemd" ? "bg-secondary text-foreground" : "text-subtle"
@@ -211,6 +213,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 						</button>
 						<button
 							type="button"
+							aria-pressed={codeTab === "docker"}
 							onClick={() => setCodeTab("docker")}
 							className={`h-6 rounded-[5px] px-2 text-[12px] font-medium ${
 								codeTab === "docker" ? "bg-secondary text-foreground" : "text-subtle"
@@ -325,8 +328,6 @@ function keptLine(policies: BackupPolicyRecord[] | undefined, canViewBackups: bo
 	return `Backup archives stay in s3://${bucket}${prefix ? `/${prefix}` : ""}`;
 }
 
-// ── Container / volume dialog ────────────────────────
-
 function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 	const { entityType, entityId, entityName } = props;
 
@@ -347,7 +348,7 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 				remove_alerts: removeAlerts,
 				remove_volumes: removeVolumes,
 				remove_backups: removeBackups,
-				remove_notifications: removeNotifications,
+				remove_notification_logs: removeNotifications,
 			});
 		} else {
 			props.onConfirm({ keep_backup_records: keepBackupRecords });

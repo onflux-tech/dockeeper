@@ -148,6 +148,7 @@ describe("ServersPage", () => {
 		renderPage();
 
 		expect(screen.getByText("Loading servers")).toBeInTheDocument();
+		expect(screen.getByText("Loading your fleet")).toBeInTheDocument();
 		expect(screen.queryByText("No servers yet")).not.toBeInTheDocument();
 	});
 
@@ -177,6 +178,7 @@ describe("ServersPage", () => {
 		renderPage();
 
 		expect(screen.getByText("Couldn't load servers")).toBeInTheDocument();
+		expect(screen.getByText("The fleet list is unavailable")).toBeInTheDocument();
 		expect(
 			screen.getByText("Tried 2 times · live updates resume on their own"),
 		).toBeInTheDocument();
