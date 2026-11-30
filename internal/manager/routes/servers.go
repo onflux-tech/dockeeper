@@ -103,7 +103,13 @@ func handleListServers(e *core.RequestEvent, app core.App) error {
 	if err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
-	return e.JSON(http.StatusOK, records)
+	items := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		item := record.PublicExport()
+		delete(item, "enrollment_token")
+		items = append(items, item)
+	}
+	return e.JSON(http.StatusOK, items)
 }
 
 func handleProvisionServer(e *core.RequestEvent, app core.App, auditStore *store.AuditStore) error {

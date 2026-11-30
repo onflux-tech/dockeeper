@@ -12,6 +12,10 @@ import (
 )
 
 func RegisterHostAppRoutes(se *core.ServeEvent, svc *services.HostActionService, rbac *middleware.RBAC) {
+	se.Router.GET("/api/dk/host-apps/summary", func(e *core.RequestEvent) error {
+		return handleHostAppSummary(e, se.App)
+	}).BindFunc(rbac.RequireCapability(constants.CapHostAppsView))
+
 	se.Router.POST("/api/dk/servers/{id}/apps/action", func(e *core.RequestEvent) error {
 		serverID := e.Request.PathValue("id")
 		if serverID == "" {
@@ -50,4 +54,21 @@ func RegisterHostAppRoutes(se *core.ServeEvent, svc *services.HostActionService,
 
 		return e.JSON(http.StatusOK, map[string]string{"output": output})
 	}).BindFunc(rbac.RequireCapability(constants.CapHostAppsManage))
+}
+
+func handleHostAppSummary(e *core.RequestEvent, app core.App) error {
+	records, err := app.FindRecordsByFilter(constants.CollHostApps, "", "", 0, 0)
+	if err != nil {
+		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+
+	byServer := make(map[string]int, len(records))
+	for _, record := range records {
+		byServer[record.GetString("server")]++
+	}
+
+	return e.JSON(http.StatusOK, map[string]any{
+		"total":     len(records),
+		"by_server": byServer,
+	})
 }
