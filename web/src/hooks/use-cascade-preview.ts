@@ -56,6 +56,12 @@ export interface ServerCascadePreview {
 		images: ResourceCount;
 		networks: ResourceCount;
 		compose_stacks: ResourceCount;
+		host_apps: ResourceCount;
+		host_processes: ResourceCount;
+		connectivity_samples: ResourceCount;
+		proxy_instances: ResourceCount;
+		proxy_routes: ResourceCount;
+		health_checks: ResourceCount;
 		alert_rules: ResourceCount;
 		backup_policies: ResourceCount;
 		backup_records: ResourceCount;
