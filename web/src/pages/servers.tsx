@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import {
 	ArrowDownUp,
 	ArrowUpRight,
@@ -31,6 +31,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CascadeDeleteDialog } from "@/components/cascade-delete-dialog";
 import { EditServerDialog } from "@/components/server/edit-server-dialog";
 import { FleetTabs } from "@/components/servers/fleet-tabs";
+import { AddServerSheet } from "@/pages/server-create";
 import { useBackupPolicies } from "@/hooks/use-backups";
 import { useContainerSummary } from "@/hooks/use-containers";
 import { useHealthChecks } from "@/hooks/use-health-checks";
@@ -242,6 +243,10 @@ export default function ServersPage() {
 	const version = useSystemVersion();
 	const deleteServer = useDeleteServer();
 	const navigate = useNavigate();
+	const location = useLocation();
+	const addOpen = location.pathname === "/servers/create";
+	const initialAddMode =
+		new URLSearchParams(location.search).get("mode") === "quick" ? "quick" : "named";
 
 	const [deleteTarget, setDeleteTarget] = useState<ServerRecord | null>(null);
 	const [editTarget, setEditTarget] = useState<ServerRecord | null>(null);
@@ -661,6 +666,16 @@ export default function ServersPage() {
 						if (!open) setEditTarget(null);
 					}}
 					server={editTarget}
+				/>
+			)}
+
+			{addOpen && canManage && (
+				<AddServerSheet
+					open
+					initialMode={initialAddMode}
+					onOpenChange={(open) => {
+						if (!open) navigate("/servers", { replace: true });
+					}}
 				/>
 			)}
 		</div>

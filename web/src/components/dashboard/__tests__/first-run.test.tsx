@@ -26,7 +26,10 @@ describe("FirstRun", () => {
 			"href",
 			"/servers/create",
 		);
-		expect(screen.getByRole("link", { name: "Quick install" })).toHaveAttribute("href", "/servers");
+		expect(screen.getByRole("link", { name: "Quick install" })).toHaveAttribute(
+			"href",
+			"/servers/create?mode=quick",
+		);
 		expect(screen.getByText("checklist node")).toBeInTheDocument();
 	});
 
