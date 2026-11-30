@@ -19,10 +19,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 	return res.json();
 }
 
-export function useServers() {
+export function useServers(enabled = true) {
 	return useQuery<ServerRecord[]>({
 		queryKey: ["servers"],
 		queryFn: () => fetchJson("/api/dk/servers", { headers: authHeaders() }),
+		enabled,
 	});
 }
 

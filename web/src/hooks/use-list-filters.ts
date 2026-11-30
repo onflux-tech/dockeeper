@@ -12,6 +12,8 @@ export interface FilterConfig {
 	searchFields: string[];
 	/** Custom filter keys that map to `eqFilter` (e.g. { server: "server", status: "status" }) */
 	customFilters?: Record<string, string>;
+	/** Values that override the URL and cannot be changed by the user. */
+	lockedFilters?: Record<string, string>;
 }
 
 export interface ListFilters {
@@ -57,11 +59,11 @@ export function useListFilters(config: FilterConfig): UseListFiltersReturn {
 	const perPage = clampPerPage(Number(searchParams.get("perPage")) || 25);
 	const sort = searchParams.get("sort") || config.defaultSort;
 
-	// Read custom filters from URL
+	// Read custom filters from URL, with locked values taking precedence.
 	const custom: Record<string, string> = {};
 	if (config.customFilters) {
 		for (const key of Object.keys(config.customFilters)) {
-			custom[key] = searchParams.get(key) ?? "all";
+			custom[key] = config.lockedFilters?.[key] ?? searchParams.get(key) ?? "all";
 		}
 	}
 
@@ -143,9 +145,10 @@ export function useListFilters(config: FilterConfig): UseListFiltersReturn {
 
 	const setCustom = useCallback(
 		(key: string, value: string) => {
+			if (config.lockedFilters && key in config.lockedFilters) return;
 			updateParams({ [key]: value === "all" ? null : value, page: null });
 		},
-		[updateParams],
+		[updateParams, config.lockedFilters],
 	);
 
 	// Build PocketBase filter string

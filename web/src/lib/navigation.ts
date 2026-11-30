@@ -1,21 +1,4 @@
-import {
-	Activity,
-	Bell,
-	Container,
-	Globe,
-	HardDrive,
-	HeartPulse,
-	Home,
-	Layers,
-	LayoutGrid,
-	Network,
-	Rocket,
-	ScrollText,
-	Server,
-	Settings,
-	Archive,
-	Users,
-} from "lucide-react";
+import { Activity, Bell, Home, Server, Settings } from "lucide-react";
 import type { ComponentType } from "react";
 
 export interface NavItem {
@@ -26,64 +9,10 @@ export interface NavItem {
 	capability?: string;
 }
 
-export interface NavGroup {
-	label: string;
-	items: NavItem[];
-}
-
-export const navigation: NavGroup[] = [
-	{
-		label: "Overview",
-		items: [
-			{ label: "Dashboard", href: "/", icon: Home },
-			{ label: "Servers", href: "/servers", icon: Server, capability: "servers.view" },
-			{ label: "Apps", href: "/apps", icon: LayoutGrid, capability: "host.apps.view" },
-		],
-	},
-	{
-		label: "Resources",
-		items: [
-			{
-				label: "Containers",
-				href: "/containers",
-				icon: Container,
-				capability: "containers.view",
-			},
-			{ label: "Images", href: "/images", icon: Layers, capability: "images.view" },
-			{ label: "Networks", href: "/networks", icon: Network, capability: "networks.view" },
-			{ label: "Volumes", href: "/volumes", icon: HardDrive, capability: "volumes.view" },
-			{ label: "Compose", href: "/compose", icon: Rocket, capability: "compose.view" },
-		],
-	},
-	{
-		label: "Monitoring",
-		items: [
-			{
-				label: "Health Checks",
-				href: "/health-checks",
-				icon: HeartPulse,
-				capability: "health.view",
-			},
-			{ label: "Alerts", href: "/alerts", icon: Bell, capability: "alerts.view" },
-			{ label: "Backups", href: "/backups", icon: Archive, capability: "backups.view" },
-			{ label: "Proxies", href: "/proxies", icon: Globe, capability: "proxies.view" },
-		],
-	},
-	{
-		label: "System",
-		items: [
-			{ label: "Settings", href: "/settings", icon: Settings, capability: "settings.view" },
-			{ label: "Users", href: "/users", icon: Users, capability: "users.view" },
-			{ label: "Events", href: "/events", icon: Activity, capability: "events.view" },
-			{
-				label: "Audit Logs",
-				href: "/audit-logs",
-				icon: ScrollText,
-				capability: "audit.view",
-			},
-		],
-	},
+export const navigation: NavItem[] = [
+	{ label: "Overview", href: "/", icon: Home },
+	{ label: "Servers", href: "/servers", icon: Server, capability: "servers.view" },
+	{ label: "Alerts", href: "/alerts", icon: Bell, capability: "alerts.view" },
+	{ label: "Activity", href: "/events", icon: Activity, capability: "events.view" },
+	{ label: "Settings", href: "/settings", icon: Settings, capability: "settings.view" },
 ];
-
-/** Flat list of all navigation items. */
-export const allNavItems: NavItem[] = navigation.flatMap((g) => g.items);

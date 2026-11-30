@@ -4,7 +4,6 @@ import { DockeeperLogo } from "@/components/dockeeper-logo";
 import { navigation } from "@/lib/navigation";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useSidebar } from "./sidebar-context";
@@ -60,31 +59,21 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
 
 	return (
 		<ScrollArea className="flex-1 py-2">
-			{navigation.map((group, gi) => (
-				<div key={group.label}>
-					{gi > 0 && <Separator className="my-2 bg-sidebar-border" />}
-					{!collapsed && (
-						<p className="mb-1 px-4 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/50">
-							{group.label}
-						</p>
-					)}
-					<nav className="flex flex-col gap-0.5 px-2">
-						{group.items.map((item) => {
-							const isActive =
-								item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-							return (
-								<NavItemLink
-									key={item.href}
-									item={item}
-									isActive={isActive}
-									collapsed={collapsed}
-									onNavigate={onNavigate}
-								/>
-							);
-						})}
-					</nav>
-				</div>
-			))}
+			<nav className="flex flex-col gap-0.5 px-2">
+				{navigation.map((item) => {
+					const isActive =
+						item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+					return (
+						<NavItemLink
+							key={item.href}
+							item={item}
+							isActive={isActive}
+							collapsed={collapsed}
+							onNavigate={onNavigate}
+						/>
+					);
+				})}
+			</nav>
 		</ScrollArea>
 	);
 }
