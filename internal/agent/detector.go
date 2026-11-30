@@ -15,8 +15,8 @@ func DetectOrchestrator(ctx context.Context) (string, collector.OrchestratorClie
 	dc, err := collector.NewDockerClient()
 	if err == nil {
 		if pingErr := dc.Ping(ctx); pingErr == nil {
-			slog.Info("detected container runtime", "orchestrator", "docker")
-			return "docker", dc, nil
+			slog.Info("detected container runtime", "orchestrator", dc.Type())
+			return dc.Type(), dc, nil
 		}
 		if closeErr := dc.Close(); closeErr != nil {
 			slog.Warn("failed to close docker client after failed ping", "error", closeErr)

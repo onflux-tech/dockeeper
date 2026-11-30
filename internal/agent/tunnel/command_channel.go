@@ -29,10 +29,11 @@ const (
 // It opens a persistent CommandChannel and spawns on-demand
 // DataStream/ExecStream sessions when signalled.
 type Client struct {
-	serverID string
-	version  string
-	runtime  string
-	conn     *grpc.ClientConn
+	serverID     string
+	version      string
+	runtime      string
+	orchestrator string
+	conn         *grpc.ClientConn
 
 	cc agentpb.AgentCommandChannelServiceClient
 	ds agentpb.AgentDataStreamServiceClient
@@ -76,14 +77,20 @@ func NewClient(
 
 	hostActions := executor.NewHostActionExecutor(logger, executor.WithInventory(hostState.Apps))
 
+	var orchestrator string
+	if orch != nil {
+		orchestrator = orch.Type()
+	}
+
 	c := &Client{
-		serverID: serverID,
-		version:  version,
-		runtime:  detectAgentRuntime(),
-		conn:     conn,
-		cc:       agentpb.NewAgentCommandChannelServiceClient(conn),
-		ds:       agentpb.NewAgentDataStreamServiceClient(conn),
-		es:       agentpb.NewAgentExecStreamServiceClient(conn),
+		serverID:     serverID,
+		version:      version,
+		runtime:      detectAgentRuntime(),
+		orchestrator: orchestrator,
+		conn:         conn,
+		cc:           agentpb.NewAgentCommandChannelServiceClient(conn),
+		ds:           agentpb.NewAgentDataStreamServiceClient(conn),
+		es:           agentpb.NewAgentExecStreamServiceClient(conn),
 
 		cmdHandler:     cmds,
 		imgHandler:     grpchandlers.NewImageHandler(exec, logger),
@@ -143,6 +150,7 @@ func (c *Client) channelInit() *agentpb.ChannelInit {
 		ServerId:     c.serverID,
 		AgentVersion: c.version,
 		Runtime:      c.runtime,
+		Orchestrator: c.orchestrator,
 	}
 }
 

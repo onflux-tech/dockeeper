@@ -46,6 +46,7 @@ type ContainerEvent struct {
 // OrchestratorClient is the interface for collecting resource data from a
 // container runtime (Docker, Podman, Kubernetes).
 type OrchestratorClient interface {
+	Type() string
 	ListContainers(ctx context.Context) ([]*agentpb.ContainerInfo, error)
 	ListContainerSummaries(ctx context.Context) ([]*agentpb.ContainerInfo, error)
 	InspectContainer(ctx context.Context, containerID string) (*agentpb.ContainerInfo, error)
@@ -86,6 +87,10 @@ func NewDockerClient() (*DockerClient, error) {
 		return nil, fmt.Errorf("create docker client: %w", err)
 	}
 	return &DockerClient{cli: cli, lastCPU: make(map[string]container.CPUStats)}, nil
+}
+
+func (d *DockerClient) Type() string {
+	return constants.OrchestratorDocker
 }
 
 func (d *DockerClient) Ping(ctx context.Context) error {
