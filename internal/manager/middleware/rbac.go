@@ -93,7 +93,6 @@ func (r *RBAC) RequireCapability(capability string) func(e *core.RequestEvent) e
 	}
 }
 
-// HasCap checks if a capability exists in a list.
 func HasCap(caps []string, required string) bool {
 	for _, c := range caps {
 		if c == required {
