@@ -153,6 +153,9 @@ describe("nextCronOccurrence", () => {
 		expect(nextCronOccurrence("0 0 1 * MON", new Date("2026-11-30T12:00:00Z"))?.toISOString()).toBe(
 			"2026-12-01T00:00:00.000Z",
 		);
+		expect(
+			nextCronOccurrence("5/15 * * * *", new Date("2026-11-30T12:01:00Z"))?.toISOString(),
+		).toBe("2026-11-30T12:05:00.000Z");
 		expect(nextCronOccurrence("nope", new Date())).toBeNull();
 	});
 });
@@ -209,8 +212,57 @@ describe("buildOverviewCounts", () => {
 			running: 8,
 			stopped: 2,
 			byServer: { s1: 6, s2: 4 },
+			offline: null,
 		});
 		expect(counts.backups).toMatchObject({ total: 2, succeeded: 1, failed: 1, capped: false });
+	});
+
+	it("summarizes the most recent offline server with known containers", () => {
+		const counts = buildOverviewCounts({
+			servers: [
+				makeServer("s1", "alpha"),
+				{ ...makeServer("s2", "beta", "offline"), last_seen: "2026-11-30T10:00:00Z" },
+				{ ...makeServer("s3", "gamma", "offline"), last_seen: "2026-11-30T09:00:00Z" },
+			],
+			containers: {
+				total: 20,
+				running: 18,
+				stopped: 2,
+				by_server: { s1: 12, s2: 5, s3: 3 },
+				server_by_container: {},
+			},
+			alerts: [],
+			backups: [],
+			serverByContainer: {},
+			since: rangeSince("24h", NOW),
+			nextBackup: null,
+		});
+
+		expect(counts.containers.offline).toEqual({
+			name: "beta",
+			containers: 5,
+			more: 1,
+			lastSeen: "2026-11-30T10:00:00Z",
+		});
+	});
+
+	it("skips alerts older than the range and keeps untriggered rules", () => {
+		const counts = buildOverviewCounts({
+			servers: [makeServer("s1", "alpha")],
+			containers: EMPTY_SUMMARY,
+			alerts: [
+				makeAlert({ id: "old", last_triggered: "2026-11-28T10:00:00Z" }),
+				makeAlert({ id: "new", last_triggered: undefined }),
+				makeAlert({ id: "off", enabled: false }),
+				makeAlert({ id: "ok", last_triggered: "2026-11-30T11:30:00Z" }),
+			],
+			backups: [],
+			serverByContainer: {},
+			since: rangeSince("24h", NOW),
+			nextBackup: null,
+		});
+
+		expect(counts.alerts.firing).toBe(2);
 	});
 
 	it("caps servers at 500 and alerts/backups at 200", () => {
@@ -297,6 +349,20 @@ describe("buildAttentionItems", () => {
 			href: "/backups?server=s1",
 			policyId: "policy-1",
 		});
+	});
+
+	it("keeps the alert meta clean without a trigger time", () => {
+		const items = buildAttentionItems({
+			alerts: [makeAlert({ id: "a1", name: "High CPU", last_triggered: undefined })],
+			healthChecks: [],
+			backups: [],
+			servers: [makeServer("s1", "alpha")],
+			serverByContainer: {},
+			since: rangeSince("24h", NOW),
+			now: NOW,
+		});
+
+		expect(items[0].meta).toBe("Alert rule firing");
 	});
 });
 
@@ -417,6 +483,32 @@ describe("buildSetupSteps", () => {
 		});
 		expect(unknown[1].status).toBe("unknown");
 		expect(unknown[2].status).toBe("unknown");
+	});
+
+	it("handles a single set-up step", () => {
+		const serversOnly = buildSetupSteps({
+			servers: [makeServer("s1", "alpha")],
+			channels: [],
+			users: [],
+			alerts: [],
+			policies: [],
+			channelsAvailable: true,
+			usersAvailable: true,
+		});
+		expect(setupSummary(serversOnly.filter((step) => step.status === "done"))).toBe(
+			"Servers are set up",
+		);
+
+		const teamOnly = buildSetupSteps({
+			servers: [],
+			channels: [],
+			users: [{ id: "u1", enabled: true } as User, { id: "u2", enabled: true } as User],
+			alerts: [],
+			policies: [],
+			channelsAvailable: true,
+			usersAvailable: true,
+		});
+		expect(setupSummary(teamOnly.filter((step) => step.id === "team"))).toBe("team is set up");
 	});
 });
 

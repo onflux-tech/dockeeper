@@ -29,6 +29,7 @@ vi.mock("@/hooks/use-permissions", () => ({
 		"events.view",
 	]),
 	useIsSuperuser: vi.fn(() => false),
+	hasCapability: vi.fn(() => true),
 }));
 
 import DashboardPage from "../dashboard";
@@ -116,7 +117,7 @@ const upNext: UpNextItem[] = [
 function counts(overrides: Partial<OverviewCounts> = {}): OverviewCounts {
 	return {
 		servers: { total: 1, online: 1, notOnline: [], capped: false },
-		containers: { total: 9, running: 8, stopped: 1, byServer: { s1: 9 } },
+		containers: { total: 9, running: 8, stopped: 1, byServer: { s1: 9 }, offline: null },
 		alerts: { firing: 0, servers: 0, unresolved: 0, capped: false },
 		backups: { total: 4, succeeded: 4, failed: 0, capped: false, next: upNext[0] },
 		...overrides,
@@ -269,6 +270,29 @@ describe("DashboardPage", () => {
 
 		expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
 		expect(screen.queryByText("Connect your first server")).not.toBeInTheDocument();
+	});
+
+	it("keeps the sections loading until every source settles", () => {
+		vi.mocked(useOverview).mockReturnValue(
+			overviewData({
+				sources: {
+					...overviewData().sources,
+					backups: LOADING,
+					blackouts: LOADING,
+				},
+			}),
+		);
+
+		renderPage();
+
+		expect(screen.getByRole("status", { name: "Loading attention items" })).toBeInTheDocument();
+		expect(
+			screen.queryByText("No firing alerts, failing health checks or failed backups right now."),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("status", { name: "Loading the schedule" })).toBeInTheDocument();
+		expect(
+			screen.queryByText("No backup schedules or maintenance windows in the next 7 days."),
+		).not.toBeInTheDocument();
 	});
 
 	it("marks the offline server in the KPI and the table", () => {

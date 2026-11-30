@@ -54,6 +54,12 @@ describe("ServersTable", () => {
 		expect(screen.getByRole("link", { name: "alpha" })).toHaveAttribute("href", "/servers/s1");
 	});
 
+	it("shows uptime in whole days", () => {
+		renderTable({ servers: [{ ...server, uptime_seconds: 3_600 }] });
+
+		expect(screen.getByText("0d")).toBeInTheDocument();
+	});
+
 	it("marks a host-only server", () => {
 		renderTable({
 			servers: [{ ...server, orchestrator: "none" } as ServerRecord],

@@ -52,7 +52,8 @@ function ago(value: Date | string | undefined, now: Date): string {
 	const date = toDate(value);
 	if (!date) return "";
 	const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
-	if (seconds < 60) return "just now";
+	if (seconds < 30) return "just now";
+	if (seconds < 60) return `${seconds}s ago`;
 	if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
 	if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
 	return `${Math.floor(seconds / 86_400)}d ago`;
@@ -144,7 +145,7 @@ function parseField(
 			const parsed = parseValue(rangePart, names);
 			if (parsed === null) return null;
 			start = parsed;
-			end = parsed;
+			end = stepPart !== undefined ? max : parsed;
 		}
 
 		for (let value = start; value <= end; value += step) {
@@ -323,11 +324,12 @@ export function buildAttentionItems({
 		const resolvedName = resolved ? serverName(servers, resolved) : "";
 		const withTarget =
 			resolvedName && !rule.name.toLowerCase().includes(resolvedName.toLowerCase());
+		const relative = ago(rule.last_triggered, now);
 		items.push({
 			id: `alert-${rule.id}`,
 			kind: "alert",
 			title: withTarget ? `${rule.name} on ${resolvedName}` : rule.name,
-			meta: `Alert rule firing · ${ago(rule.last_triggered, now)}`,
+			meta: relative ? `Alert rule firing · ${relative}` : "Alert rule firing",
 			timestamp: rule.last_triggered || rule.updated,
 			href: resolved ? `/servers/${resolved}` : "/alerts",
 			hrefKind: resolved ? "server" : "alerts",
@@ -529,6 +531,12 @@ export interface OverviewCounts {
 		running: number;
 		stopped: number;
 		byServer: Record<string, number>;
+		offline: {
+			name: string;
+			containers: number;
+			more: number;
+			lastSeen: string;
+		} | null;
 	};
 	alerts: {
 		firing: number;
@@ -577,6 +585,11 @@ export function buildOverviewCounts({
 		return started !== null && started.getTime() >= since.getTime();
 	});
 
+	const offlineWithContainers = servers
+		.filter((server) => server.status === "offline" && (containers.by_server[server.id] ?? 0) > 0)
+		.sort((a, b) => (toDate(b.last_seen)?.getTime() ?? 0) - (toDate(a.last_seen)?.getTime() ?? 0));
+	const latestOffline = offlineWithContainers[0];
+
 	return {
 		servers: {
 			total: servers.length,
@@ -589,6 +602,14 @@ export function buildOverviewCounts({
 			running: containers.running,
 			stopped: containers.stopped,
 			byServer: containers.by_server,
+			offline: latestOffline
+				? {
+						name: latestOffline.name,
+						containers: containers.by_server[latestOffline.id] ?? 0,
+						more: offlineWithContainers.length - 1,
+						lastSeen: latestOffline.last_seen,
+					}
+				: null,
 		},
 		alerts: {
 			firing: firing.length,
@@ -775,7 +796,7 @@ export function setupSummary(steps: SetupStep[]): string {
 	const done = new Set(steps.filter((step) => step.status === "done").map((step) => step.id));
 	const labels = SETUP_ORDER.filter((id) => done.has(id)).map((id) => SETUP_LABELS[id]);
 	if (labels.length === 0) return "";
-	if (labels.length === 1) return `${labels[0]} is set up`;
+	if (labels.length === 1) return `${labels[0]} ${labels[0] === "team" ? "is" : "are"} set up`;
 	return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]} are set up`;
 }
 
