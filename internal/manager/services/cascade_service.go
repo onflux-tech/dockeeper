@@ -284,7 +284,6 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 		}
 	}
 
-	// Delete host app-targeted alert_rules.
 	for _, appID := range hostAppIDs {
 		hostAppAlertFilter := "target_type = 'host_app' && target_id = {:tid}"
 		hostAppAlertParams := map[string]any{"tid": appID}
@@ -437,7 +436,7 @@ func (s *CascadeService) ExecuteContainerCascade(
 		if err == nil {
 			// Delete notification_logs for each alert before deleting the alert.
 			for _, alert := range alertRules {
-				notifFilter := "alert = {:aid}"
+				notifFilter := "alert_rule = {:aid}"
 				notifParams := map[string]any{"aid": alert.Id}
 				result.DeletedResources["notification_logs"] += s.deleteByFilter(constants.CollNotificationLogs, notifFilter, notifParams)
 			}
@@ -553,7 +552,7 @@ func (s *CascadeService) ExecuteContainerCascade(
 		alertRules, err := s.app.FindRecordsByFilter(constants.CollAlertRules, alertFilter, "", 0, 0, alertParams)
 		if err == nil {
 			for _, alert := range alertRules {
-				notifFilter := "alert = {:aid}"
+				notifFilter := "alert_rule = {:aid}"
 				notifParams := map[string]any{"aid": alert.Id}
 				result.DeletedResources["notification_logs"] += s.deleteByFilter(constants.CollNotificationLogs, notifFilter, notifParams)
 			}
@@ -768,11 +767,10 @@ func (s *CascadeService) PreviewContainerRemove(containerID string) (*ContainerC
 
 	notifCount := int64(0)
 	if len(alertIDs) > 0 {
-		notifFilter := fmt.Sprintf("alert IN ('%s')", strings.Join(alertIDs, "','"))
-		notifLogs, err := s.app.FindRecordsByFilter(constants.CollNotificationLogs, notifFilter, "", 999, 0)
-		if err == nil {
-			notifCount = int64(len(notifLogs))
-		}
+		notifCount, _ = s.app.CountRecords(
+			constants.CollNotificationLogs,
+			dbx.HashExp{"alert_rule": stringSliceToAny(alertIDs)},
+		)
 	}
 
 	// 5. Count backup_policies for container's volumes
@@ -1078,10 +1076,11 @@ func (s *CascadeService) alertIDsByTarget(targetType string, targetIDs []string)
 
 	records, err := s.app.FindRecordsByFilter(
 		constants.CollAlertRules,
-		fmt.Sprintf("target_type = '%s'", targetType),
+		"target_type = {:type}",
 		"",
 		0,
 		0,
+		map[string]any{"type": targetType},
 	)
 	if err != nil {
 		return nil
