@@ -8,6 +8,11 @@ export interface MetricPoint {
 	timestamp: string;
 	cpu_percent: number;
 	mem_percent: number;
+	mem_used?: number;
+	mem_total?: number;
+	load_1m?: number;
+	load_5m?: number;
+	load_15m?: number;
 	disk_used: number;
 	disk_total: number;
 	net_rx: number;
@@ -58,6 +63,11 @@ export function useServerMetrics(serverId: string | undefined, range: TimeRange)
 				timestamp: r.timestamp as string,
 				cpu_percent: r.cpu_percent as number,
 				mem_percent: r.mem_percent as number,
+				mem_used: (r.mem_used as number) ?? 0,
+				mem_total: (r.mem_total as number) ?? 0,
+				load_1m: (r.load_1m as number) ?? 0,
+				load_5m: (r.load_5m as number) ?? 0,
+				load_15m: (r.load_15m as number) ?? 0,
 				disk_used: r.disk_used as number,
 				disk_total: r.disk_total as number,
 				net_rx: r.net_rx as number,

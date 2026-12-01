@@ -28,24 +28,40 @@ export function useHostAppSummary(enabled = true) {
 	});
 }
 
-export function useHostApps(serverID: string | undefined) {
+export function useHostApps(serverID: string | undefined, enabled = true) {
 	useRealtime("host_apps");
-	const { data, isLoading } = useCollection("host_apps", {
+	const query = useCollection("host_apps", {
 		filter: eqFilter("server", serverID),
 		sort: "name",
 		perPage: 200,
-		enabled: !!serverID,
+		enabled: enabled && !!serverID,
 	});
-	return { data: data?.items ?? ([] as HostAppRecord[]), isLoading };
+	return {
+		data: query.data?.items ?? ([] as HostAppRecord[]),
+		isLoading: query.isLoading,
+		isPending: query.isPending,
+		isError: query.isError,
+		failureCount: query.failureCount,
+		dataUpdatedAt: query.dataUpdatedAt,
+		refetch: query.refetch,
+	};
 }
 
-export function useHostProcesses(serverID: string | undefined) {
+export function useHostProcesses(serverID: string | undefined, enabled = true) {
 	useRealtime("host_processes");
-	const { data, isLoading } = useCollection("host_processes", {
+	const query = useCollection("host_processes", {
 		filter: eqFilter("server", serverID),
 		sort: "-cpu_percent",
 		perPage: 50,
-		enabled: !!serverID,
+		enabled: enabled && !!serverID,
 	});
-	return { data: data?.items ?? ([] as HostProcessRecord[]), isLoading };
+	return {
+		data: query.data?.items ?? ([] as HostProcessRecord[]),
+		isLoading: query.isLoading,
+		isPending: query.isPending,
+		isError: query.isError,
+		failureCount: query.failureCount,
+		dataUpdatedAt: query.dataUpdatedAt,
+		refetch: query.refetch,
+	};
 }
