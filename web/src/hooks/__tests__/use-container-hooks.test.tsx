@@ -164,6 +164,24 @@ describe("Task 2 container hooks", () => {
 		expect(agg.impact.metrics_records.deletable).toBe(30);
 	});
 
+	it("aggregateContainerCascadePreviews handles null volumes.items from Go nil slice", () => {
+		const pNull = {
+			entity: { id: "c1", name: "c1", type: "container" },
+			impact: {
+				alert_rules: { deletable: 0, protected: 0 },
+				volumes: { deletable: 0, protected: 0, items: null as unknown as [] },
+				notification_logs: { deletable: 0, protected: 0 },
+				backup_policies: { deletable: 0, protected: 0 },
+				terminal_sessions: { deletable: 0, protected: 0 },
+				metrics_records: { deletable: 0, protected: 0 },
+			},
+		} satisfies ContainerCascadePreview;
+
+		const agg = aggregateContainerCascadePreviews([pNull]);
+		expect(agg.impact.volumes.items).toEqual([]);
+		expect(agg.impact.volumes.deletable).toBe(0);
+	});
+
 	it("useContainerCascadePreviews exposes error when one preview fails", async () => {
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
