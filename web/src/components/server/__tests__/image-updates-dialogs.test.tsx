@@ -115,6 +115,34 @@ describe("ImageUpdatesDialogs", () => {
 		expect(screen.getByText("1 of 1 containers updated")).toBeInTheDocument();
 	});
 
+	it("resets selected containers when opened after containers load", () => {
+		const { rerender } = render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={false}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={[]}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		rerender(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByRole("button", { name: "Update 1" })).toBeEnabled();
+	});
+
 	it("renders UpdateHistoryDialog with duration and error", () => {
 		render(
 			<UpdateHistoryDialog

@@ -13,6 +13,7 @@ import {
 	MoreHorizontal,
 	ArrowUpCircle,
 	AlertTriangle,
+	History,
 } from "lucide-react";
 import {
 	AlertDialog,
@@ -59,6 +60,7 @@ import { ContainerMetrics } from "@/components/container/container-metrics";
 import { LogViewer } from "@/components/container/log-viewer";
 import { ResourceEditor } from "@/components/container/resource-editor";
 import { EnvEditor } from "@/components/container/env-editor";
+import { UpdateHistoryDialog } from "@/components/server/image-updates-dialogs";
 import { TagSelector } from "@/components/tag-selector";
 
 const statusVariantMap: Record<string, "default" | "secondary" | "destructive"> = {
@@ -85,6 +87,7 @@ export default function ContainerDetailPage() {
 	const desiredState = useDesiredState();
 	const [removeOpen, setRemoveOpen] = useState(false);
 	const [updateOpen, setUpdateOpen] = useState(false);
+	const [historyOpen, setHistoryOpen] = useState(false);
 
 	const metrics = metricsData ?? [];
 	const statusVariant = statusVariantMap[container?.status ?? ""] ?? "secondary";
@@ -133,76 +136,87 @@ export default function ContainerDetailPage() {
 								</Badge>
 							)}
 
-						{/* Actions */}
-						{id && container && canManageContainers && (
+						{id && container && (
 							<div className="ml-auto flex items-center gap-2">
-								{/* Desired State */}
-								<Select
-									value={container.desired_state || "none"}
-									onValueChange={(val) => desiredState.mutate({ id: id!, desiredState: val })}
-								>
-									<SelectTrigger className="h-8 w-32 text-xs">
-										<SelectValue placeholder="Desired" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="none">No enforcement</SelectItem>
-										<SelectItem value="running">Should run</SelectItem>
-										<SelectItem value="stopped">Should stop</SelectItem>
-									</SelectContent>
-								</Select>
-								{isStopped && (
-									<Button variant="outline" size="sm" onClick={() => actions.start.mutate(id)}>
-										<Play className="mr-1.5 h-4 w-4" />
-										Start
-									</Button>
+								{canManageContainers && (
+									<>
+										<Select
+											value={container.desired_state || "none"}
+											onValueChange={(val) => desiredState.mutate({ id: id!, desiredState: val })}
+										>
+											<SelectTrigger className="h-8 w-32 text-xs">
+												<SelectValue placeholder="Desired" />
+											</SelectTrigger>
+											<SelectContent>
+												<SelectItem value="none">No enforcement</SelectItem>
+												<SelectItem value="running">Should run</SelectItem>
+												<SelectItem value="stopped">Should stop</SelectItem>
+											</SelectContent>
+										</Select>
+										{isStopped && (
+											<Button variant="outline" size="sm" onClick={() => actions.start.mutate(id)}>
+												<Play className="mr-1.5 h-4 w-4" />
+												Start
+											</Button>
+										)}
+										{isRunning && (
+											<Button variant="outline" size="sm" onClick={() => actions.stop.mutate(id)}>
+												<Square className="mr-1.5 h-4 w-4" />
+												Stop
+											</Button>
+										)}
+										<Button variant="outline" size="sm" onClick={() => actions.restart.mutate(id)}>
+											<RotateCcw className="mr-1.5 h-4 w-4" />
+											Restart
+										</Button>
+									</>
 								)}
-								{isRunning && (
-									<Button variant="outline" size="sm" onClick={() => actions.stop.mutate(id)}>
-										<Square className="mr-1.5 h-4 w-4" />
-										Stop
-									</Button>
-								)}
-								<Button variant="outline" size="sm" onClick={() => actions.restart.mutate(id)}>
-									<RotateCcw className="mr-1.5 h-4 w-4" />
-									Restart
-								</Button>
 
-								{/* Overflow menu */}
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
-										<Button variant="outline" size="icon" className="h-8 w-8">
+										<Button variant="outline" size="icon" className="h-8 w-8" aria-label="Actions">
 											<MoreHorizontal className="h-4 w-4" />
 										</Button>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end">
-										{isRunning && (
+										{canManageContainers && isRunning && (
 											<DropdownMenuItem onClick={() => actions.pause.mutate(id)}>
 												<Pause className="mr-2 h-4 w-4" />
 												Pause
 											</DropdownMenuItem>
 										)}
-										{isPaused && (
+										{canManageContainers && isPaused && (
 											<DropdownMenuItem onClick={() => actions.unpause.mutate(id)}>
 												<CirclePlay className="mr-2 h-4 w-4" />
 												Unpause
 											</DropdownMenuItem>
 										)}
-										<DropdownMenuItem onClick={() => setUpdateOpen(true)}>
-											<ArrowDownToLine className="mr-2 h-4 w-4" />
-											Update
+										{canManageContainers && (
+											<DropdownMenuItem onClick={() => setUpdateOpen(true)}>
+												<ArrowDownToLine className="mr-2 h-4 w-4" />
+												Update
+											</DropdownMenuItem>
+										)}
+										<DropdownMenuItem onClick={() => setHistoryOpen(true)}>
+											<History className="mr-2 h-4 w-4" />
+											View update history
 										</DropdownMenuItem>
-										<DropdownMenuSeparator />
-										<DropdownMenuItem
-											onClick={() => setRemoveOpen(true)}
-											className="text-destructive focus:text-destructive"
-										>
-											<Trash2 className="mr-2 h-4 w-4" />
-											Remove
-										</DropdownMenuItem>
+										{canManageContainers && (
+											<>
+												<DropdownMenuSeparator />
+												<DropdownMenuItem
+													onClick={() => setRemoveOpen(true)}
+													className="text-destructive focus:text-destructive"
+												>
+													<Trash2 className="mr-2 h-4 w-4" />
+													Remove
+												</DropdownMenuItem>
+											</>
+										)}
 									</DropdownMenuContent>
 								</DropdownMenu>
 
-								{isRunning && (
+								{canManageContainers && isRunning && (
 									<Button variant="outline" size="sm" asChild>
 										<Link to={`/containers/${id}/terminal`}>
 											<TerminalSquare className="mr-1.5 h-4 w-4" />
@@ -311,6 +325,16 @@ export default function ContainerDetailPage() {
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
+
+			{id && container && (
+				<UpdateHistoryDialog
+					open={historyOpen}
+					onOpenChange={setHistoryOpen}
+					containerId={id}
+					containerName={container.name}
+					containerImage={container.image}
+				/>
+			)}
 		</div>
 	);
 }

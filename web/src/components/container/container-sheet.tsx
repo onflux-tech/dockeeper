@@ -488,7 +488,7 @@ export function ContainerSheet({
 								}
 								framed
 							/>
-						) : recordQuery.isError && !recordQuery.data && !listContainer ? (
+						) : recordQuery.isError && !recordQuery.data ? (
 							<QueryState
 								variant="error"
 								title={`Couldn't load ${selectedContainer?.name ?? "container"}`}

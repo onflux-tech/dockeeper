@@ -8,6 +8,7 @@ import { ServerFilterSelect } from "@/components/server-filter-select";
 import { TagFilterSelect } from "@/components/tag-filter-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { QueryState } from "@/components/ui/query-state";
@@ -19,8 +20,11 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useCollection } from "@/hooks/use-collection";
+import { useBackupPolicies } from "@/hooks/use-backups";
 import { useContainerSummary } from "@/hooks/use-containers";
 import { useHealthChecks } from "@/hooks/use-health-checks";
+import { useHostAppSummary } from "@/hooks/use-host-inventory";
+import { useImagesList } from "@/hooks/use-images";
 import { useListFilters } from "@/hooks/use-list-filters";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { useRealtime } from "@/hooks/use-realtime";
@@ -72,7 +76,11 @@ export default function ContainersPage() {
 	const canViewContainers = useHasCapability("containers.view");
 	const canManageContainers = useHasCapability("containers.manage");
 	const canViewServers = useHasCapability("servers.view");
+	const canManageServers = useHasCapability("servers.manage");
+	const canViewApps = useHasCapability("host.apps.view");
+	const canViewImages = useHasCapability("images.view");
 	const canViewHealth = useHasCapability("health.view");
+	const canViewBackups = useHasCapability("backups.view");
 
 	const {
 		data: containersResult,
@@ -84,11 +92,28 @@ export default function ContainersPage() {
 		enabled: canViewContainers,
 	});
 	const containerSummary = useContainerSummary(canViewContainers);
+	const hostAppSummary = useHostAppSummary(canViewApps);
+	const imagesQuery = useImagesList(canViewImages);
 	const healthChecksQuery = useHealthChecks(undefined, 30_000, canViewHealth);
+	const backupPoliciesQuery = useBackupPolicies(undefined, canViewBackups);
 
 	useRealtime("containers", undefined, canViewContainers);
 
 	const { data: serversData } = useServers(canViewServers);
+	const fleetSubtitle = useMemo(() => {
+		if (!serversData) return "Loading your fleet";
+		if (serversData.length === 0) return "No servers enrolled yet";
+		const onlineCount = serversData.filter((s) => s.status === "online").length;
+		const hostOnlyCount = serversData.filter((s) => s.orchestrator === "none").length;
+		const parts = [
+			`${serversData.length} ${serversData.length === 1 ? "server" : "servers"}`,
+			onlineCount === serversData.length ? "all online" : `${onlineCount} online`,
+		];
+		if (hostOnlyCount > 0) {
+			parts.push(`${hostOnlyCount} runs host apps only`);
+		}
+		return parts.join(" · ");
+	}, [serversData]);
 	const { serverStatus, serverNames, serverNameMap, serverOnlineMap } = useMemo(() => {
 		const status: Record<string, string> = {};
 		const names: Record<string, string> = {};
@@ -134,28 +159,30 @@ export default function ContainersPage() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div>
-					<h1 className="text-2xl font-semibold">Containers</h1>
-					<p className="text-sm text-muted-foreground">
-						Fleet-wide container inventory and lifecycle actions.
-					</p>
-				</div>
-				{canManageContainers && (
-					<Button asChild size="sm">
-						<Link to="/containers/create">
-							<Plus className="mr-1.5 h-4 w-4" />
-							New container
-						</Link>
-					</Button>
-				)}
-			</div>
+			<PageHeader
+				title="Servers"
+				subtitle={fleetSubtitle}
+				actions={
+					canManageServers ? (
+						<Button variant="secondary" className="h-9 gap-2 px-3.5 has-[>svg]:px-3.5" asChild>
+							<Link to="/servers/create">
+								<Plus className="size-4" />
+								Add server
+							</Link>
+						</Button>
+					) : undefined
+				}
+			/>
 
 			<FleetTabs
 				active="containers"
 				counts={{
-					servers: serversData?.length,
+					servers: canViewServers ? serversData?.length : undefined,
 					containers: containerSummary.data?.total ?? totalContainers,
+					apps: canViewApps ? hostAppSummary.data?.total : undefined,
+					images: canViewImages ? imagesQuery.data?.length : undefined,
+					healthChecks: canViewHealth ? healthChecksQuery.data?.length : undefined,
+					backups: canViewBackups ? backupPoliciesQuery.data?.length : undefined,
 				}}
 			/>
 
@@ -206,6 +233,15 @@ export default function ContainersPage() {
 						))}
 					</SelectContent>
 				</Select>
+
+				{canManageContainers && (
+					<Button asChild size="sm" className="ml-auto">
+						<Link to="/containers/create">
+							<Plus className="mr-1.5 h-4 w-4" />
+							New container
+						</Link>
+					</Button>
+				)}
 			</div>
 
 			{isError ? (
