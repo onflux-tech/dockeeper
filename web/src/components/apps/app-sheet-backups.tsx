@@ -175,8 +175,10 @@ export function AppSheetBackups({
 								</span>
 							</div>
 							<div className="flex gap-3">
-								<span className="w-16 shrink-0 text-muted-foreground">Schedule</span>
-								<span className="font-mono text-foreground">{policy.schedule}</span>
+								<span className="w-16 shrink-0 text-muted-foreground">Next run</span>
+								<span className="font-mono text-foreground">
+									{policy.enabled ? describeCron(policy.schedule) : "paused"}
+								</span>
 							</div>
 						</div>
 					</div>

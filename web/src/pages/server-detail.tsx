@@ -75,7 +75,7 @@ export default function ServerDetailPage() {
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
 	const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
 	const [selectedApp, setSelectedApp] = useState<HostAppRecord | null>(null);
-	const [sheetApps, setSheetApps] = useState<HostAppRecord[]>([]);
+	const [sheetAppIds, setSheetAppIds] = useState<string[] | null>(null);
 	const [prevId, setPrevId] = useState(id);
 
 	if (id !== prevId) {
@@ -85,7 +85,7 @@ export default function ServerDetailPage() {
 		setVolumeDialogOpen(false);
 		setPolicyDialogOpen(false);
 		setSelectedApp(null);
-		setSheetApps([]);
+		setSheetAppIds(null);
 	}
 
 	const capabilities = useCapabilities();
@@ -212,6 +212,12 @@ export default function ServerDetailPage() {
 		() => (imagesQuery.data ?? EMPTY_LIST).filter((image) => image.server === id),
 		[imagesQuery.data, id],
 	);
+
+	const liveSheetApps = useMemo(() => {
+		if (!sheetAppIds) return hostApps;
+		const allowed = new Set(sheetAppIds);
+		return hostApps.filter((a) => allowed.has(a.id));
+	}, [hostApps, sheetAppIds]);
 
 	const s3Missing = useMemo(() => {
 		if (!isSuperuser || !settingsQuery.data) return [];
@@ -416,16 +422,19 @@ export default function ServerDetailPage() {
 						backupPolicies={backupPolicies}
 						volumes={volumes}
 						onSelectApp={(app, filteredList) => {
-							setSheetApps(filteredList);
+							setSheetAppIds(filteredList.map((a) => a.id));
 							setSelectedApp(app);
 						}}
 					/>
 					<AppSheet
 						open={selectedApp !== null}
 						onOpenChange={(nextOpen) => {
-							if (!nextOpen) setSelectedApp(null);
+							if (!nextOpen) {
+								setSelectedApp(null);
+								setSheetAppIds(null);
+							}
 						}}
-						apps={sheetApps.length > 0 ? sheetApps : hostApps}
+						apps={liveSheetApps}
 						selectedApp={selectedApp}
 						onSelectApp={setSelectedApp}
 						serverNameMap={

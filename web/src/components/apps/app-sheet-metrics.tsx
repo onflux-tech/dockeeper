@@ -178,7 +178,7 @@ export function AppSheetMetrics({ app }: { app: HostAppRecord }) {
 							<p className="text-[11px] text-muted-foreground">last {range}</p>
 						</div>
 						<div>
-							<p className="text-xs text-muted-foreground">Uptime</p>
+							<p className="text-xs text-muted-foreground">Up since</p>
 							<p className="mt-1 font-mono text-xl font-semibold tabular-nums">
 								{app.uptime_seconds > 0 ? formatUptime(app.uptime_seconds) : "—"}
 							</p>
