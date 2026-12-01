@@ -11,15 +11,23 @@ interface TagFilterSelectProps {
 	resourceType?: "container" | "server";
 	value: string;
 	onValueChange: (value: string) => void;
+	countsOverride?: Map<string, { color: string; count: number }>;
 }
 
 export function TagFilterSelect({
 	resourceType = "container",
 	value,
 	onValueChange,
+	countsOverride,
 }: TagFilterSelectProps) {
-	const { data } = useTagNames(resourceType);
-	const tagNames = data?.items ?? [];
+	const { data } = useTagNames(resourceType, !countsOverride);
+	const tagNames = countsOverride
+		? [...countsOverride.entries()].map(([name, info]) => ({
+				name,
+				color: info.color,
+				count: info.count,
+			}))
+		: (data?.items ?? []);
 
 	if (tagNames.length === 0) return null;
 
