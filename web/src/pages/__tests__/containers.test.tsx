@@ -1,12 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ContainerRecord, ServerRecord } from "@/types/pocketbase";
 import ContainersPage from "../containers";
 
 const mocks = vi.hoisted(() => ({
+	canManageContainers: true,
+	canViewHealth: true,
+	isError: false,
 	servers: [
 		{ id: "srv1", name: "fra-prod-01", status: "online" },
 		{ id: "srv2", name: "hkg-edge-02", status: "offline" },
@@ -30,17 +33,31 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
-	useHasCapability: () => true,
+	useHasCapability: (cap: string) => {
+		if (cap === "containers.manage") return mocks.canManageContainers;
+		if (cap === "health.view") return mocks.canViewHealth;
+		return true;
+	},
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
 	useServers: () => ({ data: mocks.servers }),
 }));
 
+vi.mock("@/hooks/use-containers", () => ({
+	useContainerSummary: () => ({ data: { total: 2, by_server: { srv1: 1, srv2: 1 } } }),
+}));
+
+vi.mock("@/hooks/use-health-checks", () => ({
+	useHealthChecks: () => ({ data: [] }),
+}));
+
 vi.mock("@/hooks/use-collection", () => ({
 	useCollection: () => ({
-		data: { items: mocks.containers, totalItems: 2, totalPages: 1 },
+		data: mocks.isError ? undefined : { items: mocks.containers, totalItems: 2, totalPages: 1 },
 		isLoading: false,
+		isError: mocks.isError,
+		refetch: vi.fn(),
 	}),
 }));
 
@@ -48,6 +65,8 @@ vi.mock("@/hooks/use-realtime", () => ({ useRealtime: vi.fn() }));
 vi.mock("@/hooks/use-tags", () => ({
 	useTags: () => ({ data: { items: [] } }),
 	useTagNames: () => ({ data: { items: [] } }),
+	useBulkApplyTag: () => ({ mutate: vi.fn() }),
+	useBulkRemoveTag: () => ({ mutate: vi.fn() }),
 }));
 vi.mock("@/hooks/use-container-actions", () => ({
 	useContainerActions: () => ({
@@ -66,8 +85,16 @@ vi.mock("@/components/server-filter-select", () => ({ ServerFilterSelect: () => 
 vi.mock("@/components/tag-filter-select", () => ({ TagFilterSelect: () => null }));
 vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
 vi.mock("@/components/cascade-delete-dialog", () => ({ CascadeDeleteDialog: () => null }));
+vi.mock("@/components/servers/fleet-tabs", () => ({ FleetTabs: () => <div data-testid="fleet-tabs" /> }));
+vi.mock("@/components/container/container-sheet", () => ({ ContainerSheet: () => null }));
 
 describe("ContainersPage", () => {
+	beforeEach(() => {
+		mocks.canManageContainers = true;
+		mocks.canViewHealth = true;
+		mocks.isError = false;
+	});
+
 	it("shows friendly server names and disables row actions on offline servers", async () => {
 		const user = userEvent.setup();
 		render(
@@ -80,6 +107,7 @@ describe("ContainersPage", () => {
 
 		expect(screen.getByText("fra-prod-01")).toBeInTheDocument();
 		expect(screen.getByText("hkg-edge-02")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /New container/i })).toBeInTheDocument();
 
 		const triggers = screen.getAllByRole("button", { name: "Actions" });
 		expect(triggers[0]).toBeEnabled();
@@ -88,8 +116,23 @@ describe("ContainersPage", () => {
 		await user.hover(triggers[1].parentElement as HTMLElement);
 		expect((await screen.findByRole("tooltip")).textContent).toBe("Server is offline");
 
-		const searchInput = screen.getByPlaceholderText("Search containers...");
+		const searchInput = screen.getByPlaceholderText("Search name, image or server");
 		expect(searchInput.parentElement).toHaveClass("flex-1", "sm:w-64");
 		expect(searchInput.parentElement?.parentElement).toHaveClass("flex-wrap");
+	});
+
+	it("hides New container without containers.manage and shows QueryState on error", () => {
+		mocks.canManageContainers = false;
+		mocks.isError = true;
+		render(
+			<MemoryRouter>
+				<TooltipProvider>
+					<ContainersPage />
+				</TooltipProvider>
+			</MemoryRouter>,
+		);
+
+		expect(screen.queryByRole("link", { name: /New container/i })).not.toBeInTheDocument();
+		expect(screen.getByText("Couldn't load containers")).toBeInTheDocument();
 	});
 });
