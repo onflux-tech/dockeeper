@@ -26,13 +26,14 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 // ── Settings Queries ─────────────────────────────────────
 
-export function useSettings() {
+export function useSettings(enabled = true) {
 	return useQuery<SettingRecord[]>({
 		queryKey: ["settings"],
 		queryFn: async () => {
 			const result = await pb.collection("settings").getFullList();
 			return result as SettingRecord[];
 		},
+		enabled,
 	});
 }
 
