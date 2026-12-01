@@ -12,7 +12,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { orderByPinned, usePinnedServers } from "@/hooks/use-pinned-servers";
 import { useServers } from "@/hooks/use-servers";
+import { cn } from "@/lib/utils";
 import type { ServerRecord } from "@/types/pocketbase";
+
+const statusDotColor: Record<ServerRecord["status"], string> = {
+	online: "bg-primary",
+	offline: "bg-subtle",
+	error: "bg-destructive",
+	pending: "bg-warning",
+};
 
 interface ServerSwitcherProps {
 	server: ServerRecord;
@@ -43,15 +51,25 @@ export function ServerSwitcher({ server }: ServerSwitcherProps) {
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="w-64">
 					<DropdownMenuLabel>Servers</DropdownMenuLabel>
-					{ordered.map((item) => (
+					{ordered.map((item, index) => (
 						<DropdownMenuItem
 							key={item.id}
 							onSelect={() => navigate(`/servers/${item.id}`)}
 							className="gap-2"
 						>
+							<span
+								className={cn(
+									"size-2 shrink-0 rounded-full",
+									statusDotColor[item.status] ?? "bg-subtle",
+								)}
+								aria-hidden
+							/>
 							<span className="flex-1 truncate">{item.name}</span>
 							{isPinned(item.id) ? (
 								<Pin className="size-3.5 text-muted-foreground" aria-hidden />
+							) : null}
+							{index < 3 ? (
+								<span className="font-mono text-[11px] text-subtle">{index + 1}</span>
 							) : null}
 						</DropdownMenuItem>
 					))}

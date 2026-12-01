@@ -219,41 +219,54 @@ export function ServerNewMenu({ server }: ServerNewMenuProps) {
 				</DropdownMenuContent>
 			</DropdownMenu>
 
-			<CreateVolumeDialog
-				open={dialog === "volume"}
-				onOpenChange={(open) => setDialog(open ? "volume" : null)}
-				serverID={server.id}
-			/>
-			<CreateNetworkDialog
-				open={dialog === "network"}
-				onOpenChange={(open) => setDialog(open ? "network" : null)}
-				serverID={server.id}
-			/>
-			<PullDialog
-				open={dialog === "pull"}
-				onOpenChange={(open) => setDialog(open ? "pull" : null)}
-				serverID={server.id}
-			/>
-			<PolicyDialog
-				open={dialog === "policy"}
-				onOpenChange={(open) => setDialog(open ? "policy" : null)}
-				serverID={server.id}
-				volumes={volumes}
-				hostApps={hostApps}
-			/>
-			<HealthCheckDialog
-				open={dialog === "health"}
-				onOpenChange={(open) => setDialog(open ? "health" : null)}
-				serverID={server.id}
-			/>
-			<RuleDialog
-				open={dialog === "rule"}
-				onOpenChange={(open) => setDialog(open ? "rule" : null)}
-				servers={[server]}
-				containers={containers}
-				hostApps={hostApps}
-				channels={notificationChannels}
-			/>
+			{dialog === "volume" ? (
+				<CreateVolumeDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "volume" : null)}
+					serverID={server.id}
+				/>
+			) : null}
+			{dialog === "network" ? (
+				<CreateNetworkDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "network" : null)}
+					serverID={server.id}
+				/>
+			) : null}
+			{dialog === "pull" ? (
+				<PullDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "pull" : null)}
+					serverID={server.id}
+				/>
+			) : null}
+			{dialog === "policy" ? (
+				<PolicyDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "policy" : null)}
+					serverID={server.id}
+					volumes={volumes}
+					hostApps={hostApps}
+				/>
+			) : null}
+			{dialog === "health" ? (
+				<HealthCheckDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "health" : null)}
+					serverID={server.id}
+				/>
+			) : null}
+			{dialog === "rule" ? (
+				<RuleDialog
+					open
+					onOpenChange={(open) => setDialog(open ? "rule" : null)}
+					servers={[server]}
+					containers={containers}
+					hostApps={hostApps}
+					channels={notificationChannels}
+					defaultServerId={server.id}
+				/>
+			) : null}
 		</>
 	);
 }

@@ -77,9 +77,9 @@ describe("ServerSwitcher", () => {
 
 		const items = screen.getAllByRole("menuitem");
 		expect(items.map((item) => item.textContent)).toEqual([
-			"Servidor EVEO",
-			"TakeFlow PROD",
-			"TakeFlow DEV",
+			"Servidor EVEO1",
+			"TakeFlow PROD2",
+			"TakeFlow DEV3",
 		]);
 	});
 
@@ -92,5 +92,18 @@ describe("ServerSwitcher", () => {
 
 		expect(localStorage.getItem("dockeeper.pinned-servers")).toBe('["srv2"]');
 		expect(result.current.isPinned("srv2")).toBe(true);
+	});
+
+	it("shares pin state across hook instances immediately", () => {
+		const first = renderHook(() => usePinnedServers());
+		const second = renderHook(() => usePinnedServers());
+
+		act(() => {
+			first.result.current.toggle("srv1");
+			first.result.current.toggle("srv3");
+		});
+
+		expect(second.result.current.pinned).toEqual(["srv1", "srv3"]);
+		expect(second.result.current.isPinned("srv1")).toBe(true);
 	});
 });

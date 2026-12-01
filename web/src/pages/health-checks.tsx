@@ -304,8 +304,8 @@ export function HealthCheckDialog({
 	check?: HealthCheckRecord;
 	serverID?: string;
 }) {
-	const { data: servers } = useCollection("servers", { perPage: 200 });
-	const { data: containers } = useCollection("containers", { perPage: 500 });
+	const { data: servers } = useCollection("servers", { perPage: 200, enabled: open });
+	const { data: containers } = useCollection("containers", { perPage: 500, enabled: open });
 	const createMut = useCreateHealthCheck();
 	const updateMut = useUpdateHealthCheck();
 
@@ -348,7 +348,7 @@ export function HealthCheckDialog({
 	const { data: hostApps } = useCollection("host_apps", {
 		perPage: 200,
 		filter: eqFilter("server", server),
-		enabled: targetType === "host_app" && !!server,
+		enabled: open && targetType === "host_app" && !!server,
 	});
 
 	const isHostApp = targetType === "host_app";

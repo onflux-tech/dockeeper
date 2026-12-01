@@ -86,4 +86,32 @@ describe("EditServerDialog", () => {
 			expect.anything(),
 		);
 	});
+
+	it("resets edits when reopened and syncs when the server changes", async () => {
+		const user = userEvent.setup();
+		const { rerender } = render(
+			<EditServerDialog open onOpenChange={vi.fn()} server={serverFixture} />,
+		);
+
+		const nameInput = screen.getByLabelText(/Name/);
+		await user.clear(nameInput);
+		await user.type(nameInput, "Temp Name");
+		expect(nameInput).toHaveValue("Temp Name");
+
+		rerender(<EditServerDialog open={false} onOpenChange={vi.fn()} server={serverFixture} />);
+		rerender(<EditServerDialog open onOpenChange={vi.fn()} server={serverFixture} />);
+		expect(screen.getByLabelText(/Name/)).toHaveValue("TakeFlow PROD");
+
+		const secondServer = {
+			...serverFixture,
+			id: "srv2",
+			name: "TakeFlow DEV",
+			description: "Staging node",
+			view_scope: "both",
+		} as ServerRecord;
+		rerender(<EditServerDialog open onOpenChange={vi.fn()} server={secondServer} />);
+		expect(screen.getByLabelText(/Name/)).toHaveValue("TakeFlow DEV");
+		expect(screen.getByLabelText(/Description/)).toHaveValue("Staging node");
+		expect(screen.getByRole("radio", { name: /Both/ })).toHaveAttribute("aria-checked", "true");
+	});
 });

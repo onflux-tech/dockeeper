@@ -5,10 +5,19 @@ import AppLayout from "../app-layout";
 
 const mocks = vi.hoisted(() => ({
 	servers: [] as { id: string }[],
+	canViewServers: true,
+	useServersCalls: [] as (boolean | undefined)[],
+}));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: (cap: string) => (cap === "servers.view" ? mocks.canViewServers : true),
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
-	useServers: () => ({ data: mocks.servers }),
+	useServers: (enabled?: boolean) => {
+		mocks.useServersCalls.push(enabled);
+		return { data: enabled === false ? undefined : mocks.servers };
+	},
 }));
 
 vi.mock("../sidebar", async () => {
@@ -47,6 +56,8 @@ describe("app layout", () => {
 	beforeEach(() => {
 		localStorage.clear();
 		mocks.servers = [];
+		mocks.canViewServers = true;
+		mocks.useServersCalls = [];
 	});
 
 	it("toggles the sidebar with the bracket shortcut", () => {
@@ -95,6 +106,16 @@ describe("app layout", () => {
 		renderLayout();
 
 		fireEvent.keyDown(document, { key: "3" });
+		expect(screen.queryByTestId("server")).toBeNull();
+	});
+
+	it("skips querying servers without servers.view capability", () => {
+		mocks.canViewServers = false;
+		mocks.servers = [{ id: "srv1" }];
+		renderLayout();
+
+		expect(mocks.useServersCalls).toEqual([false]);
+		fireEvent.keyDown(document, { key: "1" });
 		expect(screen.queryByTestId("server")).toBeNull();
 	});
 });
