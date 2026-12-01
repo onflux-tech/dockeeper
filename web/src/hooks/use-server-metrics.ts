@@ -43,11 +43,30 @@ function cutoffTimestamp(hours: number): string {
 	return d.toISOString().replace("T", " ");
 }
 
-/**
- * Fetches server metrics for a given time range.
- * Automatically selects the best collection (raw / hourly / daily) based on range.
- * Uses `keepPreviousData` so charts don't flash when switching ranges.
- */
+function mapMetricRecord(r: Record<string, unknown>): MetricPoint {
+	return {
+		timestamp: r.timestamp as string,
+		cpu_percent: r.cpu_percent as number,
+		mem_percent: r.mem_percent as number,
+		mem_used: (r.mem_used as number) ?? 0,
+		mem_total: (r.mem_total as number) ?? 0,
+		load_1m: (r.load_1m as number) ?? 0,
+		load_5m: (r.load_5m as number) ?? 0,
+		load_15m: (r.load_15m as number) ?? 0,
+		disk_used: r.disk_used as number,
+		disk_total: r.disk_total as number,
+		net_rx: r.net_rx as number,
+		net_tx: r.net_tx as number,
+		disk_io_read: (r.disk_io_read as number) ?? 0,
+		disk_io_write: (r.disk_io_write as number) ?? 0,
+		swap_used: (r.swap_used as number) ?? 0,
+		swap_total: (r.swap_total as number) ?? 0,
+		mem_available: (r.mem_available as number) ?? 0,
+		partitions: (r.partitions as DiskPartition[]) ?? [],
+		temperatures: (r.temperatures as TemperatureSensor[]) ?? [],
+	};
+}
+
 export function useServerMetrics(serverId: string | undefined, range: TimeRange, enabled = true) {
 	const { collection, hours } = rangeMap[range];
 
@@ -55,31 +74,29 @@ export function useServerMetrics(serverId: string | undefined, range: TimeRange,
 		queryKey: ["server-metrics", serverId, range],
 		queryFn: async () => {
 			const cutoff = cutoffTimestamp(hours);
+			const filter = `server = "${serverId}" && timestamp >= "${cutoff}"`;
+
+			if (range === "24h") {
+				const rawResult = await pb.collection("server_metrics_raw").getList(1, 500, {
+					filter,
+					sort: "-timestamp",
+				});
+				if (rawResult.items.length > 0) {
+					return rawResult.items
+						.slice()
+						.reverse()
+						.map((r) => mapMetricRecord(r as unknown as Record<string, unknown>));
+				}
+			}
+
 			const result = await pb.collection(collection).getList(1, 500, {
-				filter: `server = "${serverId}" && timestamp >= "${cutoff}"`,
-				sort: "timestamp",
+				filter,
+				sort: "-timestamp",
 			});
-			return result.items.map((r) => ({
-				timestamp: r.timestamp as string,
-				cpu_percent: r.cpu_percent as number,
-				mem_percent: r.mem_percent as number,
-				mem_used: (r.mem_used as number) ?? 0,
-				mem_total: (r.mem_total as number) ?? 0,
-				load_1m: (r.load_1m as number) ?? 0,
-				load_5m: (r.load_5m as number) ?? 0,
-				load_15m: (r.load_15m as number) ?? 0,
-				disk_used: r.disk_used as number,
-				disk_total: r.disk_total as number,
-				net_rx: r.net_rx as number,
-				net_tx: r.net_tx as number,
-				disk_io_read: (r.disk_io_read as number) ?? 0,
-				disk_io_write: (r.disk_io_write as number) ?? 0,
-				swap_used: (r.swap_used as number) ?? 0,
-				swap_total: (r.swap_total as number) ?? 0,
-				mem_available: (r.mem_available as number) ?? 0,
-				partitions: (r.partitions as DiskPartition[]) ?? [],
-				temperatures: (r.temperatures as TemperatureSensor[]) ?? [],
-			}));
+			return result.items
+				.slice()
+				.reverse()
+				.map((r) => mapMetricRecord(r as unknown as Record<string, unknown>));
 		},
 		enabled: enabled && !!serverId,
 		placeholderData: keepPreviousData,

@@ -367,6 +367,8 @@ describe("ServerOverview", () => {
 		expect(screen.getByText("6.6%")).toBeInTheDocument();
 		const bars = container.querySelectorAll("[data-slot='metric-bar']");
 		expect(bars.length).toBeGreaterThanOrEqual(2);
+		const emptyBars = container.querySelectorAll("[data-slot='metric-bar-empty']");
+		expect(emptyBars.length).toBe(4 * (48 - 2));
 
 		await user.hover(bars[0] as HTMLElement);
 		expect(screen.getByText("42.3%")).toBeInTheDocument();
