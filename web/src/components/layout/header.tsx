@@ -102,15 +102,17 @@ function breadcrumbFor(
 
 function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 	return (
-		<Breadcrumb className="hidden min-w-0 md:flex">
-			<BreadcrumbList className="flex-nowrap gap-2 text-[13px]">
+		<Breadcrumb className="hidden min-w-0 max-w-full overflow-hidden md:flex">
+			<BreadcrumbList className="min-w-0 max-w-full flex-nowrap gap-2 overflow-hidden text-[13px]">
 				{crumbs.map((crumb, index) => {
 					const isLast = index === crumbs.length - 1;
 					return (
 						<Fragment key={`${crumb.label}-${index}`}>
-							<BreadcrumbItem className="min-w-0">
+							<BreadcrumbItem className={isLast ? "min-w-0 overflow-hidden" : "min-w-0 shrink-0"}>
 								{isLast ? (
-									<BreadcrumbPage className="truncate font-medium">{crumb.label}</BreadcrumbPage>
+									<BreadcrumbPage className="block truncate font-medium">
+										{crumb.label}
+									</BreadcrumbPage>
 								) : crumb.href ? (
 									<BreadcrumbLink asChild className="truncate text-subtle hover:text-foreground">
 										<Link to={crumb.href}>{crumb.label}</Link>
@@ -120,7 +122,7 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 								)}
 							</BreadcrumbItem>
 							{!isLast && (
-								<BreadcrumbSeparator className="text-subtle">
+								<BreadcrumbSeparator className="shrink-0 text-subtle">
 									<ChevronRight />
 								</BreadcrumbSeparator>
 							)}
@@ -140,13 +142,13 @@ export function Header() {
 	const crumbs = breadcrumbFor(location.pathname, location.search, serverId, serverName);
 
 	return (
-		<header className="grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-border bg-background px-4 lg:px-8">
-			<div className="flex min-w-0 items-center gap-2">
+		<header className="grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-border bg-background px-4 lg:px-8">
+			<div className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden">
 				<Button
 					variant="ghost"
 					size="icon-sm"
 					onClick={() => setMobileOpen(true)}
-					className="lg:hidden"
+					className="shrink-0 lg:hidden"
 					aria-label="Open navigation"
 				>
 					<Menu className="h-5 w-5" />

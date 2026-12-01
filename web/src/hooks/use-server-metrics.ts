@@ -48,7 +48,7 @@ function cutoffTimestamp(hours: number): string {
  * Automatically selects the best collection (raw / hourly / daily) based on range.
  * Uses `keepPreviousData` so charts don't flash when switching ranges.
  */
-export function useServerMetrics(serverId: string | undefined, range: TimeRange) {
+export function useServerMetrics(serverId: string | undefined, range: TimeRange, enabled = true) {
 	const { collection, hours } = rangeMap[range];
 
 	return useQuery<MetricPoint[]>({
@@ -81,7 +81,7 @@ export function useServerMetrics(serverId: string | undefined, range: TimeRange)
 				temperatures: (r.temperatures as TemperatureSensor[]) ?? [],
 			}));
 		},
-		enabled: !!serverId,
+		enabled: enabled && !!serverId,
 		placeholderData: keepPreviousData,
 	});
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { Search } from "lucide-react";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
 import { AgentUpdateDialog } from "@/components/server/agent-update-dialogs";
@@ -40,7 +40,7 @@ import { useImagesList } from "@/hooks/use-images";
 import { useHasCapability, useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { useProxyInstances, useProxyRoutes } from "@/hooks/use-proxies";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useRecord } from "@/hooks/use-record";
+import { useServers } from "@/hooks/use-servers";
 import { useServerMetrics, type TimeRange } from "@/hooks/use-server-metrics";
 import {
 	getSettingValue,
@@ -63,8 +63,8 @@ const EMPTY_LIST: never[] = [];
 
 export default function ServerDetailPage() {
 	const { id } = useParams();
-	const [prevId, setPrevId] = useState(id);
-	const [activeTab, setActiveTab] = useState<ServerTabKey>("overview");
+	const [searchParams, setSearchParams] = useSearchParams();
+	const requestedTab = (searchParams.get("tab") ?? "overview") as ServerTabKey;
 	const [range, setRange] = useState<TimeRange>("24h");
 	const [containersPage, setContainersPage] = useState(1);
 	const [containerSortKey, setContainerSortKey] = useState<SortKey>("name");
@@ -74,15 +74,19 @@ export default function ServerDetailPage() {
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
 	const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
+	const [prevId, setPrevId] = useState(id);
 
 	if (id !== prevId) {
 		setPrevId(id);
-		setActiveTab("overview");
 		setContainersPage(1);
+		setAgentDialogOpen(false);
+		setVolumeDialogOpen(false);
+		setPolicyDialogOpen(false);
 	}
 
 	const capabilities = useCapabilities();
 	const isSuperuser = useIsSuperuser();
+	const canViewServers = useHasCapability("servers.view");
 	const canViewHost = useHasCapability("host.apps.view");
 	const canManageApps = useHasCapability("host.apps.manage");
 	const canViewContainers = useHasCapability("containers.view");
@@ -99,9 +103,13 @@ export default function ServerDetailPage() {
 	const canManageSettings = useHasCapability("settings.manage");
 	const canViewEvents = useHasCapability("events.view");
 
-	const serverQuery = useRecord("servers", id);
-	const server = serverQuery.data;
-	const loadingServer = serverQuery.isLoading;
+	const serversQuery = useServers(canViewServers, canManageServers ? undefined : 15_000);
+	const server = useMemo(
+		() => (serversQuery.data ?? []).find((item) => item.id === id),
+		[serversQuery.data, id],
+	);
+	const loadingServer =
+		canViewServers && (serversQuery.isLoading || (serversQuery.isPending && !server));
 
 	const hostOnly = server?.orchestrator === "none";
 	const viewScope = server?.view_scope || "auto";
@@ -111,10 +119,27 @@ export default function ServerDetailPage() {
 	const visibleTabKeys = getVisibleServerTabs(capabilities, isSuperuser, viewScope, hostOnly).map(
 		(tab) => tab.key,
 	);
-	const effectiveTab: ServerTabKey = visibleTabKeys.includes(activeTab) ? activeTab : "overview";
+	const effectiveTab: ServerTabKey = visibleTabKeys.includes(requestedTab)
+		? requestedTab
+		: "overview";
 	const isOffline = server?.status === "offline";
 
-	const metricsQuery = useServerMetrics(id, range);
+	function handleTabChange(next: ServerTabKey) {
+		setSearchParams(
+			(prev) => {
+				const params = new URLSearchParams(prev);
+				if (next === "overview") {
+					params.delete("tab");
+				} else {
+					params.set("tab", next);
+				}
+				return params;
+			},
+			{ replace: true },
+		);
+	}
+
+	const metricsQuery = useServerMetrics(id, range, canViewServers);
 	const overviewContainersQuery = useCollection("containers", {
 		perPage: 500,
 		filter: eqFilter("server", id),
@@ -163,9 +188,9 @@ export default function ServerDetailPage() {
 	const agentPlan = useAgentUpdatePlan(id, canManageSettings && !!id);
 	const triggerBackup = useTriggerBackup();
 
-	useRealtime("servers");
-	useRealtime("server_metrics_raw");
-	useRealtime("containers");
+	useRealtime("servers", undefined, canManageServers);
+	useRealtime("server_metrics_raw", 3000, canViewServers);
+	useRealtime("containers", undefined, showContainers);
 
 	const hostApps = hostAppsQuery.data;
 	const hostProcesses = hostProcessesQuery.data;
@@ -286,7 +311,11 @@ export default function ServerDetailPage() {
 		(!canViewImages || imagesFailed);
 
 	const backupsPending =
-		canViewBackups && (Boolean(policiesQuery.isPending) || Boolean(backupRecordsQuery.isPending));
+		canViewBackups &&
+		(Boolean(policiesQuery.isPending) ||
+			Boolean(backupRecordsQuery.isPending) ||
+			Boolean(volumesQuery.isPending) ||
+			(isSuperuser && Boolean(settingsQuery.isPending)));
 	const backupsError =
 		canViewBackups &&
 		Boolean(policiesQuery.isError) &&
@@ -306,7 +335,7 @@ export default function ServerDetailPage() {
 					variant="error"
 					title="Couldn't load server"
 					description="This server wasn't found or the manager didn't answer."
-					onRetry={() => void serverQuery.refetch()}
+					onRetry={() => void serversQuery.refetch()}
 					framed
 				/>
 			) : (
@@ -326,7 +355,7 @@ export default function ServerDetailPage() {
 				viewScope={server?.view_scope}
 				hostOnly={hostOnly}
 				active={effectiveTab}
-				onChange={setActiveTab}
+				onChange={handleTabChange}
 			/>
 
 			{effectiveTab === "overview" && server ? (
@@ -369,7 +398,7 @@ export default function ServerDetailPage() {
 					}}
 					backupPending={triggerBackup.isPending}
 					onRetryBackup={(policyId) => triggerBackup.mutate(policyId)}
-					onOpenContainers={() => setActiveTab("containers")}
+					onOpenContainers={() => handleTabChange("containers")}
 					canViewContainers={showContainers}
 					canManageContainers={canManageContainers}
 					canManageApps={canManageApps}
@@ -506,9 +535,7 @@ export default function ServerDetailPage() {
 			) : null}
 
 			{effectiveTab === "network" ? (
-				!canViewProxies ? (
-					<NetworkProxyTabState variant="error" permissionDenied />
-				) : networkPending ? (
+				networkPending ? (
 					<NetworkProxyTabState variant="loading" />
 				) : networkError ? (
 					<NetworkProxyTabState

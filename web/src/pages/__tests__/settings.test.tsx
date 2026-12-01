@@ -51,5 +51,11 @@ describe("SettingsPage", () => {
 			"true",
 		);
 		expect(screen.getByTestId("agent-versions-panel")).toBeInTheDocument();
+		expect(screen.getByRole("tablist").parentElement).toHaveClass(
+			"w-full",
+			"max-w-full",
+			"overflow-x-auto",
+			"overflow-y-hidden",
+		);
 	});
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
 	Settings,
@@ -62,9 +62,15 @@ import type { BlackoutWindowRecord } from "@/types/pocketbase";
 export default function SettingsPage() {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const activeTab = searchParams.get("tab") || "system";
+	const tabsWrapRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		const activeEl = tabsWrapRef.current?.querySelector<HTMLElement>('[data-state="active"]');
+		activeEl?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+	}, [activeTab]);
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="flex min-w-0 flex-col gap-6">
 			{/* Header */}
 			<div className="flex items-center gap-2">
 				<Settings className="h-5 w-5 text-muted-foreground" />
@@ -74,38 +80,40 @@ export default function SettingsPage() {
 			<Tabs
 				value={activeTab}
 				onValueChange={(v) => setSearchParams({ tab: v }, { replace: true })}
-				className="space-y-4"
+				className="min-w-0 space-y-4"
 			>
-				<TabsList>
-					<TabsTrigger value="system" className="gap-1.5">
-						<Server className="h-4 w-4" />
-						System
-					</TabsTrigger>
-					<TabsTrigger value="retention" className="gap-1.5">
-						<Clock className="h-4 w-4" />
-						Retention
-					</TabsTrigger>
-					<TabsTrigger value="blackout" className="gap-1.5">
-						<Moon className="h-4 w-4" />
-						Blackout
-					</TabsTrigger>
-					<TabsTrigger value="profile" className="gap-1.5">
-						<User className="h-4 w-4" />
-						Profile
-					</TabsTrigger>
-					<TabsTrigger value="about" className="gap-1.5">
-						<Info className="h-4 w-4" />
-						About
-					</TabsTrigger>
-					<TabsTrigger value="registry" className="gap-1.5">
-						<KeyRound className="h-4 w-4" />
-						Registry
-					</TabsTrigger>
-					<TabsTrigger value="agents" className="gap-1.5">
-						<Download className="h-4 w-4" />
-						Agent versions
-					</TabsTrigger>
-				</TabsList>
+				<div ref={tabsWrapRef} className="w-full max-w-full overflow-x-auto overflow-y-hidden">
+					<TabsList className="flex-nowrap">
+						<TabsTrigger value="system" className="gap-1.5">
+							<Server className="h-4 w-4" />
+							System
+						</TabsTrigger>
+						<TabsTrigger value="retention" className="gap-1.5">
+							<Clock className="h-4 w-4" />
+							Retention
+						</TabsTrigger>
+						<TabsTrigger value="blackout" className="gap-1.5">
+							<Moon className="h-4 w-4" />
+							Blackout
+						</TabsTrigger>
+						<TabsTrigger value="profile" className="gap-1.5">
+							<User className="h-4 w-4" />
+							Profile
+						</TabsTrigger>
+						<TabsTrigger value="about" className="gap-1.5">
+							<Info className="h-4 w-4" />
+							About
+						</TabsTrigger>
+						<TabsTrigger value="registry" className="gap-1.5">
+							<KeyRound className="h-4 w-4" />
+							Registry
+						</TabsTrigger>
+						<TabsTrigger value="agents" className="gap-1.5">
+							<Download className="h-4 w-4" />
+							Agent versions
+						</TabsTrigger>
+					</TabsList>
+				</div>
 
 				<TabsContent value="system" className="mt-4">
 					<SystemTab />

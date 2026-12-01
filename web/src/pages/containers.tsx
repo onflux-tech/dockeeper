@@ -59,9 +59,13 @@ export default function ContainersPage() {
 	const mergedFilter = andFilters([pbOptions.filter, tagFilter]);
 	const finalOptions = { ...pbOptions, filter: mergedFilter };
 
-	const { data: containersResult, isLoading } = useCollection("containers", finalOptions);
+	const canViewContainers = useHasCapability("containers.view");
+	const { data: containersResult, isLoading } = useCollection("containers", {
+		...finalOptions,
+		enabled: canViewContainers,
+	});
 
-	useRealtime("containers");
+	useRealtime("containers", undefined, canViewContainers);
 
 	const canViewServers = useHasCapability("servers.view");
 	const { data: serversData } = useServers(canViewServers);
@@ -115,7 +119,7 @@ export default function ContainersPage() {
 				</Button>
 			</div>
 
-			<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<ServerFilterSelect
 					value={filters.custom.server ?? "all"}
 					onValueChange={(v) => setCustom("server", v)}
@@ -136,7 +140,7 @@ export default function ContainersPage() {
 						))}
 					</SelectContent>
 				</Select>
-				<div className="relative w-64">
+				<div className="relative min-w-44 flex-1 sm:w-64 sm:flex-none">
 					<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 					<Input
 						placeholder="Search containers..."

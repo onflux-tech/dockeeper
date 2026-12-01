@@ -11,7 +11,12 @@ const mocks = vi.hoisted(() => ({
 	orchestrator: "docker",
 	viewScope: "auto",
 	canViewHostApps: true,
+	isSuperuser: false,
+	settingsPending: false,
+	realtimeCalls: [] as Array<{ name: string; debounceMs?: number; enabled?: boolean }>,
+	metricsEnabledCalls: [] as Array<boolean | undefined>,
 	capabilities: [
+		"servers.view",
 		"containers.view",
 		"host.apps.view",
 		"proxies.view",
@@ -51,25 +56,28 @@ const mocks = vi.hoisted(() => ({
 	hostProcesses: [] as { id: string; pid: number; name: string }[],
 }));
 
-vi.mock("@/hooks/use-record", () => ({
-	useRecord: () => ({
-		data: {
-			id: "abc",
-			name: "srv",
-			hostname: "srv",
-			status: mocks.status,
-			last_seen: "2026-11-30T14:02:00",
-			agent_version: mocks.agentVersion,
-			agent_runtime: "host",
-			orchestrator: mocks.orchestrator,
-			view_scope: mocks.viewScope,
-			os: "linux",
-			arch: "amd64",
-			ip_address: "10.0.4.21",
-			uptime_seconds: 510 * 86_400,
-			tags: [],
-		},
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({
+		data: [
+			{
+				id: "abc",
+				name: "srv",
+				hostname: "srv",
+				status: mocks.status,
+				last_seen: "2026-11-30T14:02:00",
+				agent_version: mocks.agentVersion,
+				agent_runtime: "host",
+				orchestrator: mocks.orchestrator,
+				view_scope: mocks.viewScope,
+				os: "linux",
+				arch: "amd64",
+				ip_address: "10.0.4.21",
+				uptime_seconds: 510 * 86_400,
+				tags: [],
+			},
+		],
 		isLoading: false,
+		isPending: false,
 		refetch: vi.fn(),
 	}),
 }));
@@ -96,17 +104,22 @@ vi.mock("@/hooks/use-collection", () => ({
 }));
 
 vi.mock("@/hooks/use-realtime", () => ({
-	useRealtime: () => {},
+	useRealtime: (name: string, debounceMs?: number, enabled?: boolean) => {
+		mocks.realtimeCalls.push({ name, debounceMs, enabled });
+	},
 }));
 
 vi.mock("@/hooks/use-server-metrics", () => ({
-	useServerMetrics: () => ({
-		data: [],
-		isLoading: false,
-		isPending: false,
-		isError: false,
-		refetch: vi.fn(),
-	}),
+	useServerMetrics: (_id: string | undefined, _range: string, enabled?: boolean) => {
+		mocks.metricsEnabledCalls.push(enabled);
+		return {
+			data: [],
+			isLoading: false,
+			isPending: false,
+			isError: false,
+			refetch: vi.fn(),
+		};
+	},
 }));
 
 vi.mock("@/hooks/use-host-inventory", () => ({
@@ -184,13 +197,16 @@ vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: (cap: string) =>
 		cap === "host.apps.view" ? mocks.canViewHostApps : mocks.capabilities.includes(cap),
 	useCapabilities: () => mocks.capabilities,
-	useIsSuperuser: () => false,
+	useIsSuperuser: () => mocks.isSuperuser,
 }));
 
 vi.mock("@/hooks/use-settings", () => ({
 	useAgentUpdatePlan: () => ({ data: mocks.plan }),
 	useBlackoutWindows: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }),
-	useSettings: () => ({ data: [] }),
+	useSettings: () => ({
+		data: mocks.settingsPending ? undefined : [],
+		isPending: mocks.settingsPending,
+	}),
 	getSettingValue: () => "",
 }));
 
@@ -223,14 +239,14 @@ vi.mock("@/components/server/host-notice", () => ({ HostNotice: () => null }));
 
 import ServerDetailPage from "../server-detail";
 
-function renderPage() {
+function renderPage(initialEntry = "/servers/abc") {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
 	return render(
 		<QueryClientProvider client={queryClient}>
 			<TooltipProvider>
-				<MemoryRouter initialEntries={["/servers/abc"]}>
+				<MemoryRouter initialEntries={[initialEntry]}>
 					<Routes>
 						<Route path="/servers/:id" element={<ServerDetailPage />} />
 					</Routes>
@@ -246,7 +262,12 @@ describe("ServerDetailPage", () => {
 		mocks.agentVersion = "v0.9.0";
 		mocks.orchestrator = "docker";
 		mocks.viewScope = "auto";
+		mocks.isSuperuser = false;
+		mocks.settingsPending = false;
+		mocks.realtimeCalls = [];
+		mocks.metricsEnabledCalls = [];
 		mocks.capabilities = [
+			"servers.view",
 			"containers.view",
 			"host.apps.view",
 			"proxies.view",
@@ -421,5 +442,30 @@ describe("ServerDetailPage", () => {
 		rerender(makeUi());
 		expect(screen.getByText("Couldn't load storage")).toBeInTheDocument();
 		expect(screen.queryByText("Prune failed")).toBeNull();
+	});
+
+	it("opens the tab requested in the URL query and gates servers realtime by capability", () => {
+		mocks.capabilities = ["servers.view", "containers.view"];
+		renderPage("/servers/abc?tab=containers");
+
+		expect(screen.getByTestId("container-table")).toBeInTheDocument();
+		expect(mocks.realtimeCalls).toContainEqual({
+			name: "servers",
+			debounceMs: undefined,
+			enabled: false,
+		});
+		expect(mocks.metricsEnabledCalls).toContain(true);
+	});
+
+	it("keeps backups tab in loading state while superuser settings are pending", () => {
+		mocks.isSuperuser = true;
+		mocks.settingsPending = true;
+		mocks.backupPolicies = [];
+		mocks.backupRecords = [];
+
+		renderPage("/servers/abc?tab=backups");
+
+		expect(screen.queryByText("No backup policies")).toBeNull();
+		expect(screen.queryByText("S3 isn't configured")).toBeNull();
 	});
 });

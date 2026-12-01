@@ -98,13 +98,24 @@ describe("header", () => {
 		const { container } = renderHeader("/");
 
 		const header = container.querySelector("header");
-		expect(header).toHaveClass("grid-cols-[1fr_auto_1fr]");
+		expect(header).toHaveClass("grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]");
 
 		const columns = [...(header?.children ?? [])];
 		expect(columns).toHaveLength(3);
+		expect(columns[0]).toHaveClass("min-w-0", "overflow-hidden");
 		expect(columns[1]).toContainElement(
 			screen.getByRole("button", { name: /search or run a command/i }),
 		);
+	});
+
+	it("truncates long settings breadcrumbs inside the constrained left column", () => {
+		const { container } = renderHeader("/settings?tab=agents");
+
+		const breadcrumb = container.querySelector('nav[aria-label="breadcrumb"]');
+		const list = container.querySelector('ol[data-slot="breadcrumb-list"]');
+		expect(breadcrumb).toHaveClass("min-w-0", "overflow-hidden");
+		expect(list).toHaveClass("min-w-0", "overflow-hidden");
+		expect(screen.getByText("Agent versions")).toHaveClass("truncate");
 	});
 
 	it("keeps the mobile menu and the breadcrumb in the same cell", () => {
