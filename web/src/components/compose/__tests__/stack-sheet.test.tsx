@@ -132,7 +132,12 @@ describe("StackSheet", () => {
 		vi.clearAllMocks();
 		mockCanManage.mockReturnValue(true);
 		mockValidateMutateAsync.mockResolvedValue({ valid: true, errors: [] });
-		mockUpdateMutateAsync.mockResolvedValue({ id: "st1", server: "s1", name: "api", status: "running" });
+		mockUpdateMutateAsync.mockResolvedValue({
+			id: "st1",
+			server: "s1",
+			name: "api",
+			status: "running",
+		});
 		mockStreamComposeOp.mockResolvedValue(undefined);
 		mockUseComposeStack.mockReturnValue({
 			data: {
@@ -169,7 +174,14 @@ describe("StackSheet", () => {
 		expect(screen.getByText("Run compose down on api?")).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole("button", { name: "Run down" }));
-		await waitFor(() => expect(mockStreamComposeOp).toHaveBeenCalledWith("st1", "down", expect.any(Function), expect.any(AbortSignal)));
+		await waitFor(() =>
+			expect(mockStreamComposeOp).toHaveBeenCalledWith(
+				"st1",
+				"down",
+				expect.any(Function),
+				expect.any(AbortSignal),
+			),
+		);
 	});
 
 	it("requires confirmation before deleting stack", async () => {
@@ -203,7 +215,14 @@ describe("StackSheet", () => {
 				yaml_content: "services:\n  web:\n    image: api:2.8.2\n",
 			}),
 		);
-		await waitFor(() => expect(mockStreamComposeOp).toHaveBeenCalledWith("st1", "up", expect.any(Function), expect.any(AbortSignal)));
+		await waitFor(() =>
+			expect(mockStreamComposeOp).toHaveBeenCalledWith(
+				"st1",
+				"up",
+				expect.any(Function),
+				expect.any(AbortSignal),
+			),
+		);
 	});
 
 	it("renders Compose file read-only for imported stacks", () => {
@@ -215,7 +234,9 @@ describe("StackSheet", () => {
 		});
 		renderSheet({ selectedStack: stacks[1] });
 		fireEvent.click(screen.getByRole("tab", { name: /Compose file/i }));
-		expect(screen.getByText(/Imported from host — Up, Pull and Down use the compose file on the host/i)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Imported from host — Up, Pull and Down use the compose file on the host/i),
+		).toBeInTheDocument();
 		expect(screen.getByLabelText("Compose YAML editor")).toHaveAttribute("readonly");
 		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	});
@@ -293,5 +314,17 @@ describe("StackSheet", () => {
 		expect(screen.getByText("Deleted")).toBeInTheDocument();
 		expect(screen.getByText("legacy was deleted")).toBeInTheDocument();
 		expect(screen.getByText("Next stack")).toBeInTheDocument();
+	});
+
+	it("gates mutating controls when user lacks compose.manage", () => {
+		mockCanManage.mockReturnValue(false);
+		renderSheet();
+		expect(screen.getByRole("button", { name: /^Up$/i })).toBeDisabled();
+		expect(screen.getByRole("button", { name: /^Pull$/i })).toBeDisabled();
+		expect(screen.getByRole("button", { name: /^Down$/i })).toBeDisabled();
+		fireEvent.click(screen.getByRole("tab", { name: /Compose file/i }));
+		expect(screen.getByLabelText("Compose YAML editor")).toHaveAttribute("readonly");
+		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Save and up" })).not.toBeInTheDocument();
 	});
 });

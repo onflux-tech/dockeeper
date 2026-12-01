@@ -198,12 +198,14 @@ describe("use-compose", () => {
 		expect(valRes?.errors).toEqual([]);
 	});
 
-	it("invalidates compose and containers queries when streamComposeOp completes", async () => {
+	it("invalidates compose and containers queries when streamComposeOp completes across split chunks", async () => {
 		const encoder = new TextEncoder();
 		const stream = new ReadableStream({
 			start(controller) {
-				controller.enqueue(encoder.encode("event: output\ndata: {\"line\":\"done\"}\n\n"));
-				controller.enqueue(encoder.encode("event: done\ndata: {\"exit_code\":0}\n\n"));
+				controller.enqueue(encoder.encode("event: output\n"));
+				controller.enqueue(encoder.encode('data: {"line":"done"}\n\n'));
+				controller.enqueue(encoder.encode("event: done\n"));
+				controller.enqueue(encoder.encode('data: {"exit_code":0}\n\n'));
 				controller.close();
 			},
 		});
@@ -218,8 +220,29 @@ describe("use-compose", () => {
 		const invalidateSpy = vi.spyOn(queryClientSingleton, "invalidateQueries");
 		const events: unknown[] = [];
 		await streamComposeOp("st1", "up", (ev) => events.push(ev));
-		expect(events.length).toBeGreaterThanOrEqual(2);
+		expect(events).toEqual([{ line: "done" }, { done: true, exit_code: 0 }]);
 		expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["compose"] });
 		expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["collection", "containers"] });
+	});
+
+	it("shows error toast when validation request fails", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValueOnce({
+				ok: false,
+				status: 500,
+				statusText: "Internal Server Error",
+				json: async () => ({ error: "validator offline" }),
+			}),
+		);
+		const { result } = renderHook(() => useValidateCompose(), {
+			wrapper: wrapper(createClient()),
+		});
+		await expect(
+			act(async () => {
+				await result.current.mutateAsync("services:\n  web:\n    image: nginx");
+			}),
+		).rejects.toThrow("validator offline");
+		expect(toastMock.error).toHaveBeenCalledWith("Validation failed: validator offline");
 	});
 });

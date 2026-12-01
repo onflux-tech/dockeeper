@@ -130,6 +130,9 @@ export function useValidateCompose() {
 				errors: data.errors ?? [],
 			};
 		},
+		onError: (err) => {
+			toast.error(`Validation failed: ${err.message}`);
+		},
 	});
 }
 
@@ -316,6 +319,7 @@ export async function streamComposeOp(
 
 	const decoder = new TextDecoder();
 	let buffer = "";
+	let eventType = "";
 
 	try {
 		while (true) {
@@ -326,7 +330,6 @@ export async function streamComposeOp(
 			const lines = buffer.split("\n");
 			buffer = lines.pop() ?? "";
 
-			let eventType = "";
 			for (const line of lines) {
 				if (line.startsWith("event: ")) {
 					eventType = line.slice(7);

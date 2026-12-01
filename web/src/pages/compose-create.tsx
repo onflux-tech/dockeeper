@@ -54,10 +54,7 @@ interface ChecklistItem {
 	detail: string;
 }
 
-function buildValidationChecklist(
-	yaml: string,
-	errors: ValidationError[],
-): ChecklistItem[] {
+function buildValidationChecklist(yaml: string, errors: ValidationError[]): ChecklistItem[] {
 	const syntaxError = errors.find(
 		(e) =>
 			e.message.toLowerCase().includes("yaml") ||
@@ -71,14 +68,10 @@ function buildValidationChecklist(
 			e.message.toLowerCase().includes("services"),
 	);
 	const imageError = errors.find(
-		(e) =>
-			e.message.toLowerCase().includes("image") ||
-			e.message.toLowerCase().includes("build"),
+		(e) => e.message.toLowerCase().includes("image") || e.message.toLowerCase().includes("build"),
 	);
 	const volumeError = errors.find(
-		(e) =>
-			e.message.toLowerCase().includes("volume") ||
-			e.message.toLowerCase().includes("mount"),
+		(e) => e.message.toLowerCase().includes("volume") || e.message.toLowerCase().includes("mount"),
 	);
 
 	const hasServicesKey = /^\s*services:/m.test(yaml);
@@ -149,9 +142,13 @@ export default function ComposeCreatePage() {
 
 	const handleValidate = async () => {
 		if (!yaml.trim()) return;
-		const result = await validateMut.mutateAsync(yaml);
-		setValidationErrors(result.errors ?? []);
-		setValidationValid(result.valid);
+		try {
+			const result = await validateMut.mutateAsync(yaml);
+			setValidationErrors(result.errors ?? []);
+			setValidationValid(result.valid);
+		} catch {
+			void 0;
+		}
 	};
 
 	const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -335,9 +332,7 @@ export default function ComposeCreatePage() {
 									</div>
 								</div>
 
-								{uploadError && (
-									<p className="text-xs text-destructive">{uploadError}</p>
-								)}
+								{uploadError && <p className="text-xs text-destructive">{uploadError}</p>}
 
 								<Textarea
 									id="stack-yaml"
