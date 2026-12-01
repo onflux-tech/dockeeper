@@ -124,8 +124,7 @@ export function AppSheetOverview({
 	const cpuBuckets = bucketHostAppMetrics(metrics.points, "24h", "cpu").buckets;
 	const memBuckets = bucketHostAppMetrics(metrics.points, "24h", "memory").buckets;
 	const restartBuckets = bucketHostAppMetrics(metrics.points, "24h", "restarts").buckets;
-	const restarts24h =
-		metrics.points.length > 1 ? totalRestartDeltas(metrics.points) : app.restarts;
+	const restarts24h = metrics.points.length > 1 ? totalRestartDeltas(metrics.points) : app.restarts;
 	const latestBackup = backupRecords[0];
 	const logs = (logsData?.items ?? []).slice(0, 30).reverse();
 
@@ -173,7 +172,12 @@ export function AppSheetOverview({
 							</p>
 						</div>
 					</div>
-					<Button variant="ghost" size="sm" className="h-7 shrink-0 text-xs" onClick={onOpenMetrics}>
+					<Button
+						variant="ghost"
+						size="sm"
+						className="h-7 shrink-0 text-xs"
+						onClick={onOpenMetrics}
+					>
 						See metrics
 					</Button>
 				</div>
@@ -188,7 +192,10 @@ export function AppSheetOverview({
 						</div>
 						<div className="px-3.5 py-2.5">
 							<p className="text-[11px] text-muted-foreground">Exec</p>
-							<p className="mt-0.5 truncate font-mono text-xs text-foreground" title={app.exec_path}>
+							<p
+								className="mt-0.5 truncate font-mono text-xs text-foreground"
+								title={app.exec_path}
+							>
 								{app.exec_path || "—"}
 							</p>
 						</div>
@@ -249,7 +256,11 @@ export function AppSheetOverview({
 							onClick={handleCopyLog}
 							aria-label="Copy log path"
 						>
-							{copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
+							{copied ? (
+								<Check className="h-3.5 w-3.5 text-primary" />
+							) : (
+								<Copy className="h-3.5 w-3.5" />
+							)}
 						</Button>
 					) : null}
 				</div>
@@ -354,8 +365,8 @@ export function AppSheetOverview({
 							</div>
 						</div>
 						<p className="text-[11px] text-muted-foreground">
-							Fails after {healthCheck.failure_threshold} checks in a row · raises Host App Degraded ·
-							auto-restart is for containers only
+							Fails after {healthCheck.failure_threshold} checks in a row · raises Host App Degraded
+							· auto-restart is for containers only
 						</p>
 					</div>
 				) : (
@@ -444,8 +455,10 @@ export function AppSheetOverview({
 					<div className="mt-2.5 space-y-2 text-xs">
 						<p className="font-mono text-muted-foreground">
 							{backupPolicy.paths?.join(", ") || "—"}
-							{backupPolicy.exclude?.length ? ` · excludes ${backupPolicy.exclude.join(", ")}` : ""} ·{" "}
-							{formatBackupScheduleShort(backupPolicy.schedule)} · keeps{" "}
+							{backupPolicy.exclude?.length
+								? ` · excludes ${backupPolicy.exclude.join(", ")}`
+								: ""}{" "}
+							· {formatBackupScheduleShort(backupPolicy.schedule)} · keeps{" "}
 							{backupPolicy.retention_days} days · s3://{backupPolicy.s3_bucket}/
 							{backupPolicy.s3_prefix}
 						</p>

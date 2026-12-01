@@ -192,11 +192,7 @@ function HealthCheckCard({
 								}
 								className={cn(
 									"h-full flex-1 rounded-[2px]",
-									!entry
-										? "bg-secondary/40"
-										: entry.success
-											? "bg-primary/80"
-											: "bg-destructive",
+									!entry ? "bg-secondary/40" : entry.success ? "bg-primary/80" : "bg-destructive",
 								)}
 							/>
 						);
@@ -207,8 +203,8 @@ function HealthCheckCard({
 					<GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0" />
 					<span>
 						Unhealthy after {check.failure_threshold} failures in a row, healthy again after{" "}
-						{check.success_threshold} {check.success_threshold === 1 ? "success" : "successes"}. Each
-						change raises Host App Degraded or Host App Recovered for alert rules.
+						{check.success_threshold} {check.success_threshold === 1 ? "success" : "successes"}.
+						Each change raises Host App Degraded or Host App Recovered for alert rules.
 					</span>
 				</div>
 
@@ -257,10 +253,7 @@ function HealthCheckCard({
 								</TableRow>
 							) : (
 								visibleLogs.map((log) => (
-									<TableRow
-										key={log.id}
-										className={!log.success ? "bg-destructive/5" : undefined}
-									>
+									<TableRow key={log.id} className={!log.success ? "bg-destructive/5" : undefined}>
 										<TableCell className="font-mono text-xs text-muted-foreground">
 											{formatClock(log.checked_at)}
 										</TableCell>
@@ -280,9 +273,7 @@ function HealthCheckCard({
 										<TableCell className="font-mono text-xs">
 											{log.status_code > 0 ? log.status_code : "—"}
 										</TableCell>
-										<TableCell className="font-mono text-xs">
-											{log.response_time_ms} ms
-										</TableCell>
+										<TableCell className="font-mono text-xs">{log.response_time_ms} ms</TableCell>
 										<TableCell className="font-mono text-xs text-muted-foreground">
 											{log.error || "—"}
 										</TableCell>

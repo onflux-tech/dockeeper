@@ -14,7 +14,14 @@ import type {
 const mockHostAction = vi.fn();
 const mockTriggerBackup = vi.fn();
 const mockTriggerHealthCheck = vi.fn();
-let mockCaps = new Set(["host.apps.view", "host.apps.manage", "health.view", "health.manage", "backups.view", "backups.manage"]);
+let mockCaps = new Set([
+	"host.apps.view",
+	"host.apps.manage",
+	"health.view",
+	"health.manage",
+	"backups.view",
+	"backups.manage",
+]);
 
 vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: (cap: string) => mockCaps.has(cap),

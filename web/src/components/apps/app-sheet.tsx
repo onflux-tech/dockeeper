@@ -174,13 +174,14 @@ export function AppSheet({
 	const uptimeLabel = activeApp.uptime_seconds > 0 ? formatUptime(activeApp.uptime_seconds) : "";
 	const headerSubtitle = appHeaderSubtitle(activeApp, uptimeLabel);
 
-	const tabs: { key: AppSheetTab; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
-		{ key: "overview", label: "Overview", icon: LayoutDashboard },
-		{ key: "processes", label: "Processes", icon: Activity, count: activeApp.pids?.length ?? 0 },
-		{ key: "metrics", label: "Metrics", icon: ChartColumn },
-		{ key: "health", label: "Health", icon: HeartPulse, count: appChecks.length },
-		{ key: "backups", label: "Backups", icon: Archive, count: appPolicies.length },
-	];
+	const tabs: { key: AppSheetTab; label: string; icon: typeof LayoutDashboard; count?: number }[] =
+		[
+			{ key: "overview", label: "Overview", icon: LayoutDashboard },
+			{ key: "processes", label: "Processes", icon: Activity, count: activeApp.pids?.length ?? 0 },
+			{ key: "metrics", label: "Metrics", icon: ChartColumn },
+			{ key: "health", label: "Health", icon: HeartPulse, count: appChecks.length },
+			{ key: "backups", label: "Backups", icon: Archive, count: appPolicies.length },
+		];
 
 	return (
 		<>
@@ -435,9 +436,7 @@ export function AppSheet({
 								<div className="flex items-start gap-2.5">
 									<TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
 									<div>
-										<p className="font-semibold text-foreground">
-											{activeApp.name} was removed
-										</p>
+										<p className="font-semibold text-foreground">{activeApp.name} was removed</p>
 										<p className="text-muted-foreground">
 											It was removed from {serverName} while this sheet was open. Nothing here can
 											be changed anymore.
@@ -450,7 +449,12 @@ export function AppSheet({
 											Next app
 										</Button>
 									) : null}
-									<Button type="button" size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										onClick={() => onOpenChange(false)}
+									>
 										Close
 									</Button>
 								</div>

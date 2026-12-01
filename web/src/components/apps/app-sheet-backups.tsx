@@ -324,8 +324,7 @@ export function AppSheetBackups({
 				<ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
 				<p>
 					Restore stops {app.name}, keeps a safety copy of the current files, extracts the archive
-					over the paths and starts the app again. If extraction fails, the safety copy is put
-					back.
+					over the paths and starts the app again. If extraction fails, the safety copy is put back.
 				</p>
 			</div>
 		</div>

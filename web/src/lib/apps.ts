@@ -56,7 +56,10 @@ export function appHeaderSubtitle(app: HostAppRecord, uptimeLabel: string): stri
 	return parts.join(" · ");
 }
 
-export function formatAppPorts(ports: number[] | undefined, maxInline = 1): {
+export function formatAppPorts(
+	ports: number[] | undefined,
+	maxInline = 1,
+): {
 	primary: string;
 	extra: number;
 	all: string[];
@@ -172,10 +175,7 @@ export function bucketHostAppMetrics(
 		const normalized = pt.timestamp.includes(" ") ? pt.timestamp.replace(" ", "T") : pt.timestamp;
 		const ts = new Date(normalized).getTime();
 		if (Number.isNaN(ts)) continue;
-		const idx = Math.min(
-			APP_METRIC_SLOTS - 1,
-			Math.max(0, Math.floor((ts - startMs) / slotMs)),
-		);
+		const idx = Math.min(APP_METRIC_SLOTS - 1, Math.max(0, Math.floor((ts - startMs) / slotMs)));
 		const slot = slotValues[idx];
 		slot.hasData = true;
 		slot.timestamp = pt.timestamp;
