@@ -12,6 +12,7 @@ import type { ContainerRecord } from "@/types/pocketbase";
 interface ResourceEditorProps {
 	container: ContainerRecord | undefined;
 	isLoading: boolean;
+	readOnly?: boolean;
 }
 
 interface ResourceLimits {
@@ -59,7 +60,7 @@ function bytesToMb(bytes: number): number {
 	return Math.round(bytes / (1024 * 1024));
 }
 
-export function ResourceEditor({ container, isLoading }: ResourceEditorProps) {
+export function ResourceEditor({ container, isLoading, readOnly = false }: ResourceEditorProps) {
 	const [cpu, setCpu] = useState(0);
 	const [memMb, setMemMb] = useState(0);
 	const [pids, setPids] = useState(0);
@@ -134,7 +135,7 @@ export function ResourceEditor({ container, isLoading }: ResourceEditorProps) {
 		}
 	}, [container, cpu, memMb, pids, willRestart]);
 
-	if (isLoading || !container) {
+	if (isLoading) {
 		return (
 			<Card>
 				<CardHeader>
@@ -152,18 +153,43 @@ export function ResourceEditor({ container, isLoading }: ResourceEditorProps) {
 		);
 	}
 
+	if (!container) {
+		return (
+			<Card>
+				<CardContent className="py-8 text-center text-sm text-muted-foreground">
+					Resource limits unavailable.
+				</CardContent>
+			</Card>
+		);
+	}
+
+	const handleDiscard = () => {
+		if (!currentLimits) return;
+		setCpu(currentLimits.cpu_limit);
+		setMemMb(bytesToMb(currentLimits.mem_limit));
+		setPids(currentLimits.pids_limit);
+		setDirty(false);
+	};
+
 	return (
 		<Card>
-			<CardHeader className="flex flex-row items-center justify-between">
+			<CardHeader className="flex flex-row items-center justify-between gap-2">
 				<CardTitle className="text-sm">Resource Limits</CardTitle>
-				<Button size="sm" onClick={handleSave} disabled={!dirty || saving}>
-					{willRestart ? (
-						<RotateCw className="mr-1.5 h-3.5 w-3.5" />
-					) : (
-						<Save className="mr-1.5 h-3.5 w-3.5" />
+				<div className="flex items-center gap-2">
+					{dirty && (
+						<Button size="sm" variant="outline" onClick={handleDiscard} disabled={saving || readOnly}>
+							Discard
+						</Button>
 					)}
-					{saving ? "Applying..." : "Apply"}
-				</Button>
+					<Button size="sm" onClick={handleSave} disabled={readOnly || !dirty || saving}>
+						{willRestart ? (
+							<RotateCw className="mr-1.5 h-3.5 w-3.5" />
+						) : (
+							<Save className="mr-1.5 h-3.5 w-3.5" />
+						)}
+						{saving ? "Saving..." : "Save limits"}
+					</Button>
+				</div>
 			</CardHeader>
 			<CardContent className="space-y-6">
 				{/* CPU Limit */}
@@ -276,7 +302,13 @@ export function ResourceEditor({ container, isLoading }: ResourceEditorProps) {
 				</div>
 
 				<p className="text-xs text-muted-foreground">
-					Set to 0 to remove the limit. Positive values are applied live via Docker hot-update.
+					Limits apply live through docker update. Putting CPU or memory back to no limit needs a
+					brief restart of <span className="font-mono">{container.name}</span>.
+					{dirty && !willRestart && (
+						<span className="mt-1 block font-medium text-foreground">
+							Applies live. {container.name} keeps running.
+						</span>
+					)}
 					{willRestart && (
 						<span className="mt-1 block font-medium text-yellow-600 dark:text-yellow-400">
 							Resetting CPU or Memory to unlimited requires a brief container restart.

@@ -48,10 +48,12 @@ import {
 } from "@/components/cascade-delete-dialog";
 import { useRecord } from "@/hooks/use-record";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useContainerMetrics } from "@/hooks/use-container-metrics";
+import { useHasCapability } from "@/hooks/use-permissions";
+import { useContainerMetrics, type ContainerMetricRange } from "@/hooks/use-container-metrics";
 import { useContainerActions } from "@/hooks/use-container-actions";
 import { useRemoveContainerWithCascade } from "@/hooks/use-container-actions";
 import { useDesiredState } from "@/hooks/use-desired-state";
+import { QueryState } from "@/components/ui/query-state";
 import { ContainerInfo } from "@/components/container/container-info";
 import { ContainerMetrics } from "@/components/container/container-metrics";
 import { LogViewer } from "@/components/container/log-viewer";
@@ -69,9 +71,11 @@ const statusVariantMap: Record<string, "default" | "secondary" | "destructive"> 
 export default function ContainerDetailPage() {
 	const { id } = useParams();
 	const navigate = useNavigate();
+	const canManageContainers = useHasCapability("containers.manage");
+	const [metricRange, setMetricRange] = useState<ContainerMetricRange>("1h");
 
-	const { data: container, isLoading } = useRecord("containers", id);
-	const { data: metricsData, isLoading: loadingMetrics } = useContainerMetrics(id);
+	const { data: container, isLoading, isError, refetch } = useRecord("containers", id);
+	const { data: metricsData, isLoading: loadingMetrics } = useContainerMetrics(id, metricRange);
 
 	useRealtime("containers");
 	useRealtime("container_metrics_raw");
@@ -114,8 +118,13 @@ export default function ContainerDetailPage() {
 							</Badge>
 						)}
 
-						{/* Tags */}
-						{id && container && <TagSelector resourceType="container" resourceId={id} />}
+						{id && container && (
+							<TagSelector
+								resourceType="container"
+								resourceId={id}
+								resourceName={container.name}
+							/>
+						)}
 
 						{/* Desired State Drift Warning */}
 						{container?.desired_state &&
@@ -129,7 +138,7 @@ export default function ContainerDetailPage() {
 							)}
 
 						{/* Actions */}
-						{id && container && (
+						{id && container && canManageContainers && (
 							<div className="ml-auto flex items-center gap-2">
 								{/* Desired State */}
 								<Select
@@ -211,36 +220,58 @@ export default function ContainerDetailPage() {
 				)}
 			</div>
 
-			{/* Tabs */}
-			<Tabs defaultValue="info">
-				<TabsList>
-					<TabsTrigger value="info">Info</TabsTrigger>
-					<TabsTrigger value="metrics">Metrics</TabsTrigger>
-					<TabsTrigger value="resources">Resources</TabsTrigger>
-					<TabsTrigger value="env">Environment</TabsTrigger>
-					<TabsTrigger value="logs">Logs</TabsTrigger>
-				</TabsList>
+			{!isLoading && (isError || !container) ? (
+				<QueryState
+					variant="error"
+					title="Couldn't load container"
+					description="This container wasn't found or the manager didn't answer."
+					onRetry={() => void refetch()}
+					framed
+				/>
+			) : (
+				<Tabs defaultValue="info">
+					<TabsList>
+						<TabsTrigger value="info">Info</TabsTrigger>
+						<TabsTrigger value="metrics">Metrics</TabsTrigger>
+						<TabsTrigger value="resources">Resources</TabsTrigger>
+						<TabsTrigger value="env">Environment</TabsTrigger>
+						<TabsTrigger value="logs">Logs</TabsTrigger>
+					</TabsList>
 
-				<TabsContent value="info" className="mt-4">
-					<ContainerInfo container={container} isLoading={isLoading} />
-				</TabsContent>
+					<TabsContent value="info" className="mt-4">
+						<ContainerInfo container={container} isLoading={isLoading} />
+					</TabsContent>
 
-				<TabsContent value="metrics" className="mt-4">
-					<ContainerMetrics data={metrics} isLoading={loadingMetrics} />
-				</TabsContent>
+					<TabsContent value="metrics" className="mt-4">
+						<ContainerMetrics
+							data={metrics}
+							isLoading={loadingMetrics}
+							range={metricRange}
+							onRangeChange={setMetricRange}
+						/>
+					</TabsContent>
 
-				<TabsContent value="resources" className="mt-4">
-					<ResourceEditor container={container} isLoading={isLoading} />
-				</TabsContent>
+					<TabsContent value="resources" className="mt-4">
+						<ResourceEditor
+							container={container}
+							isLoading={isLoading}
+							readOnly={!canManageContainers}
+						/>
+					</TabsContent>
 
-				<TabsContent value="env" className="mt-4">
-					<EnvEditor container={container} isLoading={isLoading} />
-				</TabsContent>
+					<TabsContent value="env" className="mt-4">
+						<EnvEditor
+							container={container}
+							isLoading={isLoading}
+							readOnly={!canManageContainers}
+						/>
+					</TabsContent>
 
-				<TabsContent value="logs" className="mt-4">
-					{id && <LogViewer containerId={id} containerName={container?.name} />}
-				</TabsContent>
-			</Tabs>
+					<TabsContent value="logs" className="mt-4">
+						{id && <LogViewer containerId={id} containerName={container?.name} />}
+					</TabsContent>
+				</Tabs>
+			)}
 
 			{/* Remove confirmation */}
 			{id && (

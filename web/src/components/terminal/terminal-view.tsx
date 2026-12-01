@@ -1,5 +1,5 @@
-import { useRef } from "react";
-import { Search, ChevronUp, ChevronDown, X, Circle } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Search, ChevronUp, ChevronDown, X, Circle, Eraser } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -11,9 +11,10 @@ interface TerminalViewProps {
 	containerId: string;
 	cmd?: string;
 	active?: boolean;
+	footerNote?: string;
 }
 
-export function TerminalView({ containerId, cmd, active = true }: TerminalViewProps) {
+export function TerminalView({ containerId, cmd, active = true, footerNote }: TerminalViewProps) {
 	const {
 		containerRef,
 		connected,
@@ -23,9 +24,27 @@ export function TerminalView({ containerId, cmd, active = true }: TerminalViewPr
 		toggleSearch,
 		findNext,
 		findPrevious,
+		clear,
 	} = useTerminal(containerId, { cmd });
 
 	const searchInputRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		if (!active) return;
+		function onKeyDown(e: KeyboardEvent) {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+				e.preventDefault();
+				if (!searchVisible) {
+					toggleSearch();
+					setTimeout(() => searchInputRef.current?.focus(), 50);
+				} else {
+					searchInputRef.current?.focus();
+				}
+			}
+		}
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [active, searchVisible, toggleSearch]);
 
 	const handleSearchKeyDown = (e: React.KeyboardEvent) => {
 		if (e.key === "Enter") {
@@ -90,8 +109,8 @@ export function TerminalView({ containerId, cmd, active = true }: TerminalViewPr
 					{!searchVisible && (
 						<Button
 							variant="ghost"
-							size="icon"
-							className="h-7 w-7"
+							size="sm"
+							className="h-7 gap-1 px-2 text-xs"
 							onClick={() => {
 								toggleSearch();
 								setTimeout(() => searchInputRef.current?.focus(), 50);
@@ -99,13 +118,29 @@ export function TerminalView({ containerId, cmd, active = true }: TerminalViewPr
 							title="Search (Ctrl+F)"
 						>
 							<Search className="h-3.5 w-3.5" />
+							<span className="hidden sm:inline">Ctrl F</span>
 						</Button>
 					)}
+					<Button
+						variant="ghost"
+						size="sm"
+						className="h-7 gap-1 px-2 text-xs"
+						onClick={clear}
+						title="Clear terminal"
+					>
+						<Eraser className="h-3.5 w-3.5" />
+						Clear
+					</Button>
 				</div>
 			</div>
 
-			{/* Terminal */}
 			<div ref={containerRef} className="flex-1 min-h-0 bg-[#0a0a0a] p-1" />
+
+			{footerNote && (
+				<div className="border-t bg-card px-3 py-1.5 text-[11px] text-muted-foreground">
+					{footerNote}
+				</div>
+			)}
 		</div>
 	);
 }

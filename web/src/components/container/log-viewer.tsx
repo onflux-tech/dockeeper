@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Download, Trash2, Circle, ArrowDown, ArrowUp, Clock, Regex } from "lucide-react";
+import { Search, Download, Trash2, Circle, ArrowDown, ArrowUp, Clock, Regex, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +23,16 @@ interface LogViewerProps {
 
 type TimeMode = "off" | "time" | "full";
 type LogLevel = "debug" | "info" | "warn" | "error" | "fatal" | "unknown";
+type StreamFilter = "all" | "stdout" | "stderr";
 
 const TAIL_OPTIONS = [50, 100, 500, 1000, 5000] as const;
+const SINCE_OPTIONS = [
+	{ value: "all", label: "Any time", short: "Any time" },
+	{ value: "5m", label: "Last 5 minutes", short: "5m" },
+	{ value: "15m", label: "Last 15 minutes", short: "15m" },
+	{ value: "1h", label: "Last hour", short: "1h" },
+	{ value: "6h", label: "Last 6 hours", short: "6h" },
+] as const;
 const LS_TIME_MODE_KEY = "dk-log-time-mode";
 
 // ── Log level detection ──────────────────────────────────────────────────────
@@ -166,6 +174,8 @@ function LogLine({
 
 export function LogViewer({ containerId, containerName }: LogViewerProps) {
 	const [tail, setTail] = useState<number>(100);
+	const [since, setSince] = useState<string>("all");
+	const [streamFilter, setStreamFilter] = useState<StreamFilter>("all");
 	const [timeMode, setTimeMode] = useState<TimeMode>(() => {
 		return (localStorage.getItem(LS_TIME_MODE_KEY) as TimeMode) || "time";
 	});
@@ -178,6 +188,7 @@ export function LogViewer({ containerId, containerName }: LogViewerProps) {
 		{
 			follow: true,
 			tail,
+			since: since === "all" ? "" : since,
 			maxLines: Math.max(tail, 5000),
 		},
 	);
@@ -200,9 +211,11 @@ export function LogViewer({ containerId, containerName }: LogViewerProps) {
 	const searchPattern = useMemo(() => parseSearchPattern(search), [search]);
 
 	const filtered = useMemo(() => {
-		const result = search ? lines.filter((l) => searchPattern.test(l.message)) : lines;
+		const byStream =
+			streamFilter === "all" ? lines : lines.filter((l) => l.stream === streamFilter);
+		const result = search ? byStream.filter((l) => searchPattern.test(l.message)) : byStream;
 		return newestFirst ? [...result].reverse() : result;
-	}, [lines, search, searchPattern, newestFirst]);
+	}, [lines, streamFilter, search, searchPattern, newestFirst]);
 
 	// Auto-scroll.
 	useEffect(() => {
@@ -266,9 +279,39 @@ export function LogViewer({ containerId, containerName }: LogViewerProps) {
 					{connected ? "Live" : "Disconnected"}
 				</Badge>
 
-				{/* Tail selector */}
+				<div className="inline-flex items-center rounded-md border bg-background p-0.5">
+					{(["all", "stdout", "stderr"] as const).map((stream) => (
+						<button
+							key={stream}
+							type="button"
+							onClick={() => setStreamFilter(stream)}
+							className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+								streamFilter === stream
+									? "bg-secondary text-foreground"
+									: "text-muted-foreground hover:text-foreground"
+							}`}
+						>
+							{stream === "all" ? "All" : stream}
+						</button>
+					))}
+				</div>
+
+				<Select value={since} onValueChange={setSince}>
+					<SelectTrigger size="sm" className="w-32 text-xs" aria-label="Since">
+						<History className="mr-1 h-3 w-3 text-muted-foreground" />
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{SINCE_OPTIONS.map((opt) => (
+							<SelectItem key={opt.value} value={opt.value} className="text-xs">
+								{opt.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+
 				<Select value={String(tail)} onValueChange={(v) => setTail(Number(v))}>
-					<SelectTrigger size="sm" className="w-24 text-xs">
+					<SelectTrigger size="sm" className="w-24 text-xs" aria-label="Tail">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -385,8 +428,19 @@ export function LogViewer({ containerId, containerName }: LogViewerProps) {
 				className="flex-1 min-h-0 overflow-auto font-mono text-xs"
 			>
 				{filtered.length === 0 ? (
-					<div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-						{lines.length === 0 ? "Waiting for logs..." : "No matching log lines"}
+					<div className="flex flex-col items-center justify-center gap-1 h-full text-sm text-muted-foreground">
+						{lines.length === 0 ? (
+							<>
+								<span>Waiting for logs...</span>
+								{since !== "all" && (
+									<span className="text-xs">
+										Nothing written in the last {since}. Widen Since to look further back.
+									</span>
+								)}
+							</>
+						) : (
+							<span>No matching log lines</span>
+						)}
 					</div>
 				) : (
 					filtered.map((entry, i) => (
