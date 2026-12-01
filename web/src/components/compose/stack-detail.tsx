@@ -35,6 +35,7 @@ import {
 } from "@/hooks/use-compose";
 import { useCollection } from "@/hooks/use-collection";
 import { MultiLogViewer } from "@/components/multi-log-viewer";
+import { StackDownConfirmDialog } from "@/components/compose/stack-sheet";
 import type { ComposeStackRecord, ContainerRecord } from "@/types/pocketbase";
 
 interface StackDetailProps {
@@ -52,6 +53,7 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 	const [yaml, setYaml] = useState(stack.yaml_content);
 	const [logs, setLogs] = useState<string[]>([]);
 	const [opRunning, setOpRunning] = useState(false);
+	const [downOpen, setDownOpen] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
 	const [validationValid, setValidationValid] = useState<boolean | null>(null);
@@ -201,7 +203,7 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 						<Play className="mr-1.5 h-3.5 w-3.5" />
 						Up
 					</Button>
-					<Button variant="outline" size="sm" onClick={() => runOp("down")} disabled={opRunning}>
+					<Button variant="outline" size="sm" onClick={() => setDownOpen(true)} disabled={opRunning}>
 						<Square className="mr-1.5 h-3.5 w-3.5" />
 						Down
 					</Button>
@@ -302,7 +304,18 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 				<MultiLogViewer containerIds={stackContainerIds} onClose={() => setShowMultiLog(false)} />
 			)}
 
-			{/* Delete Confirmation */}
+			<StackDownConfirmDialog
+				open={downOpen}
+				onOpenChange={setDownOpen}
+				stackName={stack.name}
+				serverName={stack.server}
+				servicesCount={stack.services_count}
+				onConfirm={() => {
+					setDownOpen(false);
+					void runOp("down");
+				}}
+			/>
+
 			<AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
