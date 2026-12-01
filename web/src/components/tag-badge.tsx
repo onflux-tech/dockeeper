@@ -5,14 +5,29 @@ interface TagBadgeProps {
 	name: string;
 	color?: string;
 	onRemove?: () => void;
+	onClick?: () => void;
 	className?: string;
 }
 
-export function TagBadge({ name, color = "#6b7280", onRemove, className }: TagBadgeProps) {
+export function TagBadge({ name, color = "#6b7280", onRemove, onClick, className }: TagBadgeProps) {
 	return (
 		<span
+			role={onClick ? "button" : undefined}
+			tabIndex={onClick ? 0 : undefined}
+			onClick={onClick}
+			onKeyDown={
+				onClick
+					? (e) => {
+							if (e.key === "Enter" || e.key === " ") {
+								e.preventDefault();
+								onClick();
+							}
+						}
+					: undefined
+			}
 			className={cn(
 				"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+				onClick && "cursor-pointer hover:opacity-85",
 				className,
 			)}
 			style={{

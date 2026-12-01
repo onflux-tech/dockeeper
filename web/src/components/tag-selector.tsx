@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Lock, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useHasCapability } from "@/hooks/use-permissions";
 import { useTagNames, useApplyTag, useRemoveTag, useTags } from "@/hooks/use-tags";
 import { TagBadge } from "./tag-badge";
 import type { Tag } from "@/hooks/use-tags";
@@ -24,17 +27,29 @@ const TAG_COLORS = [
 interface TagSelectorProps {
 	resourceType: "container" | "server";
 	resourceId: string;
+	resourceName?: string;
+	readOnly?: boolean;
+	onTagClick?: (name: string) => void;
 }
 
-export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
+export function TagSelector({
+	resourceType,
+	resourceId,
+	resourceName,
+	readOnly = false,
+	onTagClick,
+}: TagSelectorProps) {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [newColor, setNewColor] = useState(TAG_COLORS[0]);
 
+	const canManageTags = useHasCapability("tags.manage");
+	const isReadOnly = readOnly || !canManageTags;
+
 	const { data: tagNamesData } = useTagNames(resourceType);
 	const { data: tagsData } = useTags(resourceType);
 	const applyTag = useApplyTag();
-	const removeTag = useRemoveTag();
+	const removeTag = useRemoveTag({ silent: true });
 
 	const tagNames = tagNamesData?.items ?? [];
 	const allTags = tagsData?.items ?? [];
@@ -68,7 +83,25 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 	}
 
 	function handleRemove(tag: Tag) {
-		removeTag.mutate(tag.id);
+		removeTag.mutate(tag.id, {
+			onSuccess: () => {
+				toast.success(
+					resourceName ? `Removed ${tag.name} from ${resourceName}` : `Removed ${tag.name}`,
+					{
+						action: {
+							label: "Undo",
+							onClick: () =>
+								applyTag.mutate({
+									name: tag.name,
+									color: tag.color,
+									resource_type: resourceType,
+									resource_id: resourceId,
+								}),
+						},
+					},
+				);
+			},
+		});
 	}
 
 	return (
@@ -78,11 +111,22 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 					key={tag.id}
 					name={tag.name}
 					color={tag.color}
-					onRemove={() => handleRemove(tag)}
+					onClick={onTagClick ? () => onTagClick(tag.name) : undefined}
+					onRemove={isReadOnly ? undefined : () => handleRemove(tag)}
 				/>
 			))}
 
-			<Popover open={open} onOpenChange={setOpen}>
+			{isReadOnly ? (
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<span className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground">
+							<Lock className="h-3 w-3" />
+						</span>
+					</TooltipTrigger>
+					<TooltipContent>Needs tags.manage</TooltipContent>
+				</Tooltip>
+			) : (
+				<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger asChild>
 					<Button
 						variant="ghost"
@@ -106,7 +150,9 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 						{appliedMatch && (
 							<p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
 								<Check className="h-3 w-3" />
-								Already applied.
+								{resourceName
+									? `${appliedMatch.name} is already on ${resourceName}`
+									: "Already applied."}
 							</p>
 						)}
 
@@ -158,6 +204,7 @@ export function TagSelector({ resourceType, resourceId }: TagSelectorProps) {
 					)}
 				</PopoverContent>
 			</Popover>
+			)}
 		</div>
 	);
 }
