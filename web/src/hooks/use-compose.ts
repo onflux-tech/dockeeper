@@ -1,8 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
-
-// ── Validation ──────────────────────────────────────
+import queryClientSingleton from "@/lib/query-client";
 
 export interface ValidationError {
 	line: number;
@@ -11,9 +10,99 @@ export interface ValidationError {
 	field: string;
 }
 
-interface ValidateResult {
+export interface ValidateResult {
 	valid: boolean;
 	errors: ValidationError[];
+}
+
+export interface ComposeStackSummary {
+	id: string;
+	server: string;
+	name: string;
+	status: "running" | "stopped" | "partial";
+	source: "managed" | "imported";
+	services_count: number;
+	deployed_at: string;
+	created: string;
+}
+
+export interface ComposeStackDetail extends ComposeStackSummary {
+	yaml_content: string;
+	updated: string;
+}
+
+export interface StackImportResult {
+	id?: string;
+	name: string;
+	status: "imported" | "skipped" | "failed";
+	services_count: number;
+	services: string[];
+	error?: string;
+}
+
+interface RawStackImportResult {
+	id?: string;
+	name: string;
+	status: "imported" | "skipped" | "failed";
+	services_count: number;
+	services: string[] | null;
+	error?: string;
+}
+
+interface RawImportResult {
+	imported: RawStackImportResult[] | null;
+	results?: RawStackImportResult[] | null;
+}
+
+export interface ImportResult {
+	imported: StackImportResult[];
+	results: StackImportResult[];
+}
+
+function normalizeImportEntry(entry: RawStackImportResult): StackImportResult {
+	return {
+		...entry,
+		services: entry.services ?? [],
+	};
+}
+
+export function useComposeStacks(serverId?: string) {
+	return useQuery<ComposeStackSummary[]>({
+		queryKey: ["compose", "stacks", serverId ?? "all"],
+		queryFn: async () => {
+			const token = getAccessToken();
+			const url = serverId
+				? `/api/dk/compose?server_id=${encodeURIComponent(serverId)}`
+				: "/api/dk/compose";
+			const res = await fetch(url, {
+				headers: token ? { Authorization: token } : {},
+			});
+			if (!res.ok) {
+				const body = await res.json().catch(() => ({ error: res.statusText }));
+				throw new Error(body.error || "Failed to load stacks");
+			}
+			const data = (await res.json()) as ComposeStackSummary[] | null;
+			return data ?? [];
+		},
+	});
+}
+
+export function useComposeStack(stackId?: string) {
+	return useQuery<ComposeStackDetail>({
+		queryKey: ["compose", "stack", stackId ?? ""],
+		enabled: !!stackId,
+		queryFn: async () => {
+			const token = getAccessToken();
+			const res = await fetch(`/api/dk/compose/${stackId}`, {
+				headers: token ? { Authorization: token } : {},
+			});
+			if (!res.ok) {
+				const body = await res.json().catch(() => ({ error: res.statusText }));
+				throw new Error(body.error || "Failed to load stack");
+			}
+			return res.json();
+		},
+	});
 }
 
 export function useValidateCompose() {
@@ -32,22 +121,16 @@ export function useValidateCompose() {
 				const body = await res.json().catch(() => ({ error: res.statusText }));
 				throw new Error(body.error || "Validation failed");
 			}
-			return res.json();
+			const data = (await res.json()) as {
+				valid: boolean;
+				errors: ValidationError[] | null;
+			};
+			return {
+				valid: data.valid,
+				errors: data.errors ?? [],
+			};
 		},
 	});
-}
-
-// ── Stack Import ────────────────────────────────────
-
-interface ImportedStack {
-	id: string;
-	name: string;
-	services_count: number;
-	services: string[];
-}
-
-interface ImportResult {
-	imported: ImportedStack[];
 }
 
 export function useImportStacks() {
@@ -64,21 +147,41 @@ export function useImportStacks() {
 				const body = await res.json().catch(() => ({ error: res.statusText }));
 				throw new Error(body.error || "Import failed");
 			}
-			return res.json();
+			const raw = (await res.json()) as RawImportResult;
+			const imported = (raw.imported ?? []).map(normalizeImportEntry);
+			const results = (raw.results ?? raw.imported ?? []).map(normalizeImportEntry);
+			return { imported, results };
 		},
 		onSuccess: (data) => {
+			void queryClient.invalidateQueries({ queryKey: ["compose"] });
 			void queryClient.invalidateQueries({ queryKey: ["collection", "compose_stacks"] });
 			void queryClient.invalidateQueries({ queryKey: ["collection", "containers"] });
-			const count = data.imported?.length ?? 0;
-			toast.success(`Imported ${count} stack${count !== 1 ? "s" : ""}`);
+
+			if (data.results.length === 0) {
+				toast.info("No compose stacks found on host");
+				return;
+			}
+
+			const importedCount = data.results.filter((r) => r.status === "imported").length;
+			const skippedCount = data.results.filter((r) => r.status === "skipped").length;
+			const failedCount = data.results.filter((r) => r.status === "failed").length;
+
+			const parts: string[] = [];
+			if (importedCount > 0) parts.push(`Imported ${importedCount}`);
+			if (skippedCount > 0) parts.push(`Skipped ${skippedCount}`);
+			if (failedCount > 0) parts.push(`Failed ${failedCount}`);
+
+			if (failedCount > 0 && importedCount === 0) {
+				toast.error(parts.join(" · "));
+			} else {
+				toast.success(parts.join(" · "));
+			}
 		},
 		onError: (err) => {
 			toast.error(`Import failed: ${err.message}`);
 		},
 	});
 }
-
-// ── Stack CRUD ──────────────────────────────────────
 
 interface CreateStackInput {
 	server_id: string;
@@ -114,6 +217,7 @@ export function useCreateStack() {
 			return res.json();
 		},
 		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["compose"] });
 			void queryClient.invalidateQueries({ queryKey: ["collection", "compose_stacks"] });
 			toast.success("Stack created");
 		},
@@ -144,6 +248,7 @@ export function useUpdateStack() {
 			return res.json();
 		},
 		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["compose"] });
 			void queryClient.invalidateQueries({ queryKey: ["collection", "compose_stacks"] });
 			toast.success("Stack updated");
 		},
@@ -170,7 +275,9 @@ export function useDeleteStack() {
 			return res.json();
 		},
 		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["compose"] });
 			void queryClient.invalidateQueries({ queryKey: ["collection", "compose_stacks"] });
+			void queryClient.invalidateQueries({ queryKey: ["collection", "containers"] });
 			toast.success("Stack deleted");
 		},
 		onError: (err) => {
@@ -178,8 +285,6 @@ export function useDeleteStack() {
 		},
 	});
 }
-
-// ── Compose SSE Operations ──────────────────────────
 
 export interface ComposeOutputEvent {
 	line?: string;
@@ -212,31 +317,42 @@ export async function streamComposeOp(
 	const decoder = new TextDecoder();
 	let buffer = "";
 
-	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
 
-		buffer += decoder.decode(value, { stream: true });
-		const lines = buffer.split("\n");
-		buffer = lines.pop() ?? "";
+			buffer += decoder.decode(value, { stream: true });
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
 
-		let eventType = "";
-		for (const line of lines) {
-			if (line.startsWith("event: ")) {
-				eventType = line.slice(7);
-			} else if (line.startsWith("data: ")) {
-				const data = line.slice(6);
-				if (eventType === "output" || eventType === "error") {
-					try {
-						onOutput(JSON.parse(data) as ComposeOutputEvent);
-					} catch {
-						// ignore
+			let eventType = "";
+			for (const line of lines) {
+				if (line.startsWith("event: ")) {
+					eventType = line.slice(7);
+				} else if (line.startsWith("data: ")) {
+					const data = line.slice(6);
+					if (eventType === "output" || eventType === "error") {
+						try {
+							onOutput(JSON.parse(data) as ComposeOutputEvent);
+						} catch {
+							onOutput({ line: data });
+						}
+					} else if (eventType === "done") {
+						try {
+							const parsed = JSON.parse(data) as { exit_code?: number };
+							onOutput({ done: true, exit_code: parsed.exit_code ?? 0 });
+						} catch {
+							onOutput({ done: true, exit_code: 0 });
+						}
 					}
-				} else if (eventType === "done") {
-					onOutput({ done: true });
+					eventType = "";
 				}
-				eventType = "";
 			}
 		}
+	} finally {
+		void queryClientSingleton.invalidateQueries({ queryKey: ["compose"] });
+		void queryClientSingleton.invalidateQueries({ queryKey: ["collection", "compose_stacks"] });
+		void queryClientSingleton.invalidateQueries({ queryKey: ["collection", "containers"] });
 	}
 }
