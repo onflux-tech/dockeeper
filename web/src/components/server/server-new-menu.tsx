@@ -30,7 +30,7 @@ import { useCollection } from "@/hooks/use-collection";
 import { useNotificationChannels } from "@/hooks/use-notifications";
 import { useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { eqFilter } from "@/lib/pocketbase-filters";
-import { HealthCheckDialog } from "@/pages/health-checks";
+import { HealthCheckDialog } from "@/components/health-checks/health-check-dialog";
 import type {
 	ContainerRecord,
 	HostAppRecord,
