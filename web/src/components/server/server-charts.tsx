@@ -96,6 +96,7 @@ function MetricCard({
 	const [activeIndex, setActiveIndex] = useState<number | null>(null);
 	const safeActiveIndex = activeIndex !== null && activeIndex < buckets.length ? activeIndex : null;
 	const activeBucket = safeActiveIndex !== null ? buckets[safeActiveIndex] : null;
+	const emptySlots = Math.max(0, MAX_BARS - buckets.length);
 
 	return (
 		<div className="flex flex-col gap-3 rounded-[10px] border border-border bg-card p-4">
@@ -120,6 +121,15 @@ function MetricCard({
 				className="flex h-[56px] w-full items-end gap-[2px]"
 				onMouseLeave={() => setActiveIndex(null)}
 			>
+				{Array.from({ length: emptySlots }).map((_, index) => (
+					<div
+						key={`empty-${index}`}
+						data-slot="metric-bar-empty"
+						className="flex h-full flex-1 items-end"
+					>
+						<div className="h-[2px] w-full rounded-[1px] bg-primary/15" />
+					</div>
+				))}
 				{buckets.map((bucket, index) => {
 					const label = bucket.clock ? `${bucket.clock} · ${bucket.valueLabel}` : bucket.valueLabel;
 					const isActive = safeActiveIndex === index;

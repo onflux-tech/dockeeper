@@ -45,7 +45,7 @@ describe("useServerMetrics", () => {
 		});
 	});
 
-	it("maps raw, hourly, and daily metrics collections with extended host metrics", async () => {
+	it("maps raw, hourly fallback, and daily metrics collections in chronological order", async () => {
 		const { result, rerender } = renderHook(
 			({ range }: { range: "1h" | "24h" | "7d" }) => useServerMetrics("srv-1", range, true),
 			{ initialProps: { range: "1h" }, wrapper },
@@ -56,7 +56,7 @@ describe("useServerMetrics", () => {
 			"server_metrics_raw",
 			1,
 			500,
-			expect.objectContaining({ sort: "timestamp" }),
+			expect.objectContaining({ sort: "-timestamp" }),
 		);
 		expect(result.current.data?.[0]).toMatchObject({
 			mem_used: 1024,
@@ -69,13 +69,14 @@ describe("useServerMetrics", () => {
 			temperatures: [],
 		});
 
+		mocks.getList.mockResolvedValueOnce({ items: [] });
 		rerender({ range: "24h" });
 		await waitFor(() =>
 			expect(mocks.getList).toHaveBeenCalledWith(
 				"server_metrics_hourly",
 				1,
 				500,
-				expect.any(Object),
+				expect.objectContaining({ sort: "-timestamp" }),
 			),
 		);
 
@@ -85,9 +86,54 @@ describe("useServerMetrics", () => {
 				"server_metrics_daily",
 				1,
 				500,
-				expect.any(Object),
+				expect.objectContaining({ sort: "-timestamp" }),
 			),
 		);
+	});
+
+	it("prefers raw samples in chronological order for 24h when available", async () => {
+		mocks.getList.mockResolvedValueOnce({
+			items: [
+				{
+					timestamp: "2026-11-30 12:00:00.000Z",
+					cpu_percent: 25,
+					mem_percent: 52,
+					disk_used: 500,
+					disk_total: 1000,
+					net_rx: 200,
+					net_tx: 80,
+					disk_io_read: 400,
+					disk_io_write: 100,
+				},
+				{
+					timestamp: "2026-11-30 10:00:00.000Z",
+					cpu_percent: 12,
+					mem_percent: 48,
+					disk_used: 500,
+					disk_total: 1000,
+					net_rx: 100,
+					net_tx: 50,
+					disk_io_read: 200,
+					disk_io_write: 50,
+				},
+			],
+		});
+
+		const { result } = renderHook(() => useServerMetrics("srv-1", "24h", true), { wrapper });
+
+		await waitFor(() => expect(result.current.data).toHaveLength(2));
+		expect(mocks.getList).toHaveBeenCalledTimes(1);
+		expect(mocks.getList).toHaveBeenCalledWith(
+			"server_metrics_raw",
+			1,
+			500,
+			expect.objectContaining({ sort: "-timestamp" }),
+		);
+		expect(result.current.data?.map((point) => point.timestamp)).toEqual([
+			"2026-11-30 10:00:00.000Z",
+			"2026-11-30 12:00:00.000Z",
+		]);
+		expect(result.current.data?.[1]?.disk_io_read).toBe(400);
 	});
 
 	it("skips querying PocketBase when disabled or without serverId", () => {
