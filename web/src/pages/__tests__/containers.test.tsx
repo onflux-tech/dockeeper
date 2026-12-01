@@ -121,6 +121,8 @@ describe("ContainersPage", () => {
 			</MemoryRouter>,
 		);
 
+		expect(screen.getByRole("heading", { name: "Servers" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /Add server/i })).toBeInTheDocument();
 		expect(screen.getByText("fra-prod-01")).toBeInTheDocument();
 		expect(screen.getByText("hkg-edge-02")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /New container/i })).toBeInTheDocument();
