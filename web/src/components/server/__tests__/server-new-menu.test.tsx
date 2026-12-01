@@ -70,7 +70,7 @@ vi.mock("@/components/alerts/rule-dialog", () => ({
 	},
 }));
 
-vi.mock("@/pages/health-checks", () => ({
+vi.mock("@/components/health-checks/health-check-dialog", () => ({
 	HealthCheckDialog: (props: Record<string, unknown>) => {
 		mocks.healthDialog(props);
 		return props.open ? <div data-testid="health-dialog" /> : null;
