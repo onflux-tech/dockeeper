@@ -78,7 +78,7 @@ interface StackSheetProps {
 	onSelectStack: (stack: ComposeStackSummary | null) => void;
 	serverNameMap?: Map<string, string>;
 	serverOnlineMap?: Map<string, boolean>;
-	initialOp?: { stackId: string; op: "up" | "pull"; nonce: number } | null;
+	initialOp?: { stackId: string; op: "up" | "pull" | "down"; nonce: number } | null;
 }
 
 interface ParsedComposeSections {
