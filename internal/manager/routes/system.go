@@ -324,7 +324,7 @@ func handleAgentUpdate(app core.App, svc agentUpdateService) func(e *core.Reques
 		uploading["chunk_bytes"] = services.ChunkSize
 		sendSSE("progress", uploading)
 
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(e.Request.Context(), 5*time.Minute)
 		defer cancel()
 		if err := svc.UpdateAgent(ctx, serverID, binary.version, binary.data, binary.checksum); err != nil {
 			sendSSE("error", map[string]any{"message": err.Error()})

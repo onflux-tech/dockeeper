@@ -529,4 +529,27 @@ describe("AgentUpdateDialog", () => {
 		unmount();
 		expect(mocks.abort).toHaveBeenCalled();
 	});
+
+	it("aborts in-flight update when switching to another server without unmounting", () => {
+		const { rerender } = renderDialog();
+		fireEvent.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "downloading",
+			fromVersion: "0.10.0",
+			toVersion: "0.11.0",
+		};
+		rerender(<AgentUpdateDialog open={false} onOpenChange={vi.fn()} server={serverFixture} />);
+		rerender(
+			<AgentUpdateDialog
+				open
+				onOpenChange={vi.fn()}
+				server={{ ...serverFixture, id: "srv2", name: "Other Server" }}
+			/>,
+		);
+
+		expect(mocks.abort).toHaveBeenCalled();
+		expect(screen.getByText(/Update the agent on Other Server/)).toBeInTheDocument();
+	});
 });
