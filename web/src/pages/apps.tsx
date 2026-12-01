@@ -185,15 +185,15 @@ export default function AppsPage() {
 	}, [servers]);
 
 	return (
-		<div className="flex flex-col gap-5">
+		<div className="flex flex-col gap-6">
 			<PageHeader
 				title="Servers"
 				subtitle={fleetSubtitle}
 				actions={
 					canManageServers ? (
-						<Button size="sm" asChild>
+						<Button variant="secondary" className="h-9 gap-2 px-3.5 has-[>svg]:px-3.5" asChild>
 							<Link to="/servers/create">
-								<Plus className="mr-1.5 h-4 w-4" />
+								<Plus className="size-4" />
 								Add server
 							</Link>
 						</Button>

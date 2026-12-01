@@ -35,8 +35,22 @@ function formatCounter(count: number, cap: number): string {
 	return count >= cap ? `${cap}+` : String(count);
 }
 
+const FLEET_PREFIXES = [
+	"/servers",
+	"/containers",
+	"/apps",
+	"/images",
+	"/health-checks",
+	"/backups",
+];
+
 function isItemActive(href: string, pathname: string): boolean {
 	if (href === "/") return pathname === "/";
+	if (href === "/servers") {
+		return FLEET_PREFIXES.some(
+			(prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+		);
+	}
 	if (href === "/events") {
 		return pathname.startsWith("/events") || pathname.startsWith("/audit-logs");
 	}
