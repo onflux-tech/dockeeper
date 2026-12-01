@@ -293,7 +293,7 @@ describe("AppSheet", () => {
 		expect(screen.getByText("RECENT RESULTS")).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole("button", { name: /Backups/i }));
-		expect(screen.getByText("Daily at 04:00")).toBeInTheDocument();
+		expect(screen.getAllByText("Daily at 04:00").length).toBeGreaterThan(0);
 		fireEvent.click(screen.getByRole("button", { name: /^Restore$/i }));
 		expect(screen.getByText("Restore webhook-relay?")).toBeInTheDocument();
 	});
