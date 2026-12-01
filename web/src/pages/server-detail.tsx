@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { ArrowDownUp, Layers, Plus, Search } from "lucide-react";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
@@ -81,6 +81,7 @@ export default function ServerDetailPage() {
 	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(
 		null,
 	);
+	const containerSearchRef = useRef<HTMLInputElement>(null);
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 	const [updatesDialogOpen, setUpdatesDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
@@ -140,6 +141,19 @@ export default function ServerDetailPage() {
 		? requestedTab
 		: "overview";
 	const isOffline = server?.status === "offline";
+
+	useEffect(() => {
+		if (effectiveTab !== "containers") return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (e.key !== "/") return;
+			const tag = (e.target as HTMLElement | null)?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+			e.preventDefault();
+			containerSearchRef.current?.focus();
+		}
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [effectiveTab]);
 
 	function handleTabChange(next: ServerTabKey) {
 		setSearchParams(
@@ -560,14 +574,18 @@ export default function ServerDetailPage() {
 								<div className="relative min-w-44 flex-1 sm:w-64 sm:flex-none">
 									<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 									<Input
+										ref={containerSearchRef}
 										placeholder="Filter by name or image"
-										className="pl-8"
+										className="pl-8 pr-7"
 										value={containerSearch}
 										onChange={(e) => {
 											setContainerSearch(e.target.value);
 											setContainersPage(1);
 										}}
 									/>
+									<kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-border bg-card px-1.5 py-px font-mono text-[10px] text-muted-foreground">
+										/
+									</kbd>
 								</div>
 
 								<div className="inline-flex flex-wrap items-center gap-1 rounded-md border bg-card p-0.5">
@@ -653,12 +671,16 @@ export default function ServerDetailPage() {
 								)}
 							</div>
 
-							{containersResultQuery.isError && !groupByStack ? (
+							{(groupByStack ? overviewContainersQuery.isError : containersResultQuery.isError) ? (
 								<QueryState
 									variant="error"
 									title="Couldn't load containers"
 									description="The manager didn't answer."
-									onRetry={() => void containersResultQuery.refetch()}
+									onRetry={() =>
+										void (groupByStack
+											? overviewContainersQuery.refetch()
+											: containersResultQuery.refetch())
+									}
 									framed
 								/>
 							) : (

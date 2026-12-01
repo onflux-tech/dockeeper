@@ -168,4 +168,30 @@ describe("ContainerSheet", () => {
 			1,
 		);
 	});
+
+	it("shows QueryState error when useRecord fails even when opened from list", () => {
+		mockUseRecord.mockReturnValue({
+			data: undefined,
+			isLoading: false,
+			isError: true,
+			refetch: vi.fn(),
+		});
+
+		render(
+			<MemoryRouter>
+				<ContainerSheet
+					open={true}
+					onOpenChange={vi.fn()}
+					containers={containers}
+					selectedContainer={containers[0]}
+					onSelectContainer={vi.fn()}
+					serverNameMap={new Map([["s1", "TakeFlow PROD"]])}
+					serverOnlineMap={new Map([["s1", true]])}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByText("Couldn't load postgres-main")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+	});
 });

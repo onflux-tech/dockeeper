@@ -48,8 +48,20 @@ vi.mock("@/hooks/use-containers", () => ({
 	useContainerSummary: () => ({ data: { total: 2, by_server: { srv1: 1, srv2: 1 } } }),
 }));
 
+vi.mock("@/hooks/use-host-inventory", () => ({
+	useHostAppSummary: () => ({ data: { total: 4 } }),
+}));
+
+vi.mock("@/hooks/use-images", () => ({
+	useImagesList: () => ({ data: [{ id: "img1" }] }),
+}));
+
 vi.mock("@/hooks/use-health-checks", () => ({
 	useHealthChecks: () => ({ data: [] }),
+}));
+
+vi.mock("@/hooks/use-backups", () => ({
+	useBackupPolicies: () => ({ data: [{ id: "bp1" }] }),
 }));
 
 vi.mock("@/hooks/use-collection", () => ({
@@ -86,7 +98,9 @@ vi.mock("@/components/tag-filter-select", () => ({ TagFilterSelect: () => null }
 vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
 vi.mock("@/components/cascade-delete-dialog", () => ({ CascadeDeleteDialog: () => null }));
 vi.mock("@/components/servers/fleet-tabs", () => ({
-	FleetTabs: () => <div data-testid="fleet-tabs" />,
+	FleetTabs: ({ counts }: { counts?: Record<string, number | undefined> }) => (
+		<div data-testid="fleet-tabs" data-counts={JSON.stringify(counts)} />
+	),
 }));
 vi.mock("@/components/container/container-sheet", () => ({ ContainerSheet: () => null }));
 
@@ -110,6 +124,17 @@ describe("ContainersPage", () => {
 		expect(screen.getByText("fra-prod-01")).toBeInTheDocument();
 		expect(screen.getByText("hkg-edge-02")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /New container/i })).toBeInTheDocument();
+		expect(screen.getByTestId("fleet-tabs")).toHaveAttribute(
+			"data-counts",
+			JSON.stringify({
+				servers: 2,
+				containers: 2,
+				apps: 4,
+				images: 1,
+				healthChecks: 0,
+				backups: 1,
+			}),
+		);
 
 		const triggers = screen.getAllByRole("button", { name: "Actions" });
 		expect(triggers[0]).toBeEnabled();

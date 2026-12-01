@@ -60,6 +60,11 @@ vi.mock("@/components/cascade-delete-dialog", () => ({
 	CascadeDeleteDialog: () => null,
 }));
 
+vi.mock("@/components/server/image-updates-dialogs", () => ({
+	UpdateHistoryDialog: ({ open }: { open: boolean }) =>
+		open ? <div data-testid="update-history-dialog" /> : null,
+}));
+
 describe("Task 5 container tabs & detail", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -156,5 +161,26 @@ describe("Task 5 container tabs & detail", () => {
 
 		expect(screen.getByText("Couldn't load container")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+	});
+
+	it("ContainerDetailPage exposes View update history in overflow menu", () => {
+		mockUseRecord.mockReturnValue({
+			data: { id: "c1", name: "postgres-main", image: "postgres:16", status: "running" },
+			isLoading: false,
+			isError: false,
+			refetch: vi.fn(),
+		});
+
+		render(
+			<MemoryRouter initialEntries={["/containers/c1"]}>
+				<Routes>
+					<Route path="/containers/:id" element={<ContainerDetailPage />} />
+				</Routes>
+			</MemoryRouter>,
+		);
+
+		fireEvent.keyDown(screen.getByRole("button", { name: "Actions" }), { key: "Enter" });
+		fireEvent.click(screen.getByText("View update history"));
+		expect(screen.getByTestId("update-history-dialog")).toBeInTheDocument();
 	});
 });

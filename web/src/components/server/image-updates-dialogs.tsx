@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import {
 	ArrowDownToLine,
@@ -83,6 +83,14 @@ export function ImageUpdatesDialog({
 	>({});
 	const [historyContainer, setHistoryContainer] = useState<ContainerRecord | null>(null);
 
+	useEffect(() => {
+		if (!open) return;
+		setSelected(new Set(containers.filter((c) => c.update_available).map((c) => c.id)));
+		setCheckResults(null);
+		setApplyPhase("review");
+		setApplyStates({});
+	}, [open, containers]);
+
 	const serverCheckResults = checkResults
 		? checkResults.filter((r) => r.server_id === server.id)
 		: null;
@@ -103,13 +111,17 @@ export function ImageUpdatesDialog({
 	}
 
 	async function handleCheckAgain() {
-		const res = await checkUpdates.mutateAsync();
-		setCheckResults(res.results);
-		const nextSelected = res.results
-			.filter((r) => r.server_id === server.id && r.update_available)
-			.map((r) => r.container_id);
-		setSelected(new Set(nextSelected));
-		setApplyPhase("review");
+		try {
+			const res = await checkUpdates.mutateAsync();
+			setCheckResults(res.results);
+			const nextSelected = res.results
+				.filter((r) => r.server_id === server.id && r.update_available)
+				.map((r) => r.container_id);
+			setSelected(new Set(nextSelected));
+			setApplyPhase("review");
+		} catch {
+			return;
+		}
 	}
 
 	async function handleUpdateSelected() {
@@ -372,6 +384,13 @@ export function UpdateHistoryDialog({
 					<div className="space-y-2 py-2">
 						<Skeleton className="h-10 w-full" />
 						<Skeleton className="h-10 w-full" />
+					</div>
+				) : historyQuery.isError ? (
+					<div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
+						<span>Couldn&apos;t load update history.</span>
+						<Button size="sm" variant="secondary" onClick={() => void historyQuery.refetch()}>
+							Retry
+						</Button>
 					</div>
 				) : records.length === 0 ? (
 					<p className="py-6 text-center text-sm text-muted-foreground">
