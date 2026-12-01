@@ -175,6 +175,58 @@ describe("ImageUpdatesDialogs", () => {
 		expect(screen.getByRole("button", { name: "View history" })).toBeInTheDocument();
 	});
 
+	it("cancels stale apply loop when dialog closes and reopens mid-apply", async () => {
+		let resolveFirst!: (v: unknown) => void;
+		mockApplyMutateAsync.mockReturnValueOnce(
+			new Promise((res) => {
+				resolveFirst = res;
+			}),
+		);
+
+		const { rerender } = render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Update 1" }));
+		expect(screen.getByText("Updating 1 containers")).toBeInTheDocument();
+
+		rerender(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={false}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+		rerender(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		resolveFirst({ status: "completed", message: "ok" });
+		await waitFor(() =>
+			expect(screen.getByText("Image updates on TakeFlow PROD")).toBeInTheDocument(),
+		);
+	});
+
 	it("handles checkUpdates rejection without unhandled error", async () => {
 		mockCheckMutateAsync.mockRejectedValueOnce(new Error("network down"));
 

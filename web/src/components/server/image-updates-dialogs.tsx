@@ -83,13 +83,18 @@ export function ImageUpdatesDialog({
 	>({});
 	const [historyContainer, setHistoryContainer] = useState<ContainerRecord | null>(null);
 	const prevOpenRef = useRef(false);
+	const applyRunIdRef = useRef(0);
 
 	useEffect(() => {
 		if (open && !prevOpenRef.current) {
+			applyRunIdRef.current += 1;
 			setSelected(new Set(containers.filter((c) => c.update_available).map((c) => c.id)));
 			setCheckResults(null);
 			setApplyPhase("review");
 			setApplyStates({});
+		}
+		if (!open) {
+			applyRunIdRef.current += 1;
 		}
 		prevOpenRef.current = open;
 	}, [open, containers]);
@@ -101,7 +106,7 @@ export function ImageUpdatesDialog({
 	const resultById = new Map((serverCheckResults ?? []).map((r) => [r.container_id, r]));
 
 	const activeList = serverCheckResults
-		? updatable.filter((c) => resultById.get(c.id)?.update_available ?? c.update_available)
+		? containers.filter((c) => resultById.get(c.id)?.update_available ?? c.update_available)
 		: updatable;
 
 	function toggleOne(id: string) {
@@ -130,17 +135,21 @@ export function ImageUpdatesDialog({
 	async function handleUpdateSelected() {
 		const ids = activeList.filter((c) => selected.has(c.id)).map((c) => c.id);
 		if (ids.length === 0) return;
+		const runId = ++applyRunIdRef.current;
 		setApplyPhase("applying");
 		const initial: Record<string, { state: ApplyState; error?: string }> = {};
 		for (const id of ids) initial[id] = { state: "pending" };
 		setApplyStates(initial);
 
 		for (const id of ids) {
+			if (applyRunIdRef.current !== runId) return;
 			setApplyStates((prev) => ({ ...prev, [id]: { state: "updating" } }));
 			try {
 				await applyUpdate.mutateAsync(id);
+				if (applyRunIdRef.current !== runId) return;
 				setApplyStates((prev) => ({ ...prev, [id]: { state: "updated" } }));
 			} catch (err) {
+				if (applyRunIdRef.current !== runId) return;
 				setApplyStates((prev) => ({
 					...prev,
 					[id]: {
@@ -150,7 +159,9 @@ export function ImageUpdatesDialog({
 				}));
 			}
 		}
-		setApplyPhase("done");
+		if (applyRunIdRef.current === runId) {
+			setApplyPhase("done");
+		}
 	}
 
 	const selectedCount = activeList.filter((c) => selected.has(c.id)).length;
@@ -313,7 +324,7 @@ export function ImageUpdatesDialog({
 									<RefreshCw className="mr-1.5 h-3.5 w-3.5" />
 									Check again
 								</Button>
-								{activeList.length > 0 && (
+								{activeList.length > 0 && !checkUpdates.isPending && (
 									<Button
 										size="sm"
 										disabled={!canManageContainers || selectedCount === 0}

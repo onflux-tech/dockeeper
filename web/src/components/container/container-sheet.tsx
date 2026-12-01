@@ -127,6 +127,12 @@ export function ContainerSheet({
 	const listContainer = currentIndex >= 0 ? containers[currentIndex] : selectedContainer;
 	const targetId = listContainer?.id;
 
+	useEffect(() => {
+		nextSessionIdRef.current = 2;
+		setSessions([{ id: "1", label: "Session 1", cmd: "/bin/sh" }]);
+		setActiveSessionId("1");
+	}, [targetId, open]);
+
 	const recordQuery = useRecord("containers", open && !isRemoved ? targetId : undefined);
 	const activeContainer = recordQuery.data ?? listContainer ?? undefined;
 	const metricsQuery = useContainerMetrics(
@@ -503,34 +509,50 @@ export function ContainerSheet({
 							/>
 						) : activeContainer ? (
 							<div key={activeContainer.id}>
-								{activeTab === "logs" && (
-									<LogViewer
-										containerId={activeContainer.id}
-										containerName={activeContainer.name}
-									/>
-								)}
-								{activeTab === "terminal" && (
-									<div className="flex h-[460px] flex-col overflow-hidden rounded-md border">
-										<SessionList
-											sessions={sessions}
-											activeId={activeSessionId}
-											onSelect={setActiveSessionId}
-											onAdd={addSession}
-											onClose={closeSession}
+								{activeTab === "logs" &&
+									(!serverOnline ? (
+										<QueryState
+											variant="empty"
+											title="Logs unavailable while offline"
+											description={`${serverName} is offline. Logs reconnect automatically when the agent is back.`}
+											framed
 										/>
-										<div className="min-h-0 flex-1">
-											{sessions.map((s) => (
-												<TerminalView
-													key={s.id}
-													containerId={activeContainer.id}
-													cmd={s.cmd}
-													active={s.id === activeSessionId}
-													footerNote={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} on ${activeContainer.name} · they end when the sheet closes`}
-												/>
-											))}
+									) : (
+										<LogViewer
+											containerId={activeContainer.id}
+											containerName={activeContainer.name}
+										/>
+									))}
+								{activeTab === "terminal" &&
+									(!serverOnline ? (
+										<QueryState
+											variant="empty"
+											title="Terminal unavailable while offline"
+											description={`${serverName} is offline. Terminal sessions require a live agent connection.`}
+											framed
+										/>
+									) : (
+										<div className="flex h-[460px] flex-col overflow-hidden rounded-md border">
+											<SessionList
+												sessions={sessions}
+												activeId={activeSessionId}
+												onSelect={setActiveSessionId}
+												onAdd={addSession}
+												onClose={closeSession}
+											/>
+											<div className="min-h-0 flex-1">
+												{sessions.map((s) => (
+													<TerminalView
+														key={s.id}
+														containerId={activeContainer.id}
+														cmd={s.cmd}
+														active={s.id === activeSessionId}
+														footerNote={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} on ${activeContainer.name} · they end when the sheet closes`}
+													/>
+												))}
+											</div>
 										</div>
-									</div>
-								)}
+									))}
 								{activeTab === "info" && (
 									<ContainerInfo
 										container={activeContainer}
