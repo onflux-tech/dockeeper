@@ -12,9 +12,15 @@ const RECONNECT_MAX_MS = 30000;
 
 export function useContainerLogs(
 	containerId: string | undefined,
-	options: { follow?: boolean; tail?: number; maxLines?: number; since?: string } = {},
+	options: {
+		follow?: boolean;
+		tail?: number;
+		maxLines?: number;
+		since?: string;
+		enabled?: boolean;
+	} = {},
 ) {
-	const { follow = true, tail = 100, maxLines = 5000, since = "" } = options;
+	const { follow = true, tail = 100, maxLines = 5000, since = "", enabled = true } = options;
 	const [lines, setLines] = useState<LogEntry[]>([]);
 	const [connected, setConnected] = useState(false);
 	const [paused, setPaused] = useState(false);
@@ -33,7 +39,11 @@ export function useContainerLogs(
 	const pausedAtRef = useRef(0);
 
 	const connect = useCallback(() => {
-		if (!containerId) return;
+		if (!containerId || !enabled) return;
+
+		if (retriesRef.current > 0) {
+			bufferRef.current = [];
+		}
 
 		abortRef.current?.abort();
 		const controller = new AbortController();
@@ -128,7 +138,7 @@ export function useContainerLogs(
 				if (mountedRef.current) connect();
 			}, delay);
 		}
-	}, [containerId, follow, tail, since]);
+	}, [containerId, follow, tail, since, enabled]);
 
 	useEffect(() => {
 		mountedRef.current = true;

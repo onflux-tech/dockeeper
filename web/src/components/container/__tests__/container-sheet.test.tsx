@@ -135,6 +135,7 @@ describe("ContainerSheet", () => {
 		);
 
 		expect(screen.getByText(/TakeFlow PROD went offline/i)).toBeInTheDocument();
+		expect(screen.getByText("Logs unavailable while offline")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /Restart/i })).toBeDisabled();
 		expect(screen.getByRole("button", { name: /Stop/i })).toBeDisabled();
 	});
