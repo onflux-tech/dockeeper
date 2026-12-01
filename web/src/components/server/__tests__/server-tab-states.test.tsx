@@ -173,6 +173,20 @@ describe("Server tab states", () => {
 		rerender(
 			<MemoryRouter>
 				<TooltipProvider>
+					<StorageTabState
+						variant="error"
+						errorTitle="Couldn't load storage"
+						errorMessage="timeout"
+						onRetry={vi.fn()}
+					/>
+				</TooltipProvider>
+			</MemoryRouter>,
+		);
+		expect(screen.getByText("Couldn't load storage")).toBeInTheDocument();
+
+		rerender(
+			<MemoryRouter>
+				<TooltipProvider>
 					<StorageTabState variant="offline" server={offlineServer} images={[image]} />
 				</TooltipProvider>
 			</MemoryRouter>,

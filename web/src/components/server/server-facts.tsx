@@ -44,7 +44,10 @@ export function ServerFacts({
 }: ServerFactsProps) {
 	const [editOpen, setEditOpen] = useState(false);
 
-	const connectivity = connectivityConfig[server.connectivity_status] ?? connectivityConfig.unknown;
+	const connectivity =
+		server.status === "offline"
+			? { label: "offline", className: "bg-secondary text-muted-foreground" }
+			: (connectivityConfig[server.connectivity_status] ?? connectivityConfig.unknown);
 	const details = server.connectivity_details;
 
 	const latencyParts = [

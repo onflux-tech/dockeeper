@@ -29,12 +29,13 @@ export function useHostAppSummary(enabled = true) {
 }
 
 export function useHostApps(serverID: string | undefined, enabled = true) {
-	useRealtime("host_apps");
+	const active = enabled && !!serverID;
+	useRealtime("host_apps", undefined, active);
 	const query = useCollection("host_apps", {
 		filter: eqFilter("server", serverID),
 		sort: "name",
 		perPage: 200,
-		enabled: enabled && !!serverID,
+		enabled: active,
 	});
 	return {
 		data: query.data?.items ?? ([] as HostAppRecord[]),
@@ -48,12 +49,13 @@ export function useHostApps(serverID: string | undefined, enabled = true) {
 }
 
 export function useHostProcesses(serverID: string | undefined, enabled = true) {
-	useRealtime("host_processes");
+	const active = enabled && !!serverID;
+	useRealtime("host_processes", undefined, active);
 	const query = useCollection("host_processes", {
 		filter: eqFilter("server", serverID),
 		sort: "-cpu_percent",
 		perPage: 50,
-		enabled: enabled && !!serverID,
+		enabled: active,
 	});
 	return {
 		data: query.data?.items ?? ([] as HostProcessRecord[]),

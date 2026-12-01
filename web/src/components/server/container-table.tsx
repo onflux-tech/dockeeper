@@ -69,6 +69,7 @@ interface ContainerTableProps {
 	sortDir: SortDir;
 	onSortChange: (key: SortKey) => void;
 	serverStatus?: Record<string, string>;
+	serverNames?: Record<string, string>;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -94,6 +95,7 @@ export function ContainerTable({
 	sortDir,
 	onSortChange,
 	serverStatus,
+	serverNames,
 }: ContainerTableProps) {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<{ ids: string[]; name: string } | null>(null);
@@ -236,51 +238,49 @@ export function ContainerTable({
 
 	return (
 		<div className="flex flex-col gap-3">
-			{/* Bulk actions bar */}
 			{selected.size > 0 && (
-				<div className="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
+				<div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
 					<span className="font-medium">{selected.size} selected</span>
-					<Button
-						size="sm"
+					<BulkActionButton
 						variant="outline"
-						disabled={bulkLoading || selectedOffline}
+						disabled={bulkLoading}
+						offline={selectedOffline}
 						onClick={() => handleBulk("start")}
 					>
 						<Play className="mr-1 h-3 w-3" /> Start
-					</Button>
-					<Button
-						size="sm"
+					</BulkActionButton>
+					<BulkActionButton
 						variant="outline"
-						disabled={bulkLoading || selectedOffline}
+						disabled={bulkLoading}
+						offline={selectedOffline}
 						onClick={() => handleBulk("stop")}
 					>
 						<Square className="mr-1 h-3 w-3" /> Stop
-					</Button>
-					<Button
-						size="sm"
+					</BulkActionButton>
+					<BulkActionButton
 						variant="outline"
-						disabled={bulkLoading || selectedOffline}
+						disabled={bulkLoading}
+						offline={selectedOffline}
 						onClick={() => handleBulk("restart")}
 					>
 						<RotateCcw className="mr-1 h-3 w-3" /> Restart
-					</Button>
-					<Button
-						size="sm"
+					</BulkActionButton>
+					<BulkActionButton
 						variant="destructive"
-						disabled={bulkLoading || selectedOffline}
+						disabled={bulkLoading}
+						offline={selectedOffline}
 						onClick={() => handleBulk("remove")}
 					>
 						<Trash2 className="mr-1 h-3 w-3" /> Remove
-					</Button>
+					</BulkActionButton>
 					<Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
 						Clear
 					</Button>
 				</div>
 			)}
 
-			{/* Table */}
 			<div className="rounded-md border">
-				<Table className="table-fixed">
+				<Table className="min-w-[820px]">
 					<TableHeader>
 						<TableRow>
 							<TableHead className="w-10">
@@ -295,6 +295,7 @@ export function ContainerTable({
 								onToggle={onSortChange}
 							/>
 							<SortableHead
+								className="min-w-[140px]"
 								label="Name"
 								sortKey="name"
 								currentKey={sortKey}
@@ -326,14 +327,15 @@ export function ContainerTable({
 								onToggle={onSortChange}
 							/>
 							<SortableHead
+								className="min-w-[160px]"
 								label="Image"
 								sortKey="image"
 								currentKey={sortKey}
 								currentDir={sortDir}
 								onToggle={onSortChange}
 							/>
-							<TableHead className="w-24">Tags</TableHead>
-							{showServer && <TableHead className="w-28">Server</TableHead>}
+							<TableHead className="w-28">Tags</TableHead>
+							{showServer && <TableHead className="w-32">Server</TableHead>}
 							<TableHead className="w-10" />
 						</TableRow>
 					</TableHeader>
@@ -387,7 +389,9 @@ export function ContainerTable({
 										)}
 									</TableCell>
 									{showServer && (
-										<TableCell className="text-sm text-muted-foreground">{c.server}</TableCell>
+										<TableCell className="truncate text-sm text-muted-foreground">
+											{serverNames?.[c.server] ?? c.server}
+										</TableCell>
 									)}
 									<TableCell>
 										<RowActions
@@ -464,6 +468,35 @@ export function ContainerTable({
 }
 
 // ── Subcomponents ────────────────────────────────────────────────────────────
+
+function BulkActionButton({
+	variant,
+	disabled,
+	offline,
+	onClick,
+	children,
+}: {
+	variant: "outline" | "destructive";
+	disabled: boolean;
+	offline: boolean;
+	onClick: () => void;
+	children: React.ReactNode;
+}) {
+	const btn = (
+		<Button size="sm" variant={variant} disabled={disabled || offline} onClick={onClick}>
+			{children}
+		</Button>
+	);
+	if (!offline) return btn;
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<span className="inline-flex">{btn}</span>
+			</TooltipTrigger>
+			<TooltipContent side="bottom">Server is offline</TooltipContent>
+		</Tooltip>
+	);
+}
 
 function isServerOffline(
 	container: ContainerRecord,

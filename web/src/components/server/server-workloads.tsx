@@ -181,9 +181,9 @@ export function ServerWorkloads({
 								<th className="px-4 font-medium">Name</th>
 								<th className="w-[88px] px-2 font-medium">Type</th>
 								<th className="w-[88px] px-2 font-medium">Status</th>
-								<th className="w-[64px] px-2 font-medium">CPU</th>
-								<th className="w-[80px] px-2 font-medium">Memory</th>
-								<th className="w-[72px] pr-4 text-right font-medium" />
+								<th className="w-[56px] px-2 font-medium">CPU</th>
+								<th className="w-[72px] px-2 font-medium">Memory</th>
+								<th className="w-[56px] pr-4 text-right font-medium" />
 							</tr>
 						</thead>
 						<tbody>

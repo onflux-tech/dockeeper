@@ -6,6 +6,7 @@ import { PaginationControls } from "@/components/ui/pagination-controls";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { useCollection } from "@/hooks/use-collection";
 import { useListFilters } from "@/hooks/use-list-filters";
+import { useHasCapability } from "@/hooks/use-permissions";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useServers } from "@/hooks/use-servers";
 import { ContainerTable } from "@/components/server/container-table";
@@ -62,11 +63,16 @@ export default function ContainersPage() {
 
 	useRealtime("containers");
 
-	const { data: serversData } = useServers();
-	const serverStatus = useMemo(() => {
-		const map: Record<string, string> = {};
-		for (const server of serversData ?? []) map[server.id] = server.status;
-		return map;
+	const canViewServers = useHasCapability("servers.view");
+	const { data: serversData } = useServers(canViewServers);
+	const { serverStatus, serverNames } = useMemo(() => {
+		const status: Record<string, string> = {};
+		const names: Record<string, string> = {};
+		for (const server of serversData ?? []) {
+			status[server.id] = server.status;
+			names[server.id] = server.name;
+		}
+		return { serverStatus: status, serverNames: names };
 	}, [serversData]);
 
 	const containers = containersResult?.items ?? [];
@@ -149,6 +155,7 @@ export default function ContainersPage() {
 				sortDir={sortDir}
 				onSortChange={handleSortChange}
 				serverStatus={serverStatus}
+				serverNames={serverNames}
 			/>
 
 			<div className="flex items-center justify-between">

@@ -370,6 +370,7 @@ export function StorageTabState({
 	variant,
 	server,
 	images = [],
+	errorTitle = "Prune failed",
 	errorMessage,
 	canManageVolumes = false,
 	onNewVolume,
@@ -378,6 +379,7 @@ export function StorageTabState({
 	variant: "loading" | "empty" | "error" | "offline";
 	server?: ServerRecord;
 	images?: ImageListItem[];
+	errorTitle?: string;
 	errorMessage?: string;
 	canManageVolumes?: boolean;
 	onNewVolume?: () => void;
@@ -451,7 +453,7 @@ export function StorageTabState({
 				<div className="flex flex-col gap-1.5 border-l-2 border-destructive bg-destructive/[0.06] px-3.5 py-2.5">
 					<div className="flex items-center gap-1.5">
 						<CircleX className="size-[13px] shrink-0 text-destructive" aria-hidden />
-						<span className="flex-1 text-[13px] font-semibold">Prune failed</span>
+						<span className="flex-1 text-[13px] font-semibold">{errorTitle}</span>
 						{onRetry ? (
 							<button
 								type="button"

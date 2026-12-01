@@ -26,12 +26,13 @@ const DEFAULT_DEBOUNCE_MS = 500;
  *   // `data` is automatically refreshed when a server record changes.
  * }
  */
-export function useRealtime(name: CollectionName, debounceMs?: number) {
+export function useRealtime(name: CollectionName, debounceMs?: number, enabled = true) {
 	const queryClient = useQueryClient();
 	const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const interval = debounceMs ?? DEFAULT_DEBOUNCE_MS;
 
 	useEffect(() => {
+		if (!enabled) return;
 		let unsubscribe: (() => Promise<void>) | undefined;
 
 		pb.collection(name)
@@ -51,5 +52,5 @@ export function useRealtime(name: CollectionName, debounceMs?: number) {
 				void unsubscribe();
 			}
 		};
-	}, [name, queryClient, interval]);
+	}, [name, queryClient, interval, enabled]);
 }

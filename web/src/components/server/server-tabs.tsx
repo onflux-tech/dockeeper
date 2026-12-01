@@ -6,46 +6,47 @@ import { useBackupRecords } from "@/hooks/use-backups";
 import { useProxyRoutes } from "@/hooks/use-proxies";
 import { useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { eqFilter } from "@/lib/pocketbase-filters";
+import {
+	getVisibleServerTabs,
+	isServerTabAllowed,
+	isServerTabVisibleByScope,
+	type ServerTabKey,
+} from "@/lib/server-tabs";
 import { cn } from "@/lib/utils";
 import type { ServerRecord } from "@/types/pocketbase";
 
-const SERVER_TABS = [
-	{ key: "overview", label: "Overview", capability: "" },
-	{ key: "apps", label: "Apps", capability: "host.apps.view", count: "apps" },
-	{ key: "containers", label: "Containers", capability: "containers.view", count: "containers" },
-	{ key: "processes", label: "Processes", capability: "host.apps.view", count: "processes" },
-	{ key: "network", label: "Network & proxy", capability: "proxies.view", count: "proxies" },
-	{ key: "storage", label: "Storage", capability: "volumes.view" },
-	{ key: "backups", label: "Backups", capability: "backups.view", count: "backups" },
-] as const;
-
-export type ServerTabKey = (typeof SERVER_TABS)[number]["key"];
+export type { ServerTabKey };
 
 interface ServerTabsProps {
 	serverID: string;
 	viewScope?: ServerRecord["view_scope"];
+	hostOnly?: boolean;
 	active: ServerTabKey;
 	onChange: (tab: ServerTabKey) => void;
 }
 
-function visibleByScope(key: ServerTabKey, viewScope: ServerRecord["view_scope"]): boolean {
-	if (viewScope === "docker") return key !== "apps" && key !== "processes";
-	if (viewScope === "server") return key !== "containers" && key !== "storage";
-	return true;
-}
-
-export function ServerTabs({ serverID, viewScope = "auto", active, onChange }: ServerTabsProps) {
+export function ServerTabs({
+	serverID,
+	viewScope = "auto",
+	hostOnly = false,
+	active,
+	onChange,
+}: ServerTabsProps) {
 	const capabilities = useCapabilities();
 	const isSuperuser = useIsSuperuser();
 
-	const allowed = (capability: string) =>
-		capability === "" || isSuperuser || capabilities.includes(capability);
+	const allowed = (capability: string) => isServerTabAllowed(capability, capabilities, isSuperuser);
 
-	const showApps = allowed("host.apps.view") && visibleByScope("apps", viewScope);
-	const showContainers = allowed("containers.view") && visibleByScope("containers", viewScope);
-	const showProcesses = allowed("host.apps.view") && visibleByScope("processes", viewScope);
-	const showNetwork = allowed("proxies.view") && visibleByScope("network", viewScope);
-	const showBackups = allowed("backups.view") && visibleByScope("backups", viewScope);
+	const showApps =
+		allowed("host.apps.view") && isServerTabVisibleByScope("apps", viewScope, hostOnly);
+	const showContainers =
+		allowed("containers.view") && isServerTabVisibleByScope("containers", viewScope, hostOnly);
+	const showProcesses =
+		allowed("host.apps.view") && isServerTabVisibleByScope("processes", viewScope, hostOnly);
+	const showNetwork =
+		allowed("proxies.view") && isServerTabVisibleByScope("network", viewScope, hostOnly);
+	const showBackups =
+		allowed("backups.view") && isServerTabVisibleByScope("backups", viewScope, hostOnly);
 
 	const appSummary = useHostAppSummary(showApps);
 	const containerSummary = useContainerSummary(showContainers);
@@ -79,12 +80,10 @@ export function ServerTabs({ serverID, viewScope = "auto", active, onChange }: S
 		],
 	);
 
-	const tabs = SERVER_TABS.filter(
-		(tab) => allowed(tab.capability) && visibleByScope(tab.key, viewScope),
-	);
+	const tabs = getVisibleServerTabs(capabilities, isSuperuser, viewScope, hostOnly);
 
 	return (
-		<div className="flex items-center gap-0.5 overflow-x-auto border-b border-border">
+		<div className="flex items-center gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border">
 			{tabs.map((tab) => {
 				const selected = active === tab.key;
 				const count = "count" in tab ? counts[tab.count] : undefined;
@@ -96,9 +95,9 @@ export function ServerTabs({ serverID, viewScope = "auto", active, onChange }: S
 						type="button"
 						onClick={() => onChange(tab.key)}
 						className={cn(
-							"flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[13px] leading-[normal]",
+							"relative flex h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-[13px] leading-[normal]",
 							selected
-								? "-mb-px border-b-2 border-primary font-semibold text-foreground"
+								? "font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
 								: "font-medium text-muted-foreground hover:text-foreground",
 						)}
 					>

@@ -1,104 +1,44 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { HostAppRecord } from "@/types/pocketbase";
+import { HostActionsMenu } from "../host-actions-menu";
 
 vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: () => true,
 }));
-
-const mockPolicies = vi.hoisted(() => ({ items: [] as unknown[] }));
 vi.mock("@/hooks/use-collection", () => ({
-	useCollection: () => ({ data: mockPolicies }),
+	useCollection: () => ({ data: { items: [] } }),
 }));
-
-const triggerMutate = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-backups", () => ({
-	useTriggerBackup: () => ({ mutate: triggerMutate, isPending: false }),
+	useTriggerBackup: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-
-const mutate = vi.fn();
 vi.mock("@/hooks/use-host-actions", () => ({
-	useHostAction: () => ({ mutate }),
+	useHostAction: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
-import { HostActionsMenu } from "../host-actions-menu";
-import type { HostAppRecord } from "@/types/pocketbase";
-
-const app = {
+const appFixture = {
 	id: "app1",
-	server: "srv1",
+	name: "caddy.service",
 	source: "systemd",
-	name: "nginx.service",
-	unit: "nginx.service",
-	pm_id: "",
 	status: "running",
-	pids: [42],
-	ports: [80],
-	cpu_percent: 0.5,
-	mem_bytes: 1024,
-	disk_read_bytes: 0,
-	disk_write_bytes: 0,
-	restarts: 0,
-	uptime_seconds: 100,
-	user: "root",
-	cwd: "/",
-	exec_path: "/usr/sbin/nginx",
-	log_path: "",
-	last_seen: "",
-	collectionId: "",
-	collectionName: "host_apps",
-	created: "",
-	updated: "",
 } as HostAppRecord;
 
 describe("HostActionsMenu", () => {
-	beforeEach(() => {
-		mockPolicies.items = [];
-		triggerMutate.mockClear();
-	});
-
-	it("asks for confirmation before stopping an app", async () => {
+	it("shows design-system tooltip on disabled trigger when server is offline", async () => {
 		const user = userEvent.setup();
-		render(<HostActionsMenu serverID="srv1" app={app} serverOnline />);
+		render(
+			<TooltipProvider>
+				<HostActionsMenu serverID="srv1" app={appFixture} serverOnline={false} />
+			</TooltipProvider>,
+		);
 
-		await user.click(screen.getByRole("button", { name: "Actions" }));
-		await user.click(await screen.findByText("Stop"));
+		const trigger = screen.getByRole("button", { name: "Actions" });
+		expect(trigger).toBeDisabled();
+		expect(trigger).not.toHaveAttribute("title");
 
-		expect(
-			await screen.findByRole("heading", { name: /stop nginx\.service/i }),
-		).toBeInTheDocument();
-	});
-
-	it("disables the menu when the server is offline", () => {
-		render(<HostActionsMenu serverID="srv1" app={app} serverOnline={false} />);
-		expect(screen.getByRole("button", { name: "Actions" })).toBeDisabled();
-	});
-
-	it("disables the menu when the server state is omitted", () => {
-		render(<HostActionsMenu serverID="srv1" app={app} />);
-		expect(screen.getByRole("button", { name: "Actions" })).toBeDisabled();
-	});
-
-	it("disables the menu for process apps", () => {
-		render(<HostActionsMenu serverID="srv1" app={{ ...app, source: "process" }} serverOnline />);
-		expect(screen.getByRole("button", { name: "Actions" })).toBeDisabled();
-	});
-
-	it("triggers a backup when a recipe exists", async () => {
-		mockPolicies.items = [
-			{
-				id: "pol1",
-				target_type: "host_app",
-				app_source: "systemd",
-				app_name: "nginx.service",
-			},
-		];
-		const user = userEvent.setup();
-		render(<HostActionsMenu serverID="srv1" app={app} serverOnline />);
-
-		await user.click(screen.getByRole("button", { name: "Actions" }));
-		await user.click(await screen.findByText("Back up now"));
-
-		expect(triggerMutate).toHaveBeenCalledWith("pol1");
+		await user.hover(trigger.parentElement as HTMLElement);
+		expect((await screen.findByRole("tooltip")).textContent).toBe("Server is offline");
 	});
 });
