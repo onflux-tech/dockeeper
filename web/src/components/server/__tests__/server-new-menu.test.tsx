@@ -103,7 +103,19 @@ describe("ServerNewMenu", () => {
 		mocks.isSuperuser = false;
 		mocks.volumeDialog.mockClear();
 		mocks.policyDialog.mockClear();
+		mocks.healthDialog.mockClear();
 		mocks.ruleDialog.mockClear();
+	});
+
+	it("does not mount dialogs before they are opened", () => {
+		render(
+			<MemoryRouter>
+				<ServerNewMenu server={serverFixture} />
+			</MemoryRouter>,
+		);
+
+		expect(mocks.healthDialog).not.toHaveBeenCalled();
+		expect(mocks.ruleDialog).not.toHaveBeenCalled();
 	});
 
 	it("shows the three groups and the eight items", async () => {
@@ -177,6 +189,7 @@ describe("ServerNewMenu", () => {
 		expect(mocks.ruleDialog.mock.calls.at(-1)?.[0]).toMatchObject({
 			open: true,
 			servers: [serverFixture],
+			defaultServerId: "srv1",
 		});
 	});
 });

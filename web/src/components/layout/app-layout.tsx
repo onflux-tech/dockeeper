@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useNavigate } from "react-router";
+import { useHasCapability } from "@/hooks/use-permissions";
 import { orderByPinned, usePinnedServers } from "@/hooks/use-pinned-servers";
 import { useServers } from "@/hooks/use-servers";
 import { SidebarContext } from "./sidebar-context";
@@ -38,10 +39,14 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export default function AppLayout() {
 	const [collapsed, setCollapsedState] = useState(readCollapsed);
 	const [mobileOpen, setMobileOpen] = useState(false);
-	const { data: servers } = useServers();
+	const canViewServers = useHasCapability("servers.view");
+	const { data: servers } = useServers(canViewServers);
 	const { pinned } = usePinnedServers();
 	const navigate = useNavigate();
-	const orderedServers = useMemo(() => orderByPinned(servers ?? [], pinned), [servers, pinned]);
+	const shortcutServers = useMemo(
+		() => (canViewServers ? orderByPinned(servers ?? [], pinned).slice(0, 3) : []),
+		[canViewServers, servers, pinned],
+	);
 
 	const setCollapsed = useCallback((value: boolean) => {
 		setCollapsedState(value);
@@ -63,18 +68,19 @@ export default function AppLayout() {
 	}, []);
 
 	useEffect(() => {
+		if (!canViewServers) return;
 		function onKeyDown(event: KeyboardEvent) {
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
 			if (isTypingTarget(event.target)) return;
 			const index = Number(event.key) - 1;
 			if (!Number.isInteger(index) || index < 0 || index > 2) return;
-			const target = orderedServers[index];
+			const target = shortcutServers[index];
 			if (!target) return;
 			navigate(`/servers/${target.id}`);
 		}
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [orderedServers, navigate]);
+	}, [canViewServers, shortcutServers, navigate]);
 
 	return (
 		<SidebarContext.Provider value={{ collapsed, setCollapsed, mobileOpen, setMobileOpen }}>

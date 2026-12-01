@@ -67,6 +67,7 @@ interface RuleDialogProps {
 	hostApps: HostAppRecord[];
 	channels: NotificationChannelRecord[];
 	editRule?: AlertRuleRecord | null;
+	defaultServerId?: string;
 }
 
 export function RuleDialog({
@@ -77,6 +78,7 @@ export function RuleDialog({
 	hostApps,
 	channels,
 	editRule,
+	defaultServerId,
 }: RuleDialogProps) {
 	const isEdit = !!editRule;
 
@@ -89,7 +91,18 @@ export function RuleDialog({
 	const [targetType, setTargetType] = useState<"server" | "container" | "host_app">(
 		editRule?.target_type ?? "server",
 	);
-	const [targetId, setTargetId] = useState(editRule?.target_id ?? "");
+	const [targetId, setTargetId] = useState(editRule?.target_id ?? defaultServerId ?? "");
+	const [prevOpen, setPrevOpen] = useState(open);
+	const [prevDefaultServerId, setPrevDefaultServerId] = useState(defaultServerId);
+
+	if (open !== prevOpen || defaultServerId !== prevDefaultServerId) {
+		setPrevOpen(open);
+		setPrevDefaultServerId(defaultServerId);
+		if (open && !editRule && defaultServerId) {
+			setTargetType("server");
+			setTargetId(defaultServerId);
+		}
+	}
 	const [eventType, setEventType] = useState(editRule?.event_type ?? "container.crashed");
 	const [scope, setScope] = useState(editRule?.scope ?? "all");
 	const [activeDelay, setActiveDelay] = useState(

@@ -1,33 +1,54 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@/hooks/use-alerts", () => ({
-	useCreateRule: () => ({ mutate: vi.fn(), isPending: false }),
-	useUpdateRule: () => ({ mutate: vi.fn(), isPending: false }),
-}));
-
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ServerRecord } from "@/types/pocketbase";
 import { RuleDialog } from "../rule-dialog";
 
+const mocks = vi.hoisted(() => ({
+	createMutate: vi.fn(),
+	updateMutate: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-alerts", () => ({
+	useCreateRule: () => ({ mutate: mocks.createMutate, isPending: false }),
+	useUpdateRule: () => ({ mutate: mocks.updateMutate, isPending: false }),
+}));
+
+const serverFixture = {
+	id: "srv1",
+	name: "fra-prod-01",
+} as ServerRecord;
+
 describe("RuleDialog", () => {
-	it("offers the host app target for metric rules", async () => {
+	beforeEach(() => {
+		mocks.createMutate.mockClear();
+		mocks.updateMutate.mockClear();
+	});
+
+	it("pre-selects defaultServerId when opened for creation", async () => {
 		const user = userEvent.setup();
 		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<RuleDialog
-					open
-					onOpenChange={() => {}}
-					servers={[]}
-					containers={[]}
-					hostApps={[]}
-					channels={[]}
-				/>
-			</QueryClientProvider>,
+			<RuleDialog
+				open
+				onOpenChange={vi.fn()}
+				servers={[serverFixture]}
+				containers={[]}
+				hostApps={[]}
+				channels={[]}
+				defaultServerId="srv1"
+			/>,
 		);
 
-		await user.click(screen.getAllByRole("combobox")[1]);
+		await user.type(screen.getByPlaceholderText(/High CPU Alert/i), "CPU alert");
+		await user.click(screen.getByRole("button", { name: "Create Rule" }));
 
-		expect((await screen.findAllByText("Host App")).length).toBeGreaterThan(0);
+		expect(mocks.createMutate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: "CPU alert",
+				target_type: "server",
+				target_id: "srv1",
+			}),
+			expect.anything(),
+		);
 	});
 });

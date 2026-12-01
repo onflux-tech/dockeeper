@@ -11,7 +11,15 @@ const mocks = vi.hoisted(() => ({
 	installCommand: "curl -fsSL https://dock.test/api/dk/agent/install/quick?token=abc123 | sh",
 	copy: vi.fn(),
 	mutate: vi.fn(),
+	deleteServer: vi.fn(),
+	installEnabled: [] as (boolean | undefined)[],
+	navigate: vi.fn(),
 }));
+
+vi.mock("react-router", async () => {
+	const actual = await vi.importActual<typeof import("react-router")>("react-router");
+	return { ...actual, useNavigate: () => mocks.navigate };
+});
 
 vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: (capability: string) => {
@@ -22,8 +30,15 @@ vi.mock("@/hooks/use-permissions", () => ({
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
-	useInstallScript: () => ({ data: { mode: "docker", command: mocks.installCommand } }),
+	useInstallScript: (_id: string, _mode: string, enabled?: boolean) => {
+		mocks.installEnabled.push(enabled);
+		return {
+			data: { mode: "docker", command: mocks.installCommand },
+			refetch: async () => ({ data: { mode: "docker", command: mocks.installCommand } }),
+		};
+	},
 	useUpdateServer: () => ({ mutate: mocks.mutate, isPending: false }),
+	useDeleteServer: () => ({ mutateAsync: mocks.deleteServer, isPending: false }),
 }));
 
 vi.mock("@/hooks/use-pinned-servers", () => ({
@@ -32,7 +47,13 @@ vi.mock("@/hooks/use-pinned-servers", () => ({
 
 vi.mock("@/components/cascade-delete-dialog", () => ({
 	CascadeDeleteDialog: (props: Record<string, unknown>) =>
-		props.open ? <div data-testid="delete-dialog" /> : null,
+		props.open ? (
+			<div data-testid="delete-dialog">
+				<button type="button" onClick={() => (props.onConfirm as () => void)()}>
+					Confirm delete mock
+				</button>
+			</div>
+		) : null,
 }));
 
 vi.mock("../edit-server-dialog", () => ({
@@ -65,6 +86,10 @@ async function openMenu() {
 describe("ServerActionsMenu", () => {
 	beforeEach(() => {
 		mocks.copy.mockClear();
+		mocks.deleteServer.mockReset();
+		mocks.deleteServer.mockResolvedValue({});
+		mocks.navigate.mockClear();
+		mocks.installEnabled = [];
 		mocks.canManageServers = true;
 		mocks.canViewEvents = true;
 	});
@@ -110,8 +135,10 @@ describe("ServerActionsMenu", () => {
 		expect(mocks.copy).toHaveBeenCalledWith(mocks.installCommand);
 	});
 
-	it("opens the edit dialog and the delete dialog", async () => {
+	it("opens the edit dialog and deletes the server on confirm", async () => {
 		const user = await openMenu();
+		expect(mocks.installEnabled[0]).toBe(false);
+		expect(mocks.installEnabled.at(-1)).toBe(true);
 
 		await user.click(screen.getByText("Edit server…"));
 		expect(screen.getByTestId("edit-dialog")).toBeInTheDocument();
@@ -119,5 +146,9 @@ describe("ServerActionsMenu", () => {
 		await user.click(screen.getByRole("button", { name: "Server actions" }));
 		await user.click(screen.getByText("Delete server…"));
 		expect(screen.getByTestId("delete-dialog")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Confirm delete mock" }));
+		expect(mocks.deleteServer).toHaveBeenCalledWith("srv1");
+		expect(mocks.navigate).toHaveBeenCalledWith("/servers");
 	});
 });

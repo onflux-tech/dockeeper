@@ -30,7 +30,23 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 		server.view_scope || "auto",
 	);
 	const [nameError, setNameError] = useState("");
+	const [prevOpen, setPrevOpen] = useState(open);
+	const [prevServerKey, setPrevServerKey] = useState(
+		`${server.id}\0${server.name ?? ""}\0${server.description ?? ""}\0${server.view_scope || "auto"}`,
+	);
 	const updateMut = useUpdateServer();
+
+	const serverKey = `${server.id}\0${server.name ?? ""}\0${server.description ?? ""}\0${server.view_scope || "auto"}`;
+	if (open !== prevOpen || (open && serverKey !== prevServerKey)) {
+		setPrevOpen(open);
+		setPrevServerKey(serverKey);
+		if (open) {
+			setName(server.name ?? "");
+			setDescription(server.description ?? "");
+			setViewScope(server.view_scope || "auto");
+			setNameError("");
+		}
+	}
 
 	const enrolledDays = server.enrolled_at
 		? Math.max(
@@ -138,8 +154,10 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 									>
 										<span
 											className={cn(
-												"mt-0.5 size-4 shrink-0 rounded-full border",
-												selected ? "border-primary bg-primary" : "border-subtle",
+												"mt-0.5 size-4 shrink-0 rounded-full",
+												selected
+													? "border-[5px] border-primary bg-transparent"
+													: "border border-subtle",
 											)}
 										/>
 										<span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -153,7 +171,7 @@ export function EditServerDialog({ open, onOpenChange, server }: EditServerDialo
 					</div>
 
 					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={updateMut.isPending}>
