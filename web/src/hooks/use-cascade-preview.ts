@@ -146,7 +146,7 @@ export function aggregateContainerCascadePreviews(
 		impact.backup_policies = addCount(impact.backup_policies, p.impact.backup_policies);
 		impact.terminal_sessions = addCount(impact.terminal_sessions, p.impact.terminal_sessions);
 		impact.metrics_records = addCount(impact.metrics_records, p.impact.metrics_records);
-		for (const item of p.impact.volumes.items) {
+		for (const item of p.impact.volumes?.items ?? []) {
 			if (!volumeMap.has(item.id)) {
 				volumeMap.set(item.id, item);
 			}
@@ -186,7 +186,7 @@ export function useContainerCascadePreviews(entityIds: string[], enabled = true)
 	const isError = results.some((r) => r.isError);
 	const loaded = results.map((r) => r.data).filter((d): d is ContainerCascadePreview => !!d);
 	const data =
-		!isLoading && !isError && loaded.length === entityIds.length && entityIds.length > 0
+		enabled && !isLoading && !isError && loaded.length === entityIds.length && entityIds.length > 0
 			? aggregateContainerCascadePreviews(loaded)
 			: undefined;
 
