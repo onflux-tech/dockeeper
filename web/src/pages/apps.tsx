@@ -319,7 +319,10 @@ export default function AppsPage() {
 					variant="empty"
 					icon={LayoutGrid}
 					title={
-						filters.search || filters.custom.status !== "all" || filters.custom.server !== "all"
+						filters.search ||
+						filters.custom.status !== "all" ||
+						filters.custom.server !== "all" ||
+						filters.custom.source !== "all"
 							? "No applications match your filters"
 							: "No applications reported"
 					}
