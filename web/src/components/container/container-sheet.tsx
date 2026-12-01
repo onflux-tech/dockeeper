@@ -109,12 +109,6 @@ export function ContainerSheet({
 	const [updateOpen, setUpdateOpen] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
-	const nextSessionIdRef = useRef(2);
-	const [sessions, setSessions] = useState<TerminalSession[]>([
-		{ id: "1", label: "Session 1", cmd: "/bin/sh" },
-	]);
-	const [activeSessionId, setActiveSessionId] = useState("1");
-
 	const canManageContainers = useHasCapability("containers.manage");
 	const actions = useContainerActions();
 	const removeCascade = useRemoveContainerWithCascade();
@@ -126,12 +120,6 @@ export function ContainerSheet({
 	const isRemoved = !!selectedContainer && currentIndex === -1 && open;
 	const listContainer = currentIndex >= 0 ? containers[currentIndex] : selectedContainer;
 	const targetId = listContainer?.id;
-
-	useEffect(() => {
-		nextSessionIdRef.current = 2;
-		setSessions([{ id: "1", label: "Session 1", cmd: "/bin/sh" }]);
-		setActiveSessionId("1");
-	}, [targetId, open]);
 
 	const recordQuery = useRecord("containers", open && !isRemoved ? targetId : undefined);
 	const activeContainer = recordQuery.data ?? listContainer ?? undefined;
@@ -183,31 +171,6 @@ export function ContainerSheet({
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [open, stepPrev, stepNext]);
-
-	const addSession = useCallback((cmd?: string) => {
-		const num = nextSessionIdRef.current++;
-		const newSession: TerminalSession = {
-			id: String(num),
-			label: `Session ${num}`,
-			cmd: cmd ?? "/bin/sh",
-		};
-		setSessions((prev) => [...prev, newSession]);
-		setActiveSessionId(newSession.id);
-	}, []);
-
-	const closeSession = useCallback(
-		(sessionId: string) => {
-			setSessions((prev) => {
-				const next = prev.filter((s) => s.id !== sessionId);
-				if (next.length === 0) return prev;
-				if (activeSessionId === sessionId) {
-					setActiveSessionId(next[next.length - 1].id);
-				}
-				return next;
-			});
-		},
-		[activeSessionId],
-	);
 
 	const tabs: Array<{ key: ContainerSheetTab; label: string; icon: React.ReactNode }> = [
 		{ key: "logs", label: "Logs", icon: <ScrollText className="h-3.5 w-3.5" /> },
@@ -532,26 +495,11 @@ export function ContainerSheet({
 											framed
 										/>
 									) : (
-										<div className="flex h-[460px] flex-col overflow-hidden rounded-md border">
-											<SessionList
-												sessions={sessions}
-												activeId={activeSessionId}
-												onSelect={setActiveSessionId}
-												onAdd={addSession}
-												onClose={closeSession}
-											/>
-											<div className="min-h-0 flex-1">
-												{sessions.map((s) => (
-													<TerminalView
-														key={s.id}
-														containerId={activeContainer.id}
-														cmd={s.cmd}
-														active={s.id === activeSessionId}
-														footerNote={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} on ${activeContainer.name} · they end when the sheet closes`}
-													/>
-												))}
-											</div>
-										</div>
+										<ContainerTerminalPanel
+											key={activeContainer.id}
+											containerId={activeContainer.id}
+											containerName={activeContainer.name}
+										/>
 									))}
 								{activeTab === "info" && (
 									<ContainerInfo
@@ -636,5 +584,67 @@ export function ContainerSheet({
 				</>
 			)}
 		</>
+	);
+}
+
+function ContainerTerminalPanel({
+	containerId,
+	containerName,
+}: {
+	containerId: string;
+	containerName: string;
+}) {
+	const nextSessionIdRef = useRef(2);
+	const [sessions, setSessions] = useState<TerminalSession[]>([
+		{ id: "1", label: "Session 1", cmd: "/bin/sh" },
+	]);
+	const [activeSessionId, setActiveSessionId] = useState("1");
+
+	const addSession = useCallback((cmd?: string) => {
+		const num = nextSessionIdRef.current++;
+		const newSession: TerminalSession = {
+			id: String(num),
+			label: `Session ${num}`,
+			cmd: cmd ?? "/bin/sh",
+		};
+		setSessions((prev) => [...prev, newSession]);
+		setActiveSessionId(newSession.id);
+	}, []);
+
+	const closeSession = useCallback(
+		(sessionId: string) => {
+			setSessions((prev) => {
+				const next = prev.filter((s) => s.id !== sessionId);
+				if (next.length === 0) return prev;
+				if (activeSessionId === sessionId) {
+					setActiveSessionId(next[next.length - 1].id);
+				}
+				return next;
+			});
+		},
+		[activeSessionId],
+	);
+
+	return (
+		<div className="flex h-[460px] flex-col overflow-hidden rounded-md border">
+			<SessionList
+				sessions={sessions}
+				activeId={activeSessionId}
+				onSelect={setActiveSessionId}
+				onAdd={addSession}
+				onClose={closeSession}
+			/>
+			<div className="min-h-0 flex-1">
+				{sessions.map((s) => (
+					<TerminalView
+						key={s.id}
+						containerId={containerId}
+						cmd={s.cmd}
+						active={s.id === activeSessionId}
+						footerNote={`${sessions.length} ${sessions.length === 1 ? "session" : "sessions"} on ${containerName} · they end when the sheet closes`}
+					/>
+				))}
+			</div>
+		</div>
 	);
 }
