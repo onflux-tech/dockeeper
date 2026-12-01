@@ -14,6 +14,7 @@ import { useServerAgentUpdateState } from "@/hooks/use-agent-update-tracker";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { serverTags } from "@/lib/fleet";
 import { relativeTime } from "@/lib/format";
+import { stripVersionPrefix } from "@/lib/version";
 import type { ServerRecord } from "@/types/pocketbase";
 import { ServerActionsMenu } from "./server-actions-menu";
 import { ServerNewMenu } from "./server-new-menu";
@@ -25,10 +26,6 @@ const statusConfig = {
 	error: { icon: TriangleAlert, label: "Error", variant: "destructive" },
 	pending: { icon: CircleDashed, label: "Pending", variant: "secondary" },
 } as const;
-
-function stripVersionPrefix(version: string | undefined): string {
-	return (version ?? "").trim().replace(/^v/i, "");
-}
 
 function clockTime(value: string | undefined): string {
 	if (!value) return "";

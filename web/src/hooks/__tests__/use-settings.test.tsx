@@ -203,27 +203,50 @@ describe("useAgentUpdatePlan & useAgentVersions", () => {
 		expect(result.current.data?.to_version).toBe("0.11.0");
 	});
 
-	it("skips querying dev builds and aggregates remaining server plans", async () => {
-		const fetchMock = vi.fn().mockResolvedValue(
-			jsonResponse({
+	it("queries dev builds as well as release versions across servers", async () => {
+		const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+			if (url.endsWith("/srv2")) {
+				return jsonResponse({
+					source: "release",
+					from_version: "dev",
+					to_version: "0.11.0",
+					available: true,
+					agent_runtime: "host",
+				});
+			}
+			return jsonResponse({
 				source: "release",
 				from_version: "0.10.0",
 				to_version: "0.11.0",
 				available: true,
 				agent_runtime: "host",
-			}),
-		);
+			});
+		});
 		globalThis.fetch = fetchMock;
 
 		const servers = [
-			{ id: "srv1", name: "prod", os: "linux", arch: "amd64", agent_version: "0.10.0" },
-			{ id: "srv2", name: "local", os: "windows", arch: "amd64", agent_version: "dev" },
+			{
+				id: "srv1",
+				name: "prod",
+				os: "linux",
+				arch: "amd64",
+				agent_version: "0.10.0",
+				last_seen: "2026-11-30T10:00:00Z",
+			},
+			{
+				id: "srv2",
+				name: "local",
+				os: "windows",
+				arch: "amd64",
+				agent_version: "dev",
+				last_seen: "2026-11-30T10:00:00Z",
+			},
 		] as ServerRecord[];
 
 		const { result } = renderHook(() => useAgentVersions(servers), { wrapper });
 		await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(result.current.data).toEqual([
 			{
 				serverID: "srv1",
@@ -234,16 +257,18 @@ describe("useAgentUpdatePlan & useAgentVersions", () => {
 				source: "release",
 				available: true,
 				error: "",
+				lastSeen: "2026-11-30T10:00:00Z",
 			},
 			{
 				serverID: "srv2",
 				name: "local",
 				platform: "windows/amd64",
 				fromVersion: "dev",
-				toVersion: "",
-				source: "",
-				available: false,
+				toVersion: "0.11.0",
+				source: "release",
+				available: true,
 				error: "",
+				lastSeen: "2026-11-30T10:00:00Z",
 			},
 		]);
 	});
