@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { getAccessToken } from "@/lib/api";
 
 // ── Types ────────────────────────────────────────
@@ -118,4 +118,83 @@ export function useCascadePreview<T extends CascadeEntityType>(entityType: T, en
 			}),
 		enabled: !!entityId,
 	});
+}
+
+function addCount(a: ResourceCount, b: ResourceCount): ResourceCount {
+	return {
+		deletable: a.deletable + b.deletable,
+		protected: a.protected + b.protected,
+	};
+}
+
+export function aggregateContainerCascadePreviews(
+	previews: ContainerCascadePreview[],
+): ContainerCascadePreview {
+	const volumeMap = new Map<string, ResourceItem>();
+	const impact: ContainerCascadePreview["impact"] = {
+		alert_rules: { deletable: 0, protected: 0 },
+		volumes: { deletable: 0, protected: 0, items: [] },
+		notification_logs: { deletable: 0, protected: 0 },
+		backup_policies: { deletable: 0, protected: 0 },
+		terminal_sessions: { deletable: 0, protected: 0 },
+		metrics_records: { deletable: 0, protected: 0 },
+	};
+
+	for (const p of previews) {
+		impact.alert_rules = addCount(impact.alert_rules, p.impact.alert_rules);
+		impact.notification_logs = addCount(impact.notification_logs, p.impact.notification_logs);
+		impact.backup_policies = addCount(impact.backup_policies, p.impact.backup_policies);
+		impact.terminal_sessions = addCount(impact.terminal_sessions, p.impact.terminal_sessions);
+		impact.metrics_records = addCount(impact.metrics_records, p.impact.metrics_records);
+		for (const item of p.impact.volumes.items) {
+			if (!volumeMap.has(item.id)) {
+				volumeMap.set(item.id, item);
+			}
+		}
+	}
+
+	const items = [...volumeMap.values()];
+	impact.volumes = {
+		items,
+		deletable: items.filter((v) => v.eligible).length,
+		protected: items.filter((v) => !v.eligible).length,
+	};
+
+	return {
+		entity: {
+			id: previews.map((p) => p.entity.id).join(","),
+			name: `${previews.length} containers`,
+			type: "container",
+		},
+		impact,
+	};
+}
+
+export function useContainerCascadePreviews(entityIds: string[], enabled = true) {
+	const results = useQueries({
+		queries: entityIds.map((id) => ({
+			queryKey: ["cascade-preview", "container", id],
+			queryFn: () =>
+				fetchJson<ContainerCascadePreview>(`/api/dk/containers/${id}/cascade-preview`, {
+					headers: authHeaders(),
+				}),
+			enabled: enabled && !!id,
+		})),
+	});
+
+	const isLoading = results.some((r) => r.isLoading);
+	const isError = results.some((r) => r.isError);
+	const loaded = results.map((r) => r.data).filter((d): d is ContainerCascadePreview => !!d);
+	const data =
+		!isLoading && !isError && loaded.length === entityIds.length && entityIds.length > 0
+			? aggregateContainerCascadePreviews(loaded)
+			: undefined;
+
+	function refetch() {
+		for (const r of results) {
+			if (r.isError) void r.refetch();
+		}
+	}
+
+	return { data, isLoading, isError, refetch };
 }
