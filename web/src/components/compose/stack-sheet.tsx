@@ -156,7 +156,9 @@ export function StackDownConfirmDialog({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogAction onClick={onConfirm}>Run down</AlertDialogAction>
+					<AlertDialogAction variant="destructive" onClick={onConfirm}>
+						Run down
+					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
@@ -201,11 +203,7 @@ export function StackDeleteConfirmDialog({
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
-					<AlertDialogAction
-						onClick={onConfirm}
-						disabled={isPending}
-						className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-					>
+					<AlertDialogAction variant="destructive" onClick={onConfirm} disabled={isPending}>
 						Delete stack
 					</AlertDialogAction>
 				</AlertDialogFooter>
@@ -300,6 +298,20 @@ export function StackSheet({
 	}, [savedYaml, targetId]);
 
 	useEffect(() => {
+		return () => {
+			abortRef.current?.abort();
+			abortRef.current = null;
+		};
+	}, [targetId, open]);
+
+	useEffect(() => {
+		setLogs([]);
+		setOpRunning(false);
+		setLastOp(null);
+		setLastExitCode(null);
+	}, [targetId]);
+
+	useEffect(() => {
 		logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
 	}, [logs]);
 
@@ -337,16 +349,20 @@ export function StackSheet({
 	const executeOp = useCallback(
 		async (stackId: string, op: "up" | "down" | "pull", yamlToCheck?: string) => {
 			if (op === "up" && yamlToCheck?.trim()) {
-				const result = await validateMut.mutateAsync(yamlToCheck);
-				if (!result.valid) {
-					setValidationErrors(result.errors ?? []);
-					setValidationValid(false);
-					setActiveTab("compose");
-					toast.error("Fix validation errors before deploying");
+				try {
+					const result = await validateMut.mutateAsync(yamlToCheck);
+					if (!result.valid) {
+						setValidationErrors(result.errors ?? []);
+						setValidationValid(false);
+						setActiveTab("compose");
+						toast.error("Fix validation errors before deploying");
+						return;
+					}
+					setValidationErrors([]);
+					setValidationValid(true);
+				} catch {
 					return;
 				}
-				setValidationErrors([]);
-				setValidationValid(true);
 			}
 
 			setActiveTab("output");
@@ -415,34 +431,50 @@ export function StackSheet({
 
 	const handleValidate = async () => {
 		if (!yaml.trim()) return;
-		const result = await validateMut.mutateAsync(yaml);
-		setValidationErrors(result.errors ?? []);
-		setValidationValid(result.valid);
-		if (result.valid) {
-			toast.success("YAML is valid");
+		try {
+			const result = await validateMut.mutateAsync(yaml);
+			setValidationErrors(result.errors ?? []);
+			setValidationValid(result.valid);
+			if (result.valid) {
+				toast.success("YAML is valid");
+			}
+		} catch {
+			void 0;
 		}
 	};
 
 	const handleSave = async () => {
 		if (!activeStack || !dirty || isImported) return;
-		await updateMut.mutateAsync({ id: activeStack.id, yaml_content: yaml });
+		try {
+			await updateMut.mutateAsync({ id: activeStack.id, yaml_content: yaml });
+		} catch {
+			void 0;
+		}
 	};
 
 	const handleSaveAndUp = async () => {
 		if (!activeStack || isImported) return;
 		if (yaml.trim()) {
-			const result = await validateMut.mutateAsync(yaml);
-			if (!result.valid) {
-				setValidationErrors(result.errors ?? []);
-				setValidationValid(false);
-				toast.error("Fix validation errors before deploying");
+			try {
+				const result = await validateMut.mutateAsync(yaml);
+				if (!result.valid) {
+					setValidationErrors(result.errors ?? []);
+					setValidationValid(false);
+					toast.error("Fix validation errors before deploying");
+					return;
+				}
+				setValidationErrors([]);
+				setValidationValid(true);
+			} catch {
 				return;
 			}
-			setValidationErrors([]);
-			setValidationValid(true);
 		}
 		if (dirty) {
-			await updateMut.mutateAsync({ id: activeStack.id, yaml_content: yaml });
+			try {
+				await updateMut.mutateAsync({ id: activeStack.id, yaml_content: yaml });
+			} catch {
+				return;
+			}
 		}
 		await executeOp(activeStack.id, "up");
 	};

@@ -64,8 +64,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 	const updateMut = useUpdateStack();
 	const deleteMut = useDeleteStack();
 	const validateMut = useValidateCompose();
-
-	// Fetch containers in this stack for multi-log viewer.
 	const { data: stackContainersResult } = useCollection("containers", {
 		filter: `compose_stack = '${stack.id}'`,
 		perPage: 20,
@@ -76,15 +74,11 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 			?.slice(0, 6) ?? [];
 
 	const dirty = yaml !== stack.yaml_content;
-
-	// Sync yaml when stack changes externally
 	useEffect(() => {
 		setYaml(stack.yaml_content);
 		setValidationErrors([]);
 		setValidationValid(null);
 	}, [stack.yaml_content]);
-
-	// Auto-scroll logs
 	useEffect(() => {
 		logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
 	}, [logs]);
@@ -109,7 +103,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 
 	const runOp = useCallback(
 		async (op: "up" | "down" | "pull") => {
-			// Auto-validate before "up"
 			if (op === "up" && yaml.trim()) {
 				const result = await validateMut.mutateAsync(yaml);
 				if (!result.valid) {
@@ -171,7 +164,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 
 	return (
 		<div className="flex flex-col gap-4">
-			{/* Header */}
 			<div className="flex items-center justify-between">
 				<div className="flex items-center gap-3">
 					<h2 className="text-lg font-semibold">{stack.name}</h2>
@@ -203,7 +195,12 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 						<Play className="mr-1.5 h-3.5 w-3.5" />
 						Up
 					</Button>
-					<Button variant="outline" size="sm" onClick={() => setDownOpen(true)} disabled={opRunning}>
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => setDownOpen(true)}
+						disabled={opRunning}
+					>
 						<Square className="mr-1.5 h-3.5 w-3.5" />
 						Down
 					</Button>
@@ -219,7 +216,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 				</div>
 			</div>
 
-			{/* YAML Editor */}
 			<div className="space-y-1.5">
 				<div className="flex items-center justify-between">
 					<label className="flex items-center gap-1.5 text-xs font-medium">
@@ -269,7 +265,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 				/>
 			</div>
 
-			{/* Validation Errors */}
 			{validationErrors.length > 0 && (
 				<div className="rounded-md border border-destructive/50 bg-destructive/5 p-3">
 					<p className="mb-1.5 text-xs font-medium text-destructive">Validation Errors</p>
@@ -286,7 +281,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 				</div>
 			)}
 
-			{/* Operation Logs */}
 			{logs.length > 0 && (
 				<div className="space-y-1.5">
 					<label className="text-xs font-medium">Output</label>
@@ -299,7 +293,6 @@ export function StackDetail({ stack, onDeleted }: StackDetailProps) {
 				</div>
 			)}
 
-			{/* Multi-Container Log Viewer */}
 			{showMultiLog && stackContainerIds.length >= 2 && (
 				<MultiLogViewer containerIds={stackContainerIds} onClose={() => setShowMultiLog(false)} />
 			)}
