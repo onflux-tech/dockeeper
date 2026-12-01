@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewCounts, OverviewSourceState, UpNextItem } from "@/lib/overview";
 import type { ServerRecord } from "@/types/pocketbase";
 import { OverviewStats } from "../overview-stats";
@@ -37,6 +37,15 @@ function sources(overrides: Record<string, OverviewSourceState> = {}) {
 }
 
 describe("OverviewStats", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 10, 30, 18, 12));
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("renders the KPI values and metas", () => {
 		render(<OverviewStats counts={counts()} sources={sources()} staleAt={null} range="24h" />);
 

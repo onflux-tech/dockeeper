@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRecord } from "@/types/pocketbase";
 import { ServersTable } from "../servers-table";
 
@@ -41,6 +41,15 @@ function renderTable(overrides: Partial<React.ComponentProps<typeof ServersTable
 }
 
 describe("ServersTable", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 10, 30, 18, 12));
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("renders the server metrics, containers and uptime", () => {
 		renderTable();
 

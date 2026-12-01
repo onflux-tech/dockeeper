@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpNextItem } from "@/lib/overview";
 import { UpNext } from "../up-next";
 
@@ -61,6 +61,15 @@ function renderUpNext(overrides: Partial<React.ComponentProps<typeof UpNext>> = 
 }
 
 describe("UpNext", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 10, 30, 18, 12));
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("groups the items and renders the schedule", () => {
 		renderUpNext();
 
