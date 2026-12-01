@@ -1,16 +1,23 @@
-import { Plus, X } from "lucide-react";
+import { Plus, Terminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export interface TerminalSession {
 	id: string;
 	label: string;
+	cmd?: string;
 }
 
 interface SessionListProps {
 	sessions: TerminalSession[];
 	activeId: string;
 	onSelect: (id: string) => void;
-	onAdd: () => void;
+	onAdd: (cmd?: string) => void;
 	onClose: (id: string) => void;
 }
 
@@ -50,15 +57,30 @@ export function SessionList({ sessions, activeId, onSelect, onAdd, onClose }: Se
 					)}
 				</button>
 			))}
-			<Button
-				variant="ghost"
-				size="icon"
-				className="h-6 w-6 shrink-0"
-				onClick={onAdd}
-				title="New session"
-			>
-				<Plus className="h-3.5 w-3.5" />
-			</Button>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						variant="ghost"
+						size="icon"
+						className="h-6 w-6 shrink-0"
+						title="New session"
+						aria-label="New session"
+					>
+						<Plus className="h-3.5 w-3.5" />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start">
+					<DropdownMenuItem onClick={() => onAdd("/bin/sh")}>
+						<Terminal className="mr-2 h-3.5 w-3.5" />
+						/bin/sh
+						<span className="ml-auto pl-3 text-[11px] text-muted-foreground">default</span>
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => onAdd("/bin/bash")}>
+						<Terminal className="mr-2 h-3.5 w-3.5" />
+						/bin/bash
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 		</div>
 	);
 }

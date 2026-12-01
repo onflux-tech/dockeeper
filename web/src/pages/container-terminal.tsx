@@ -24,11 +24,12 @@ export default function ContainerTerminalPage() {
 	const [sessions, setSessions] = useState<TerminalSession[]>([{ id: "1", label: "Session 1" }]);
 	const [activeId, setActiveId] = useState("1");
 
-	const addSession = useCallback(() => {
+	const addSession = useCallback((cmd?: string) => {
 		const num = nextIdRef.current++;
 		const newSession: TerminalSession = {
 			id: String(num),
 			label: `Session ${num}`,
+			cmd,
 		};
 		setSessions((prev) => [...prev, newSession]);
 		setActiveId(newSession.id);
@@ -83,7 +84,7 @@ export default function ContainerTerminalPage() {
 			<div className="flex-1 min-h-0">
 				{id &&
 					sessions.map((s) => (
-						<TerminalView key={s.id} containerId={id} active={s.id === activeId} />
+						<TerminalView key={s.id} containerId={id} cmd={s.cmd} active={s.id === activeId} />
 					))}
 			</div>
 		</div>

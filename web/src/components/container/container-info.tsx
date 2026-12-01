@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Link } from "react-router";
 import {
 	Globe,
 	Tag,
@@ -9,8 +11,10 @@ import {
 	Lock,
 	Layers,
 	Box,
+	ArrowUpRight,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { relativeTime } from "@/lib/format";
@@ -67,34 +71,51 @@ function PortsList({ ports }: { ports: unknown }) {
 	);
 	if (entries.length === 0) return <span>—</span>;
 
+	const hasLoopback = entries.some(([port]) => port.startsWith("127.0.0.1"));
+
 	return (
-		<div className="flex flex-wrap gap-1">
-			{entries.map(([port]) => (
-				<Badge key={port} variant="outline" className="text-xs font-mono">
-					{port}
-				</Badge>
-			))}
+		<div className="flex flex-col gap-1">
+			<div className="flex flex-wrap gap-1">
+				{entries.map(([port]) => (
+					<Badge key={port} variant="outline" className="font-mono text-xs">
+						{port}
+					</Badge>
+				))}
+			</div>
+			{hasLoopback && (
+				<span className="text-[11px] text-muted-foreground">
+					Loopback only. Not reachable from other hosts.
+				</span>
+			)}
 		</div>
 	);
 }
 
 function LabelsList({ labels }: { labels: unknown }) {
+	const [expanded, setExpanded] = useState(false);
 	const parsed = parseJSON(labels) as Record<string, string> | null;
 	if (!parsed || Object.keys(parsed).length === 0) return <span>—</span>;
 
-	const entries = Object.entries(parsed).slice(0, 8);
+	const allEntries = Object.entries(parsed);
+	const entries = expanded ? allEntries : allEntries.slice(0, 8);
+	const remaining = allEntries.length - 8;
 	return (
 		<div className="flex flex-col gap-0.5">
 			{entries.map(([k, v]) => (
-				<span key={k} className="text-xs font-mono truncate">
+				<span key={k} className="truncate font-mono text-xs">
 					<span className="text-muted-foreground">{k}=</span>
 					{String(v)}
 				</span>
 			))}
-			{Object.keys(parsed).length > 8 && (
-				<span className="text-xs text-muted-foreground">
-					+{Object.keys(parsed).length - 8} more
-				</span>
+			{remaining > 0 && (
+				<Button
+					variant="link"
+					size="sm"
+					className="h-auto w-fit p-0 text-xs"
+					onClick={() => setExpanded((prev) => !prev)}
+				>
+					{expanded ? "Show less" : `Show ${remaining} more`}
+				</Button>
 			)}
 		</div>
 	);
@@ -163,7 +184,7 @@ function EnvVarsList({ envVars }: { envVars: unknown }) {
 }
 
 export function ContainerInfo({ container, isLoading }: ContainerInfoProps) {
-	if (isLoading || !container) {
+	if (isLoading) {
 		return (
 			<Card>
 				<CardHeader>
@@ -173,7 +194,7 @@ export function ContainerInfo({ container, isLoading }: ContainerInfoProps) {
 					<div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
 						{Array.from({ length: 9 }).map((_, i) => (
 							<div key={i} className="flex items-start gap-3">
-								<Skeleton className="h-4 w-4 mt-0.5" />
+								<Skeleton className="mt-0.5 h-4 w-4" />
 								<div className="flex flex-col gap-1">
 									<Skeleton className="h-3 w-16" />
 									<Skeleton className="h-4 w-24" />
@@ -185,6 +206,23 @@ export function ContainerInfo({ container, isLoading }: ContainerInfoProps) {
 			</Card>
 		);
 	}
+
+	if (!container) {
+		return (
+			<Card>
+				<CardContent className="py-8 text-center text-sm text-muted-foreground">
+					Container details unavailable.
+				</CardContent>
+			</Card>
+		);
+	}
+
+	const envParsed = parseJSON(container.env_vars);
+	const envCount = Array.isArray(envParsed)
+		? envParsed.length
+		: envParsed && typeof envParsed === "object"
+			? Object.keys(envParsed).length
+			: 0;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -252,10 +290,19 @@ export function ContainerInfo({ container, isLoading }: ContainerInfoProps) {
 				</Card>
 
 				<Card>
-					<CardHeader>
-						<CardTitle className="text-sm flex items-center gap-2">
-							<Layers className="h-4 w-4" /> Volumes
+					<CardHeader className="flex flex-row items-center justify-between space-y-0">
+						<CardTitle className="flex items-center gap-2 text-sm">
+							<Layers className="h-4 w-4" /> Mounts
 						</CardTitle>
+						{container.server && (
+							<Link
+								to={`/servers/${container.server}?tab=storage`}
+								className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+							>
+								Open in Storage
+								<ArrowUpRight className="h-3 w-3" />
+							</Link>
+						)}
 					</CardHeader>
 					<CardContent>
 						<VolumesList volumes={container.volumes} />
@@ -264,12 +311,18 @@ export function ContainerInfo({ container, isLoading }: ContainerInfoProps) {
 
 				<Card>
 					<CardHeader>
-						<CardTitle className="text-sm flex items-center gap-2">
+						<CardTitle className="flex items-center gap-2 text-sm">
 							<Lock className="h-4 w-4" /> Environment
 						</CardTitle>
 					</CardHeader>
-					<CardContent>
+					<CardContent className="space-y-2">
 						<EnvVarsList envVars={container.env_vars} />
+						{envCount > 0 && (
+							<p className="text-[11px] text-muted-foreground">
+								{envCount} environment variables live in the Environment tab, masked until you
+								reveal them.
+							</p>
+						)}
 					</CardContent>
 				</Card>
 			</div>

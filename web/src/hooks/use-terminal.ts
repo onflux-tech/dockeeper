@@ -19,6 +19,7 @@ interface UseTerminalReturn {
 	toggleSearch: () => void;
 	findNext: () => void;
 	findPrevious: () => void;
+	clear: () => void;
 }
 
 const THEME = {
@@ -235,6 +236,10 @@ export function useTerminal(
 		}
 	}, [searchQuery]);
 
+	const clear = useCallback(() => {
+		termRef.current?.clear();
+	}, []);
+
 	return {
 		containerRef,
 		connected,
@@ -244,5 +249,6 @@ export function useTerminal(
 		toggleSearch,
 		findNext,
 		findPrevious,
+		clear,
 	};
 }
