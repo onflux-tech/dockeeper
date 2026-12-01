@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,20 +15,13 @@ const validateMut = {
 	isPending: false,
 };
 
-vi.mock("@/hooks/use-collection", () => ({
-	useCollection: (name: string) => {
-		if (name === "servers") {
-			return {
-				data: {
-					items: [
-						{ id: "s1", hostname: "takeflow", status: "online" },
-						{ id: "s2", hostname: "offline", status: "offline" },
-					],
-				},
-			};
-		}
-		return { data: { items: [] } };
-	},
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({
+		data: [
+			{ id: "s1", hostname: "takeflow", status: "online" },
+			{ id: "s2", hostname: "offline", status: "offline" },
+		],
+	}),
 }));
 
 vi.mock("@/hooks/use-compose", () => ({
@@ -63,7 +56,8 @@ describe("compose create", () => {
 	beforeEach(() => {
 		createMut.isSuccess = false;
 		createMut.mutateAsync.mockClear();
-		validateMut.mutateAsync.mockClear();
+		validateMut.mutateAsync.mockReset();
+		validateMut.mutateAsync.mockResolvedValue({ valid: true, errors: [] });
 	});
 
 	it("starts with the server from the query", async () => {
@@ -143,5 +137,46 @@ describe("compose create", () => {
 		await waitFor(() => expect(validateMut.mutateAsync).toHaveBeenCalled());
 
 		expect(screen.getByRole("button", { name: /next/i })).toBeDisabled();
+	});
+
+	it("loads .yml file upload and rejects files over 100 KB", async () => {
+		renderCreate("/compose/create?server=s1");
+
+		const input = screen.getByLabelText("Upload YAML file") as HTMLInputElement;
+		const smallFile = new File(["services:\n  api:\n    image: nginx:alpine\n"], "compose.yml", {
+			type: "text/yaml",
+		});
+		fireEvent.change(input, { target: { files: [smallFile] } });
+
+		await waitFor(() =>
+			expect((screen.getByLabelText("Compose YAML") as HTMLTextAreaElement).value).toContain(
+				"nginx:alpine",
+			),
+		);
+
+		const bigContent = "a".repeat(100 * 1024 + 1);
+		const bigFile = new File([bigContent], "huge.yml", { type: "text/yaml" });
+		fireEvent.change(input, { target: { files: [bigFile] } });
+
+		expect(await screen.findByText(/100 KB/i)).toBeInTheDocument();
+	});
+
+	it("renders 4-item validation checklist and handles null errors payload", async () => {
+		validateMut.mutateAsync.mockResolvedValueOnce({ valid: true, errors: null });
+		const user = userEvent.setup();
+		renderCreate("/compose/create?server=s1");
+
+		await user.type(screen.getByLabelText("Stack Name"), "billing");
+		await user.type(
+			screen.getByLabelText("Compose YAML"),
+			"services:\n  web:\n    image: nginx:alpine",
+		);
+		await user.click(screen.getByRole("button", { name: /validate/i }));
+
+		await waitFor(() => expect(screen.getByText("YAML syntax")).toBeInTheDocument());
+		expect(screen.getByText("Top-level keys")).toBeInTheDocument();
+		expect(screen.getByText("Image or build per service")).toBeInTheDocument();
+		expect(screen.getByText("Volume mounts")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
 	});
 });
