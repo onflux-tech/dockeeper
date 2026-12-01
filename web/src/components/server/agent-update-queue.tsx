@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
 	ArrowRight,
 	CircleCheck,
@@ -21,12 +22,17 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { setServerAgentUpdateState } from "@/hooks/use-agent-update-tracker";
 import { useHasCapability } from "@/hooks/use-permissions";
+import { useRealtime } from "@/hooks/use-realtime";
 import { useServers } from "@/hooks/use-servers";
 import {
 	createAgentMuteWindow,
+	isDevAgentVersion,
 	streamAgentUpdate,
 	useAgentVersions,
+	useLatestRelease,
 	type AgentVersionPlan,
 } from "@/hooks/use-settings";
 import { getAccessToken } from "@/lib/api";
@@ -48,10 +54,22 @@ interface QueueEntry {
 	error: string;
 }
 
-function isDevBuild(version: string): boolean {
-	const clean = version.replace(/^v/, "");
-	return clean === "" || clean === "dev" || clean === "develop";
+function stripVersion(version: string | undefined): string {
+	return (version ?? "").trim().replace(/^v/i, "");
 }
+
+function versionMatches(current: string | undefined, target: string): boolean {
+	const cleanTarget = stripVersion(target);
+	if (!cleanTarget) return true;
+	return stripVersion(current) === cleanTarget;
+}
+
+const rowDotColor: Record<ServerRecord["status"], string> = {
+	online: "bg-primary",
+	offline: "bg-subtle",
+	error: "bg-destructive",
+	pending: "bg-warning",
+};
 
 async function fetchServers(): Promise<ServerRecord[]> {
 	const token = getAccessToken();
@@ -66,24 +84,41 @@ function delay(ms: number): Promise<void> {
 
 async function waitForBackOnline(
 	serverID: string,
+	toVersion: string,
+	initialVersion: string,
 	timeoutMs: number,
 ): Promise<{ back: boolean; elapsed: number }> {
 	const started = Date.now();
 	const deadline = started + timeoutMs;
 	let sawOffline = false;
+	const cleanInit = stripVersion(initialVersion);
+	const cleanTo = stripVersion(toVersion);
 	while (Date.now() < deadline) {
-		const servers = await fetchServers();
-		const server = servers.find((item) => item.id === serverID);
-		const status = server?.status ?? "offline";
-		if (status === "offline") sawOffline = true;
-		if (sawOffline && status === "online") {
-			return { back: true, elapsed: Date.now() - started };
+		try {
+			const servers = await fetchServers();
+			const server = servers.find((item) => item.id === serverID);
+			const status = server?.status ?? "offline";
+			if (status === "offline") sawOffline = true;
+			const versionReady = versionMatches(server?.agent_version, cleanTo);
+			const fastReconnected =
+				status === "online" && cleanTo !== "" && cleanInit !== cleanTo && versionReady;
+			if ((sawOffline && status === "online" && versionReady) || fastReconnected) {
+				return { back: true, elapsed: Date.now() - started };
+			}
+		} catch {
+			await delay(STATUS_POLL_MS);
+			continue;
 		}
 		await delay(STATUS_POLL_MS);
 	}
-	const servers = await fetchServers();
-	const server = servers.find((item) => item.id === serverID);
-	return { back: server?.status === "online", elapsed: Date.now() - started };
+	try {
+		const servers = await fetchServers();
+		const server = servers.find((item) => item.id === serverID);
+		const versionReady = versionMatches(server?.agent_version, cleanTo);
+		return { back: server?.status === "online" && versionReady, elapsed: Date.now() - started };
+	} catch {
+		return { back: false, elapsed: Date.now() - started };
+	}
 }
 
 interface AgentUpdateQueueDialogProps {
@@ -93,16 +128,34 @@ interface AgentUpdateQueueDialogProps {
 }
 
 export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdateQueueDialogProps) {
+	const qc = useQueryClient();
+	const canMuteAlerts = useHasCapability("alerts.manage");
 	const [phase, setPhase] = useState<"confirm" | "running" | "finished">("confirm");
 	const [toggles, setToggles] = useState<Record<string, boolean>>({});
 	const [entries, setEntries] = useState<QueueEntry[]>([]);
 	const [stopIfNotBack, setStopIfNotBack] = useState(true);
-	const [muteAlerts, setMuteAlerts] = useState(true);
+	const [muteAlerts, setMuteAlerts] = useState(canMuteAlerts);
 	const [finishedAt, setFinishedAt] = useState<Date | null>(null);
+	const [prevOpen, setPrevOpen] = useState(open);
 	const stopRef = useRef(false);
 
+	if (open !== prevOpen) {
+		setPrevOpen(open);
+		if (open) {
+			setPhase("confirm");
+			setToggles({});
+			setEntries([]);
+			setStopIfNotBack(true);
+			setMuteAlerts(canMuteAlerts);
+			setFinishedAt(null);
+			stopRef.current = false;
+		}
+	}
+
 	const selected = plans
-		.filter((plan) => toggles[plan.serverID] ?? (plan.available && !isDevBuild(plan.fromVersion)))
+		.filter(
+			(plan) => toggles[plan.serverID] ?? (plan.available && !isDevAgentVersion(plan.fromVersion)),
+		)
 		.map((plan) => plan.serverID);
 	const targetVersion = plans.find((plan) => selected.includes(plan.serverID))?.toVersion ?? "";
 	const doneCount = entries.filter((entry) => entry.state === "done").length;
@@ -118,8 +171,13 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 		);
 	}
 
-	async function updateServer(plan: AgentVersionPlan) {
-		if (muteAlerts) {
+	async function updateServer(plan: AgentVersionPlan): Promise<"sent" | "up-to-date" | "failed"> {
+		setServerAgentUpdateState(plan.serverID, {
+			phase: "updating",
+			fromVersion: plan.fromVersion,
+			toVersion: plan.toVersion,
+		});
+		if (canMuteAlerts && muteAlerts) {
 			try {
 				await createAgentMuteWindow(plan.serverID, plan.name);
 			} catch (err) {
@@ -129,36 +187,64 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 
 		patchEntry(plan.serverID, { state: "running", meta: "sending" });
 		let failure = "";
+		let upToDate = false;
 		try {
 			await streamAgentUpdate(plan.serverID, (state) => {
 				if (state.step === "error") failure = state.error;
+				if (state.upToDate) upToDate = true;
 			});
 		} catch (err) {
 			failure = (err as Error).message;
 		}
 		if (failure) {
+			setServerAgentUpdateState(plan.serverID, null);
 			patchEntry(plan.serverID, { state: "failed", meta: failure, error: failure });
-			return false;
+			return "failed";
 		}
-		return true;
+		if (upToDate) {
+			setServerAgentUpdateState(plan.serverID, null);
+			patchEntry(plan.serverID, { state: "done", meta: `${plan.toVersion} · up to date` });
+			return "up-to-date";
+		}
+		return "sent";
 	}
 
 	async function waitForServer(plan: AgentVersionPlan) {
-		patchEntry(plan.serverID, { state: "restarting", meta: "restarting" });
-		const result = await waitForBackOnline(plan.serverID, RECONNECT_TIMEOUT_MS);
-		if (!result.back) {
-			patchEntry(plan.serverID, {
-				state: "failed",
-				meta: "no reconnect",
-				error: "no reconnect",
-			});
-			return false;
-		}
-		patchEntry(plan.serverID, {
-			state: "done",
-			meta: `${plan.toVersion} · ${Math.round(result.elapsed / 1000)} s`,
+		setServerAgentUpdateState(plan.serverID, {
+			phase: "restarting",
+			fromVersion: plan.fromVersion,
+			toVersion: plan.toVersion,
 		});
-		return true;
+		patchEntry(plan.serverID, { state: "restarting", meta: "restarting" });
+		try {
+			const result = await waitForBackOnline(
+				plan.serverID,
+				plan.toVersion,
+				plan.fromVersion,
+				RECONNECT_TIMEOUT_MS,
+			);
+			if (!result.back) {
+				patchEntry(plan.serverID, {
+					state: "failed",
+					meta: "no reconnect",
+					error: "no reconnect",
+				});
+				return false;
+			}
+			patchEntry(plan.serverID, {
+				state: "done",
+				meta: `${plan.toVersion} · ${Math.round(result.elapsed / 1000)} s`,
+			});
+			return true;
+		} finally {
+			setServerAgentUpdateState(plan.serverID, null);
+		}
+	}
+
+	function invalidateFleet() {
+		void qc.invalidateQueries({ queryKey: ["servers"] });
+		void qc.invalidateQueries({ queryKey: ["agent-versions"] });
+		void qc.invalidateQueries({ queryKey: ["agent-update-plan"] });
 	}
 
 	async function handleStart() {
@@ -177,24 +263,35 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 			})),
 		);
 
-		for (const plan of targets) {
-			if (stopRef.current) break;
-			const sent = await updateServer(plan);
-			if (!sent) continue;
-			const back = await waitForServer(plan);
-			if (!back && stopIfNotBack) break;
+		try {
+			for (const plan of targets) {
+				if (stopRef.current) break;
+				const status = await updateServer(plan);
+				if (status === "failed" || status === "up-to-date") continue;
+				const back = await waitForServer(plan);
+				if (!back && stopIfNotBack) break;
+			}
+		} finally {
+			for (const plan of targets) {
+				setServerAgentUpdateState(plan.serverID, null);
+			}
+			invalidateFleet();
+			setFinishedAt(new Date());
+			setPhase("finished");
 		}
-
-		setFinishedAt(new Date());
-		setPhase("finished");
 	}
 
 	async function handleRetry(plan: AgentVersionPlan) {
 		setPhase("running");
-		const sent = await updateServer(plan);
-		if (sent) await waitForServer(plan);
-		setFinishedAt(new Date());
-		setPhase("finished");
+		try {
+			const status = await updateServer(plan);
+			if (status === "sent") await waitForServer(plan);
+		} finally {
+			setServerAgentUpdateState(plan.serverID, null);
+			invalidateFleet();
+			setFinishedAt(new Date());
+			setPhase("finished");
+		}
 	}
 
 	return (
@@ -210,71 +307,56 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 							onClose={() => onOpenChange(false)}
 						/>
 
-						<div className="flex flex-col gap-1">
+						<div className="flex flex-col divide-y divide-border rounded-lg border border-border">
 							{plans.map((plan) => {
-								const checked = selected.includes(plan.serverID);
+								const dev = isDevAgentVersion(plan.fromVersion);
+								const disabled = dev || !plan.available;
+								const checked = toggles[plan.serverID] ?? (plan.available && !dev);
 								return (
-									<div
-										key={plan.serverID}
-										className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-secondary/50"
-									>
+									<label key={plan.serverID} className="flex items-center gap-2.5 px-3 py-2">
 										<Checkbox
 											checked={checked}
+											disabled={disabled}
 											onCheckedChange={(value) => toggle(plan.serverID, value === true)}
-											aria-label={plan.name}
 										/>
-										<span className="flex-1 text-[13px] leading-normal">{plan.name}</span>
+										<span className="flex-1 text-[13px]">{plan.name}</span>
 										{plan.error ? (
-											<span className="font-mono text-[12px] text-destructive">{plan.error}</span>
+											<span className="font-mono text-[11px] text-destructive">{plan.error}</span>
+										) : dev ? (
+											<span className="font-mono text-[11px] text-subtle">dev build</span>
 										) : (
-											<span className="flex items-center gap-2">
-												<span className="font-mono text-[12px] text-muted-foreground">
-													{plan.fromVersion}
-												</span>
-												<ArrowRight className="size-3.5 text-subtle" aria-hidden />
-												<span className="font-mono text-[12px] font-semibold text-primary">
-													{plan.toVersion}
-												</span>
+											<span className="flex items-center gap-1.5 font-mono text-[11px]">
+												<span className="text-subtle">{plan.fromVersion}</span>
+												<ArrowRight className="size-3 text-subtle" aria-hidden />
+												<span className="text-primary">{plan.toVersion}</span>
 											</span>
 										)}
-									</div>
+									</label>
 								);
 							})}
 						</div>
 
-						{plans.some((plan) => isDevBuild(plan.fromVersion)) ? (
-							<p className="text-[12px] leading-[17px] text-muted-foreground">
-								{plans
-									.filter((plan) => isDevBuild(plan.fromVersion))
-									.map((plan) => plan.name)
-									.join(", ")}{" "}
-								runs a dev build, which counts as older than any release. Tick it to replace it too.
-							</p>
-						) : null}
-
-						<div className="flex flex-col gap-2.5">
-							<p className="flex items-start gap-2.5 text-[12px] leading-[17px] text-muted-foreground">
-								<Info className="mt-0.5 size-3.5 shrink-0 text-subtle" aria-hidden />
-								One at a time, top to bottom: the next starts after the previous agent reconnects.
-							</p>
+						<div className="flex flex-col gap-2">
 							<label className="flex items-center gap-2.5">
 								<Checkbox
 									checked={stopIfNotBack}
 									onCheckedChange={(value) => setStopIfNotBack(value === true)}
 								/>
 								<span className="text-[13px] leading-normal">
-									Stop if an agent doesn't reconnect within 2 min
+									Stop if an agent doesn&apos;t reconnect within 2 min
 								</span>
 							</label>
-							<label className="flex items-center gap-2.5">
-								<Checkbox
-									checked={muteAlerts}
-									onCheckedChange={(value) => setMuteAlerts(value === true)}
-								/>
-								<span className="text-[13px] leading-normal">
-									Mute alerts on each server while it restarts
-								</span>
-							</label>
+							{canMuteAlerts ? (
+								<label className="flex items-center gap-2.5">
+									<Checkbox
+										checked={muteAlerts}
+										onCheckedChange={(value) => setMuteAlerts(value === true)}
+									/>
+									<span className="text-[13px] leading-normal">
+										Mute alerts on each server while it restarts
+									</span>
+								</label>
+							) : null}
 						</div>
 
 						<DialogFooter className="gap-2 pt-1">
@@ -285,7 +367,7 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 							<Button variant="ghost" onClick={() => onOpenChange(false)}>
 								Cancel
 							</Button>
-							<Button onClick={handleStart} disabled={selected.length === 0}>
+							<Button onClick={() => void handleStart()} disabled={selected.length === 0}>
 								<Download className="size-3.5" aria-hidden />
 								Update {selected.length} agents
 							</Button>
@@ -367,8 +449,13 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 						{failed.length > 0 ? (
 							<div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
 								<p className="text-[12px] leading-[17px] text-muted-foreground">
-									{failed.map((entry) => entry.name).join(", ")} went offline before its turn, so it
-									still runs the old version. Retry once it's back online.
+									{failed.every(
+										(entry) =>
+											entry.error === "no reconnect" ||
+											entry.error.toLowerCase().includes("offline"),
+									)
+										? `${failed.map((entry) => entry.name).join(", ")} didn't reconnect in time, so check the agent status and retry.`
+										: `${failed.map((entry) => entry.name).join(", ")} failed to finish updating and still runs the old version. Retry once ready.`}
 								</p>
 							</div>
 						) : null}
@@ -397,17 +484,20 @@ export function AgentUpdateQueueDialog({ open, onOpenChange, plans }: AgentUpdat
 }
 
 function EntryRow({ entry }: { entry: QueueEntry }) {
+	const icon =
+		entry.state === "done" ? (
+			<CircleCheck className="size-[15px] text-primary" aria-hidden />
+		) : entry.state === "failed" ? (
+			<CircleX className="size-[15px] text-destructive" aria-hidden />
+		) : entry.state === "queued" ? (
+			<CircleDashed className="size-[15px] text-subtle" aria-hidden />
+		) : (
+			<LoaderCircle className="size-[15px] animate-spin text-primary" aria-hidden />
+		);
+
 	return (
 		<div className="flex items-center gap-2.5">
-			{entry.state === "done" ? (
-				<CircleCheck className="size-[15px] text-primary" aria-hidden />
-			) : entry.state === "failed" ? (
-				<CircleX className="size-[15px] text-destructive" aria-hidden />
-			) : entry.state === "queued" ? (
-				<CircleDashed className="size-[15px] text-subtle" aria-hidden />
-			) : (
-				<LoaderCircle className="size-[15px] text-primary" aria-hidden />
-			)}
+			{icon}
 			<span className="flex-1 text-[13px] leading-normal">{entry.name}</span>
 			<span
 				className={cn(
@@ -421,15 +511,19 @@ function EntryRow({ entry }: { entry: QueueEntry }) {
 	);
 }
 
-interface QueueHeaderProps {
+function QueueHeader({
+	icon,
+	tone,
+	title,
+	sub,
+	onClose,
+}: {
 	icon: ReactNode;
 	tone: string;
 	title: string;
 	sub: string;
 	onClose: () => void;
-}
-
-function QueueHeader({ icon, tone, title, sub, onClose }: QueueHeaderProps) {
+}) {
 	return (
 		<div className="flex items-center gap-3">
 			<div className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", tone)}>
@@ -449,16 +543,33 @@ function QueueHeader({ icon, tone, title, sub, onClose }: QueueHeaderProps) {
 }
 
 export function AgentVersionsPanel() {
+	useRealtime("servers");
 	const { data: servers } = useServers();
 	const plans = useAgentVersions(servers ?? []);
+	const latestRelease = useLatestRelease();
 	const canManage = useHasCapability("settings.manage");
 	const [queueOpen, setQueueOpen] = useState(false);
 	const [updateTarget, setUpdateTarget] = useState<ServerRecord | null>(null);
 
 	const rows = plans.data ?? [];
-	const outdated = rows.filter((plan) => plan.available && !isDevBuild(plan.fromVersion));
-	const devBuilds = rows.filter((plan) => isDevBuild(plan.fromVersion));
-	const latest = rows.filter((plan) => !plan.available && !plan.error);
+	const outdated = rows.filter((plan) => plan.available && !isDevAgentVersion(plan.fromVersion));
+	const devBuilds = rows.filter((plan) => isDevAgentVersion(plan.fromVersion));
+	const latest = rows.filter(
+		(plan) => !isDevAgentVersion(plan.fromVersion) && !plan.available && !plan.error,
+	);
+
+	const outdatedCounts = new Map<string, number>();
+	for (const plan of outdated) {
+		const clean = stripVersion(plan.fromVersion) || plan.fromVersion;
+		outdatedCounts.set(clean, (outdatedCounts.get(clean) ?? 0) + 1);
+	}
+	const latestVersion = stripVersion(
+		latest[0]?.toVersion ||
+			outdated[0]?.toVersion ||
+			latestRelease.data?.latest ||
+			latestRelease.data?.current ||
+			"",
+	);
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -481,63 +592,103 @@ export function AgentVersionsPanel() {
 			</div>
 
 			<div className="flex flex-wrap items-center gap-4">
-				{outdated.map((plan) => (
-					<span
-						key={plan.fromVersion}
-						className="flex items-center gap-1.5 text-[12px] text-warning"
-					>
-						<span className="size-1.5 rounded-full bg-warning" />
-						{outdated.filter((item) => item.fromVersion === plan.fromVersion).length} on{" "}
-						{plan.fromVersion}
-					</span>
+				{Array.from(outdatedCounts.entries()).map(([version, count]) => (
+					<div key={version} className="flex items-center gap-1.5">
+						<span className="font-mono text-[14px] leading-normal font-semibold text-warning">
+							{count}
+						</span>
+						<span className="text-[12px] leading-normal text-subtle">on {version}</span>
+					</div>
 				))}
 				{devBuilds.length > 0 ? (
-					<span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-						<span className="size-1.5 rounded-full bg-subtle" />
-						{devBuilds.length} dev build
-					</span>
+					<div className="flex items-center gap-1.5">
+						<span className="font-mono text-[14px] leading-normal font-semibold text-muted-foreground">
+							{devBuilds.length}
+						</span>
+						<span className="text-[12px] leading-normal text-subtle">dev build</span>
+					</div>
 				) : null}
-				{latest.length > 0 ? (
-					<span className="flex items-center gap-1.5 text-[12px] text-primary">
-						<span className="size-1.5 rounded-full bg-primary" />
-						{latest.length} on {latest[0].toVersion}, the latest
-					</span>
+				{rows.length > 0 ? (
+					<div className="flex items-center gap-1.5">
+						<span className="font-mono text-[14px] leading-normal font-semibold text-primary">
+							{latest.length}
+						</span>
+						<span className="text-[12px] leading-normal text-subtle">
+							{latestVersion ? `on ${latestVersion}, the latest` : "on the latest"}
+						</span>
+					</div>
 				) : null}
 			</div>
 
-			<div className="flex flex-col divide-y divide-border rounded-lg border border-border">
+			<div className="flex flex-col divide-y divide-border overflow-hidden rounded-[10px] border border-border">
 				{rows.map((plan) => {
 					const server = servers?.find((item) => item.id === plan.serverID);
+					const isOffline = server?.status !== "online";
 					return (
-						<div key={plan.serverID} className="flex items-center gap-3 px-3 py-2.5">
-							<span className="size-1.5 shrink-0 rounded-full bg-primary" />
-							<span className="flex-1 text-[13px]">{plan.name}</span>
-							<span className="font-mono text-[12px] text-subtle">{plan.platform}</span>
+						<div
+							key={plan.serverID}
+							className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-2.5"
+						>
+							<span
+								className={cn(
+									"size-2 shrink-0 rounded-full",
+									server ? (rowDotColor[server.status] ?? "bg-subtle") : "bg-subtle",
+								)}
+							/>
+							<span className="min-w-[120px] flex-1 truncate text-[13px] font-semibold">
+								{plan.name}
+							</span>
+							<span className="shrink-0 font-mono text-[12px] text-subtle sm:w-[110px]">
+								{plan.platform}
+							</span>
 							{plan.error ? (
 								<span className="font-mono text-[12px] text-destructive">{plan.error}</span>
-							) : isDevBuild(plan.fromVersion) ? (
-								<span className="flex items-center gap-3">
-									<span className="font-mono text-[12px] text-warning">{plan.fromVersion}</span>
-									<span className="font-mono text-[12px] text-subtle">dev build · skip</span>
-								</span>
+							) : isDevAgentVersion(plan.fromVersion) ? (
+								<span className="font-mono text-[12px] text-subtle">dev build</span>
 							) : plan.available ? (
 								<span className="flex items-center gap-3">
-									<span className="font-mono text-[12px] text-muted-foreground">
-										{plan.fromVersion}
-									</span>
-									<ArrowRight className="size-3.5 text-subtle" aria-hidden />
-									<span className="font-mono text-[12px] font-semibold text-primary">
-										{plan.toVersion}
+									<span className="flex items-center gap-1.5">
+										<span className="font-mono text-[12px] font-medium text-foreground">
+											{stripVersion(plan.fromVersion)}
+										</span>
+										<ArrowRight className="size-[11px] text-subtle" aria-hidden />
+										<span className="font-mono text-[12px] text-primary">
+											{stripVersion(plan.toVersion)}
+										</span>
 									</span>
 									{canManage && server ? (
-										<Button variant="outline" size="sm" onClick={() => setUpdateTarget(server)}>
-											<Download className="size-3.5" aria-hidden />
-											Update
-										</Button>
+										isOffline ? (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<span className="inline-flex">
+														<Button
+															variant="secondary"
+															disabled
+															className="h-[30px] gap-2 border border-border px-3.5 text-[14px]"
+														>
+															<Download className="size-4" aria-hidden />
+															Update
+														</Button>
+													</span>
+												</TooltipTrigger>
+												<TooltipContent>Server is offline</TooltipContent>
+											</Tooltip>
+										) : (
+											<Button
+												variant="secondary"
+												className="h-[30px] gap-2 border border-border px-3.5 text-[14px]"
+												onClick={() => setUpdateTarget(server)}
+											>
+												<Download className="size-4" aria-hidden />
+												Update
+											</Button>
+										)
 									) : null}
 								</span>
 							) : (
-								<span className="font-mono text-[12px] text-primary">{plan.toVersion}</span>
+								<span className="font-mono text-[12px] text-primary">
+									{stripVersion(plan.toVersion || plan.fromVersion)}
+								</span>
 							)}
 						</div>
 					);

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
 	ArrowRight,
 	ArrowUpRight,
@@ -25,11 +25,14 @@ import {
 	DialogFooter,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { setServerAgentUpdateState } from "@/hooks/use-agent-update-tracker";
+import { useHasCapability } from "@/hooks/use-permissions";
 import {
 	createAgentMuteWindow,
 	useAgentUpdate,
 	useAgentUpdatePlan,
 	type AgentUpdatePlan,
+	type AgentUpdateStep,
 } from "@/hooks/use-settings";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -46,15 +49,25 @@ interface Step {
 	state: StepState;
 }
 
+function stripVersion(version: string | undefined): string {
+	return (version ?? "").trim().replace(/^v/i, "");
+}
+
+function versionMatches(current: string | undefined, target: string): boolean {
+	const cleanTarget = stripVersion(target);
+	if (!cleanTarget) return true;
+	return stripVersion(current) === cleanTarget;
+}
+
 function agentAssetName(source: string, version: string, os: string, arch: string): string {
-	const clean = version.replace(/^v/, "");
+	const clean = stripVersion(version);
 	return source === "bundled"
 		? `dockeeper-agent-${os}-${arch}`
 		: `dockeeper-agent_${clean}_${os}_${arch}.tar.gz`;
 }
 
 function releaseNotesUrl(version: string): string {
-	return `https://github.com/onflux-tech/dockeeper/releases/tag/v${version.replace(/^v/, "")}`;
+	return `https://github.com/onflux-tech/dockeeper/releases/tag/v${stripVersion(version)}`;
 }
 
 function chunkLabel(bytes: number): string {
@@ -74,7 +87,9 @@ function secondsBetween(completedAt: number, backAt: Date | null): number {
 
 function StepIcon({ state }: { state: StepState }) {
 	if (state === "done") return <CircleCheck className="size-[15px] text-primary" aria-hidden />;
-	if (state === "active") return <LoaderCircle className="size-[15px] text-primary" aria-hidden />;
+	if (state === "active") {
+		return <LoaderCircle className="size-[15px] animate-spin text-primary" aria-hidden />;
+	}
 	if (state === "failed") return <CircleX className="size-[15px] text-destructive" aria-hidden />;
 	if (state === "skipped") return <CircleMinus className="size-[15px] text-subtle" aria-hidden />;
 	return <CircleDashed className="size-[15px] text-subtle" aria-hidden />;
@@ -115,13 +130,17 @@ interface AgentUpdateDialogProps {
 }
 
 export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDialogProps) {
+	const canMuteAlerts = useHasCapability("alerts.manage");
 	const [started, setStarted] = useState(false);
 	const [mute, setMute] = useState(false);
 	const [wentOffline, setWentOffline] = useState(server.status === "offline");
 	const [timedOut, setTimedOut] = useState(false);
 	const [backAt, setBackAt] = useState<Date | null>(null);
+	const [initialAgentVersion, setInitialAgentVersion] = useState(server.agent_version);
 	const [prevOpen, setPrevOpen] = useState(open);
 	const [prevStatus, setPrevStatus] = useState(server.status);
+	const doneToastSentRef = useRef(false);
+	const upToDateHandledRef = useRef(false);
 	const update = useAgentUpdate();
 	const planQuery = useAgentUpdatePlan(server.id, open);
 	const plan = planQuery.data;
@@ -134,6 +153,9 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 			setWentOffline(false);
 			setTimedOut(false);
 			setBackAt(null);
+			setInitialAgentVersion(server.agent_version);
+			doneToastSentRef.current = false;
+			upToDateHandledRef.current = false;
 		}
 	}
 
@@ -144,32 +166,97 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 	}
 
 	const step = update.state.step;
+	const upToDate = update.state.upToDate;
+
 	useEffect(() => {
-		if (step !== "done") return;
+		if (step !== "done" || upToDate) return;
 		const timer = setTimeout(() => setTimedOut(true), RECONNECT_TIMEOUT_MS);
 		return () => clearTimeout(timer);
-	}, [step]);
-
-	const backOnline = wentOffline && server.status === "online";
-
-	const phase = !started
-		? "confirm"
-		: step === "error"
-			? "failed"
-			: step === "done"
-				? backOnline || (timedOut && server.status === "online")
-					? "done"
-					: timedOut
-						? "not-back"
-						: "progress"
-				: "progress";
+	}, [step, upToDate]);
 
 	const os = server.os || "linux";
 	const arch = server.arch || "amd64";
 	const source = update.state.source || plan?.source || "";
 	const fromVersion = update.state.fromVersion || plan?.from_version || server.agent_version || "";
 	const toVersion = update.state.toVersion || plan?.to_version || "";
+	const runtime = plan?.agent_runtime || server.agent_runtime || "";
 	const fileName = agentAssetName(source, toVersion, os, arch);
+
+	const fastVersionMatch =
+		server.status === "online" &&
+		stripVersion(toVersion) !== "" &&
+		stripVersion(initialAgentVersion) !== stripVersion(toVersion) &&
+		versionMatches(server.agent_version, toVersion);
+
+	const backOnline =
+		(wentOffline &&
+			server.status === "online" &&
+			(versionMatches(server.agent_version, toVersion) ||
+				stripVersion(server.agent_version) === stripVersion(initialAgentVersion))) ||
+		fastVersionMatch;
+
+	const timedOutOnlineValid =
+		timedOut &&
+		server.status === "online" &&
+		(versionMatches(server.agent_version, toVersion) ||
+			stripVersion(initialAgentVersion) === stripVersion(toVersion));
+
+	const phase =
+		!started || upToDate
+			? "confirm"
+			: step === "error"
+				? "failed"
+				: step === "done"
+					? backOnline || timedOutOnlineValid
+						? "done"
+						: timedOut
+							? "not-back"
+							: "progress"
+					: "progress";
+
+	useEffect(() => {
+		if (!started || !upToDate || upToDateHandledRef.current) return;
+		upToDateHandledRef.current = true;
+		setServerAgentUpdateState(server.id, null);
+		const version = stripVersion(toVersion || server.agent_version);
+		toast.info(`${server.name} is already on ${version}`);
+		onOpenChange(false);
+	}, [started, upToDate, server.id, server.name, server.agent_version, toVersion, onOpenChange]);
+
+	useEffect(() => {
+		if (!started || upToDate) return;
+		if (phase === "failed" || phase === "not-back") {
+			setServerAgentUpdateState(server.id, null);
+			return;
+		}
+		if (phase === "done") {
+			setServerAgentUpdateState(server.id, null);
+			if (!doneToastSentRef.current) {
+				doneToastSentRef.current = true;
+				const seconds = secondsBetween(update.state.completedAt, backAt);
+				toast.success(`Agent updated on ${server.name}`, {
+					description: `Now on ${stripVersion(toVersion)}${seconds > 0 ? ` · back online in ${seconds} s` : ""}`,
+				});
+			}
+			return;
+		}
+		if (step === "done") {
+			setServerAgentUpdateState(server.id, { phase: "restarting", fromVersion, toVersion });
+			return;
+		}
+		setServerAgentUpdateState(server.id, { phase: "updating", fromVersion, toVersion });
+	}, [
+		started,
+		upToDate,
+		phase,
+		step,
+		server.id,
+		server.name,
+		fromVersion,
+		toVersion,
+		update.state.completedAt,
+		backAt,
+	]);
 
 	function close() {
 		onOpenChange(false);
@@ -177,8 +264,15 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 
 	async function handleStart() {
 		update.reset();
+		doneToastSentRef.current = false;
+		upToDateHandledRef.current = false;
+		setInitialAgentVersion(server.agent_version);
+		setWentOffline(false);
+		setTimedOut(false);
+		setBackAt(null);
 		setStarted(true);
-		if (mute) {
+		setServerAgentUpdateState(server.id, { phase: "updating", fromVersion, toVersion });
+		if (canMuteAlerts && mute) {
 			try {
 				await createAgentMuteWindow(server.id, server.name);
 			} catch (err) {
@@ -190,20 +284,37 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 
 	function handleRetry() {
 		update.reset();
+		doneToastSentRef.current = false;
+		upToDateHandledRef.current = false;
+		setServerAgentUpdateState(server.id, null);
 		setStarted(false);
 		setTimedOut(false);
 	}
 
-	function copyCommands() {
-		const commands = [
-			"systemctl status dockeeper-agent",
-			"journalctl -u dockeeper-agent -n 50",
-			"",
-			"mv /usr/local/bin/dockeeper-agent.backup /usr/local/bin/dockeeper-agent",
-			"systemctl restart dockeeper-agent",
-		].join("\n");
-		void navigator.clipboard.writeText(commands);
-		toast.success("Commands copied");
+	async function copyCommands() {
+		const commands =
+			runtime === "docker"
+				? [
+						"docker ps -a --filter name=dockeeper-agent",
+						"docker logs --tail 50 dockeeper-agent",
+						"docker restart dockeeper-agent",
+					].join("\n")
+				: [
+						"systemctl status dockeeper-agent",
+						"journalctl -u dockeeper-agent -n 50",
+						"",
+						"mv /usr/local/bin/dockeeper-agent.backup /usr/local/bin/dockeeper-agent",
+						"systemctl restart dockeeper-agent",
+					].join("\n");
+		try {
+			if (!navigator.clipboard?.writeText) {
+				throw new Error("Clipboard unavailable");
+			}
+			await navigator.clipboard.writeText(commands);
+			toast.success("Commands copied");
+		} catch {
+			toast.error("Could not copy the commands");
+		}
 	}
 
 	return (
@@ -214,6 +325,7 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 						server={server}
 						plan={plan}
 						loading={planQuery.isLoading}
+						canMuteAlerts={canMuteAlerts}
 						mute={mute}
 						onMuteChange={setMute}
 						onStart={handleStart}
@@ -250,6 +362,7 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 					<FailedBody
 						server={server}
 						error={update.state.error}
+						failedAtStep={update.state.failedAtStep}
 						fromVersion={fromVersion}
 						toVersion={toVersion}
 						bytes={update.state.bytes}
@@ -262,9 +375,10 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 				{phase === "not-back" ? (
 					<NotBackBody
 						server={server}
+						runtime={runtime}
 						fromVersion={fromVersion}
 						bytes={update.state.bytes}
-						onCopy={copyCommands}
+						onCopy={() => void copyCommands()}
 						onClose={close}
 					/>
 				) : null}
@@ -304,6 +418,7 @@ interface ConfirmBodyProps {
 	server: ServerRecord;
 	plan: AgentUpdatePlan | undefined;
 	loading: boolean;
+	canMuteAlerts: boolean;
 	mute: boolean;
 	onMuteChange: (value: boolean) => void;
 	onStart: () => void;
@@ -314,6 +429,7 @@ function ConfirmBody({
 	server,
 	plan,
 	loading,
+	canMuteAlerts,
 	mute,
 	onMuteChange,
 	onStart,
@@ -325,7 +441,7 @@ function ConfirmBody({
 	const fromVersion = plan?.from_version ?? server.agent_version;
 	const toVersion = plan?.to_version ?? "";
 	const fileName = agentAssetName(source, toVersion, os, arch);
-	const runtime = plan?.agent_runtime ?? "";
+	const runtime = plan?.agent_runtime ?? server.agent_runtime ?? "";
 
 	return (
 		<>
@@ -359,6 +475,10 @@ function ConfirmBody({
 						Release notes
 						<ArrowUpRight className="size-3" aria-hidden />
 					</a>
+				) : source === "bundled" ? (
+					<span className="font-mono text-[11px] leading-normal whitespace-nowrap text-subtle">
+						bundled
+					</span>
 				) : null}
 			</div>
 
@@ -402,22 +522,24 @@ function ConfirmBody({
 				</p>
 			</div>
 
-			<label className="flex items-start gap-2.5">
-				<Checkbox
-					checked={mute}
-					onCheckedChange={(value) => onMuteChange(value === true)}
-					className="mt-0.5"
-					aria-label={`Mute alerts on ${server.name} for ${MUTE_MINUTES} min`}
-				/>
-				<span className="flex flex-1 flex-col gap-0.5">
-					<span className="text-[13px] leading-normal">
-						Mute alerts on {server.name} for {MUTE_MINUTES} min
+			{canMuteAlerts ? (
+				<label className="flex items-start gap-2.5">
+					<Checkbox
+						checked={mute}
+						onCheckedChange={(value) => onMuteChange(value === true)}
+						className="mt-0.5"
+						aria-label={`Mute alerts on ${server.name} for ${MUTE_MINUTES} min`}
+					/>
+					<span className="flex flex-1 flex-col gap-0.5">
+						<span className="text-[13px] leading-normal">
+							Mute alerts on {server.name} for {MUTE_MINUTES} min
+						</span>
+						<span className="text-[12px] leading-normal text-subtle">
+							Adds a one-off blackout window for this server.
+						</span>
 					</span>
-					<span className="text-[12px] leading-normal text-subtle">
-						Adds a one-off blackout window for this server.
-					</span>
-				</span>
-			</label>
+				</label>
+			) : null}
 
 			<DialogFooter className="gap-2 pt-1">
 				<Button variant="ghost" onClick={onClose}>
@@ -571,6 +693,7 @@ function DoneBody({
 interface FailedBodyProps {
 	server: ServerRecord;
 	error: string;
+	failedAtStep?: AgentUpdateStep;
 	fromVersion: string;
 	toVersion: string;
 	bytes: number;
@@ -579,9 +702,43 @@ interface FailedBodyProps {
 	onClose: () => void;
 }
 
+function buildFailedSteps(
+	error: string,
+	failedAtStep: AgentUpdateStep | undefined,
+	fileName: string,
+	size: string,
+): Step[] {
+	const lower = error.toLowerCase();
+	const step3Error =
+		failedAtStep === "uploading" || lower.includes("checksum") || lower.includes("sha256");
+	if (step3Error) {
+		return [
+			{ label: `Downloaded ${fileName}`, meta: size, state: "done" },
+			{ label: "Sent over the agent's connection", meta: size, state: "done" },
+			{ label: "The agent rejected the binary", meta: "sha256", state: "failed" },
+			{ label: "Swap the binary and restart", meta: "skipped", state: "skipped" },
+		];
+	}
+	if (failedAtStep === "downloading") {
+		return [
+			{ label: `Downloaded ${fileName}`, meta: size, state: "done" },
+			{ label: "Send over the agent's connection", meta: "failed", state: "failed" },
+			{ label: "Check SHA-256 on the agent", meta: "skipped", state: "skipped" },
+			{ label: "Swap the binary and restart", meta: "skipped", state: "skipped" },
+		];
+	}
+	return [
+		{ label: `Prepare ${fileName}`, meta: "failed", state: "failed" },
+		{ label: "Send over the agent's connection", meta: "skipped", state: "skipped" },
+		{ label: "Check SHA-256 on the agent", meta: "skipped", state: "skipped" },
+		{ label: "Swap the binary and restart", meta: "skipped", state: "skipped" },
+	];
+}
+
 function FailedBody({
 	server,
 	error,
+	failedAtStep,
 	fromVersion,
 	toVersion,
 	bytes,
@@ -590,16 +747,18 @@ function FailedBody({
 	onClose,
 }: FailedBodyProps) {
 	const size = bytes ? formatBytes(bytes) : "";
-	const steps: Step[] = [
-		{ label: `Downloaded ${fileName}`, meta: size, state: "done" },
-		{ label: "Sent over the agent's connection", meta: size, state: "done" },
-		{ label: "The agent rejected the binary", meta: "sha256", state: "failed" },
-		{ label: "Swap the binary and restart", meta: "skipped", state: "skipped" },
-	];
+	const steps = buildFailedSteps(error, failedAtStep, fileName, size);
 
-	function copyError() {
-		void navigator.clipboard.writeText(error);
-		toast.success("Error copied");
+	async function copyError() {
+		try {
+			if (!navigator.clipboard?.writeText) {
+				throw new Error("Clipboard unavailable");
+			}
+			await navigator.clipboard.writeText(error);
+			toast.success("Error copied");
+		} catch {
+			toast.error("Could not copy the error");
+		}
 	}
 
 	return (
@@ -626,7 +785,7 @@ function FailedBody({
 
 			<DialogFooter className="gap-2 pt-1">
 				<span className="flex-1" />
-				<Button variant="ghost" onClick={copyError}>
+				<Button variant="ghost" onClick={() => void copyError()}>
 					<Copy className="size-3.5" aria-hidden />
 					Copy error
 				</Button>
@@ -641,13 +800,14 @@ function FailedBody({
 
 interface NotBackBodyProps {
 	server: ServerRecord;
+	runtime: string;
 	fromVersion: string;
 	bytes: number;
 	onCopy: () => void;
 	onClose: () => void;
 }
 
-function NotBackBody({ server, fromVersion, bytes, onCopy, onClose }: NotBackBodyProps) {
+function NotBackBody({ server, runtime, fromVersion, bytes, onCopy, onClose }: NotBackBodyProps) {
 	const size = bytes ? formatBytes(bytes) : "";
 	const steps: Step[] = [
 		{ label: "Downloaded and sent", meta: size, state: "done" },
@@ -668,22 +828,39 @@ function NotBackBody({ server, fromVersion, bytes, onCopy, onClose }: NotBackBod
 			<StepList steps={steps} />
 
 			<div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
-				<p className="text-[12px] leading-[17px] text-muted-foreground">
-					Check the service on the server:
-				</p>
-				<p className="font-mono text-[11px] leading-4 text-muted-foreground">
-					systemctl status dockeeper-agent
-					<br />
-					journalctl -u dockeeper-agent -n 50
-				</p>
-				<p className="text-[12px] leading-[17px] text-muted-foreground">
-					To go back to {fromVersion}:
-				</p>
-				<p className="font-mono text-[11px] leading-4 text-muted-foreground">
-					mv /usr/local/bin/dockeeper-agent.backup /usr/local/bin/dockeeper-agent
-					<br />
-					systemctl restart dockeeper-agent
-				</p>
+				{runtime === "docker" ? (
+					<>
+						<p className="text-[12px] leading-[17px] text-muted-foreground">
+							Check the agent container on the host:
+						</p>
+						<p className="font-mono text-[11px] leading-4 text-muted-foreground">
+							docker ps -a --filter name=dockeeper-agent
+							<br />
+							docker logs --tail 50 dockeeper-agent
+							<br />
+							docker restart dockeeper-agent
+						</p>
+					</>
+				) : (
+					<>
+						<p className="text-[12px] leading-[17px] text-muted-foreground">
+							Check the service on the server:
+						</p>
+						<p className="font-mono text-[11px] leading-4 text-muted-foreground">
+							systemctl status dockeeper-agent
+							<br />
+							journalctl -u dockeeper-agent -n 50
+						</p>
+						<p className="text-[12px] leading-[17px] text-muted-foreground">
+							To go back to {fromVersion}:
+						</p>
+						<p className="font-mono text-[11px] leading-4 text-muted-foreground">
+							mv /usr/local/bin/dockeeper-agent.backup /usr/local/bin/dockeeper-agent
+							<br />
+							systemctl restart dockeeper-agent
+						</p>
+					</>
+				)}
 			</div>
 
 			<DialogFooter className="gap-2 pt-1">

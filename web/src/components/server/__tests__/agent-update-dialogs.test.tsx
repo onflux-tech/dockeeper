@@ -8,6 +8,7 @@ import { AgentUpdateDialog } from "../agent-update-dialogs";
 const mocks = vi.hoisted(() => ({
 	plan: undefined as AgentUpdatePlan | undefined,
 	loading: false,
+	canMuteAlerts: true,
 	state: {
 		step: "idle",
 		source: "",
@@ -21,6 +22,10 @@ const mocks = vi.hoisted(() => ({
 	} as AgentUpdateState,
 	mutate: vi.fn(),
 	reset: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: (cap: string) => (cap === "alerts.manage" ? mocks.canMuteAlerts : true),
 }));
 
 vi.mock("@/hooks/use-settings", async (importOriginal) => {
@@ -89,6 +94,7 @@ describe("AgentUpdateDialog", () => {
 	beforeEach(() => {
 		mocks.plan = { ...releasePlan };
 		mocks.loading = false;
+		mocks.canMuteAlerts = true;
 		mocks.state = {
 			step: "idle",
 			source: "",
@@ -122,7 +128,35 @@ describe("AgentUpdateDialog", () => {
 		renderDialog();
 
 		expect(screen.queryByRole("link", { name: /Release notes/ })).toBeNull();
+		expect(screen.getByText("bundled")).toBeInTheDocument();
 		expect(screen.getByText(/bundled with it \(0\.11\.0\)/)).toBeInTheDocument();
+	});
+
+	it("hides alert mute checkbox when alerts.manage capability is absent", () => {
+		mocks.canMuteAlerts = false;
+		renderDialog();
+
+		expect(screen.queryByRole("checkbox")).toBeNull();
+	});
+
+	it("closes cleanly without waiting when upToDate is reported", () => {
+		const onOpenChange = vi.fn();
+		const { rerender } = render(
+			<AgentUpdateDialog open onOpenChange={onOpenChange} server={serverFixture} />,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "done",
+			upToDate: true,
+			toVersion: "0.10.0",
+		};
+		rerender(<AgentUpdateDialog open onOpenChange={onOpenChange} server={serverFixture} />);
+
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+		expect(screen.queryByText(/Agent restarts and reconnects/)).toBeNull();
 	});
 
 	it("warns that recreating the container reverts the binary", () => {
@@ -251,5 +285,77 @@ describe("AgentUpdateDialog", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it("marks download failed when error happens before download completes", async () => {
+		const user = userEvent.setup();
+		const { rerender } = renderDialog();
+
+		await user.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "error",
+			failedAtStep: "resolved",
+			error: "download failed",
+			fromVersion: "0.10.0",
+			toVersion: "0.11.0",
+		};
+		rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={serverFixture} />);
+
+		expect(
+			screen.getByText("Prepare dockeeper-agent_0.11.0_linux_amd64.tar.gz"),
+		).toBeInTheDocument();
+		expect(screen.queryByText("The agent rejected the binary")).toBeNull();
+	});
+
+	it("shows docker recovery commands when agent_runtime is docker", async () => {
+		vi.useFakeTimers();
+		try {
+			const dockerServer = { ...serverFixture, agent_runtime: "docker" } as ServerRecord;
+			mocks.plan = { ...releasePlan, agent_runtime: "docker" };
+			const { rerender } = renderDialog(dockerServer);
+
+			await act(async () => {
+				fireEvent.click(screen.getByRole("button", { name: /Update agent/ }));
+			});
+
+			mocks.state = {
+				...mocks.state,
+				step: "done",
+				source: "release",
+				fromVersion: "0.10.0",
+				toVersion: "0.11.0",
+			};
+			const offlineDocker = { ...dockerServer, status: "offline" as const };
+			rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={offlineDocker} />);
+
+			await act(async () => {
+				vi.advanceTimersByTime(2 * 60 * 1000 + 10);
+			});
+			rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={offlineDocker} />);
+
+			expect(screen.getByText(/docker ps -a --filter name=dockeeper-agent/)).toBeInTheDocument();
+			expect(screen.queryByText(/systemctl status/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("completes cleanly on fast restart when agent_version reaches target without offline tick", () => {
+		const { rerender } = renderDialog();
+		fireEvent.click(screen.getByRole("button", { name: /Update agent/ }));
+
+		mocks.state = {
+			...mocks.state,
+			step: "done",
+			source: "release",
+			fromVersion: "0.10.0",
+			toVersion: "0.11.0",
+		};
+		const updatedServer = { ...serverFixture, status: "online" as const, agent_version: "0.11.0" };
+		rerender(<AgentUpdateDialog open onOpenChange={vi.fn()} server={updatedServer} />);
+
+		expect(screen.getByText("TakeFlow PROD runs agent 0.11.0")).toBeInTheDocument();
 	});
 });

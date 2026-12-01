@@ -2,12 +2,17 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { useAgentUpdate } from "../use-settings";
+import type { ServerRecord } from "@/types/pocketbase";
+import { useAgentUpdate, useAgentUpdatePlan, useAgentVersions } from "../use-settings";
 
-function wrapper({ children }: { children: ReactNode }) {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+function makeWrapper(client?: QueryClient) {
+	const qc = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	return ({ children }: { children: ReactNode }) => (
+		<QueryClientProvider client={qc}>{children}</QueryClientProvider>
+	);
 }
+
+const wrapper = makeWrapper();
 
 function sseResponse(events: { event: string; data: Record<string, unknown> }[]) {
 	const payload = events
@@ -140,5 +145,106 @@ describe("useAgentUpdate", () => {
 
 		await waitFor(() => expect(result.current.isError).toBe(true));
 		expect(result.current.error?.message).toBe("no agent binary available for linux/amd64");
+	});
+
+	it("fails when the SSE stream drops before a terminal event", async () => {
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(
+				sseResponse([{ event: "progress", data: { step: "downloading", source: "release" } }]),
+			);
+
+		const { result } = renderHook(() => useAgentUpdate(), { wrapper });
+
+		await act(async () => {
+			result.current.mutate("srv1");
+		});
+
+		await waitFor(() => expect(result.current.isError).toBe(true));
+		expect(result.current.state.step).toBe("error");
+		expect(result.current.state.error).toContain("ended before completion");
+	});
+
+	it("invalidates server and agent version queries after completion", async () => {
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const invalidate = vi.spyOn(client, "invalidateQueries");
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValue(
+				sseResponse([{ event: "complete", data: { step: "done", source: "release" } }]),
+			);
+
+		const { result } = renderHook(() => useAgentUpdate(), { wrapper: makeWrapper(client) });
+
+		await act(async () => {
+			await result.current.mutateAsync("srv1");
+		});
+
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ["servers"] });
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-versions"] });
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-update-plan"] });
+	});
+});
+
+describe("useAgentUpdatePlan & useAgentVersions", () => {
+	it("loads plan for a single server when enabled", async () => {
+		globalThis.fetch = vi.fn().mockResolvedValue(
+			jsonResponse({
+				source: "release",
+				from_version: "0.10.0",
+				to_version: "0.11.0",
+				available: true,
+				agent_runtime: "host",
+			}),
+		);
+
+		const { result } = renderHook(() => useAgentUpdatePlan("srv1", true), { wrapper });
+		await waitFor(() => expect(result.current.isSuccess).toBe(true));
+		expect(result.current.data?.to_version).toBe("0.11.0");
+	});
+
+	it("skips querying dev builds and aggregates remaining server plans", async () => {
+		const fetchMock = vi.fn().mockResolvedValue(
+			jsonResponse({
+				source: "release",
+				from_version: "0.10.0",
+				to_version: "0.11.0",
+				available: true,
+				agent_runtime: "host",
+			}),
+		);
+		globalThis.fetch = fetchMock;
+
+		const servers = [
+			{ id: "srv1", name: "prod", os: "linux", arch: "amd64", agent_version: "0.10.0" },
+			{ id: "srv2", name: "local", os: "windows", arch: "amd64", agent_version: "dev" },
+		] as ServerRecord[];
+
+		const { result } = renderHook(() => useAgentVersions(servers), { wrapper });
+		await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(result.current.data).toEqual([
+			{
+				serverID: "srv1",
+				name: "prod",
+				platform: "linux/amd64",
+				fromVersion: "0.10.0",
+				toVersion: "0.11.0",
+				source: "release",
+				available: true,
+				error: "",
+			},
+			{
+				serverID: "srv2",
+				name: "local",
+				platform: "windows/amd64",
+				fromVersion: "dev",
+				toVersion: "",
+				source: "",
+				available: false,
+				error: "",
+			},
+		]);
 	});
 });

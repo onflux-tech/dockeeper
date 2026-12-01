@@ -304,6 +304,11 @@ export type AgentUpdateStep =
 	| "done"
 	| "error";
 
+export function isDevAgentVersion(version: string | undefined): boolean {
+	const clean = (version ?? "").trim().replace(/^v/i, "");
+	return clean === "" || clean === "dev" || clean === "develop";
+}
+
 export interface AgentUpdateState {
 	step: AgentUpdateStep;
 	source: string;
@@ -314,6 +319,7 @@ export interface AgentUpdateState {
 	error: string;
 	upToDate: boolean;
 	completedAt: number;
+	failedAtStep?: AgentUpdateStep;
 }
 
 const emptyAgentUpdate: AgentUpdateState = {
@@ -350,6 +356,7 @@ function applyAgentUpdateEvent(
 	if (typeof data.chunk_bytes === "number") next.chunkBytes = data.chunk_bytes;
 
 	if (event === "error") {
+		next.failedAtStep = current.step;
 		next.step = "error";
 		next.error = typeof data.message === "string" ? data.message : "Agent update failed";
 		return next;
@@ -393,11 +400,14 @@ export async function streamAgentUpdate(
 	}
 
 	const reader = res.body?.getReader();
-	if (!reader) return;
+	if (!reader) {
+		throw new Error("Agent update stream unavailable");
+	}
 
 	const decoder = new TextDecoder();
 	let buffer = "";
 	let current = emptyAgentUpdate;
+	let receivedTerminal = false;
 
 	for (;;) {
 		const { done, value } = await reader.read();
@@ -422,18 +432,39 @@ export async function streamAgentUpdate(
 			if (!event) continue;
 			current = applyAgentUpdateEvent(current, event, data);
 			onState(current);
-			if (event === "error") return;
+			if (event === "complete") {
+				receivedTerminal = true;
+			}
+			if (event === "error") {
+				receivedTerminal = true;
+				return;
+			}
 		}
+	}
+
+	if (!receivedTerminal) {
+		throw new Error("Agent update stream ended before completion");
 	}
 }
 
 export function useAgentUpdate() {
+	const qc = useQueryClient();
 	const [state, setState] = useState<AgentUpdateState>(emptyAgentUpdate);
 	const reset = useCallback(() => setState(emptyAgentUpdate), []);
 	const mutation = useMutation<void, Error, string>({
 		mutationFn: (serverId) => streamAgentUpdate(serverId, setState),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: ["servers"] });
+			void qc.invalidateQueries({ queryKey: ["agent-versions"] });
+			void qc.invalidateQueries({ queryKey: ["agent-update-plan"] });
+		},
 		onError: (err) => {
-			setState((current) => ({ ...current, step: "error", error: err.message }));
+			setState((current) => ({
+				...current,
+				failedAtStep: current.failedAtStep ?? current.step,
+				step: "error",
+				error: err.message,
+			}));
 			toast.error(`Agent update failed: ${err.message}`);
 		},
 	});
@@ -452,9 +483,9 @@ export interface AgentVersionPlan {
 }
 
 export function useAgentVersions(servers: ServerRecord[]) {
-	const serverIDs = servers.map((server) => server.id).join(",");
+	const serverKey = servers.map((server) => `${server.id}:${server.agent_version}`).join(",");
 	return useQuery<AgentVersionPlan[], Error>({
-		queryKey: ["agent-versions", serverIDs],
+		queryKey: ["agent-versions", serverKey],
 		queryFn: async () =>
 			Promise.all(
 				servers.map(async (server) => {
@@ -468,6 +499,9 @@ export function useAgentVersions(servers: ServerRecord[]) {
 						available: false,
 						error: "",
 					};
+					if (isDevAgentVersion(server.agent_version)) {
+						return base;
+					}
 					try {
 						const plan = await fetchJson<AgentUpdatePlan>(
 							`/api/dk/system/update/agent/${server.id}`,
