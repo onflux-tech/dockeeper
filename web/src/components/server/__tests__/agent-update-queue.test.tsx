@@ -11,8 +11,17 @@ import { AgentUpdateQueueDialog, AgentVersionsPanel } from "../agent-update-queu
 const mocks = vi.hoisted(() => ({
 	stream: vi.fn(),
 	fetch: vi.fn(),
+	refetchServers: vi.fn(),
+	refetchVersions: vi.fn(),
 	canMuteAlerts: true,
 	canManageSettings: true,
+	canViewServers: true,
+	canManageServers: true,
+	serversLoading: false,
+	serversError: null as Error | null,
+	versionsLoading: false,
+	versionsError: null as Error | null,
+	realtimeCalls: [] as Array<{ name: string; debounceMs?: number; enabled?: boolean }>,
 	servers: [] as ServerRecord[],
 	versions: [] as AgentVersionPlan[],
 	latest: "",
@@ -22,25 +31,44 @@ vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: (cap: string) => {
 		if (cap === "alerts.manage") return mocks.canMuteAlerts;
 		if (cap === "settings.manage") return mocks.canManageSettings;
+		if (cap === "servers.view") return mocks.canViewServers;
+		if (cap === "servers.manage") return mocks.canManageServers;
 		return true;
 	},
 }));
 
 vi.mock("@/hooks/use-realtime", () => ({
-	useRealtime: vi.fn(),
+	useRealtime: (name: string, debounceMs?: number, enabled?: boolean) => {
+		mocks.realtimeCalls.push({ name, debounceMs, enabled });
+	},
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
-	useServers: () => ({ data: mocks.servers }),
+	useServers: () => ({
+		data: mocks.servers,
+		isLoading: mocks.serversLoading,
+		isError: Boolean(mocks.serversError),
+		error: mocks.serversError,
+		refetch: mocks.refetchServers,
+	}),
 }));
 
 vi.mock("@/hooks/use-settings", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/hooks/use-settings")>();
 	return {
 		...actual,
-		streamAgentUpdate: (serverId: string, onState: (state: AgentUpdateState) => void) =>
-			mocks.stream(serverId, onState),
-		useAgentVersions: () => ({ data: mocks.versions }),
+		streamAgentUpdate: (
+			serverId: string,
+			onState: (state: AgentUpdateState) => void,
+			signal?: AbortSignal,
+		) => mocks.stream(serverId, onState, signal),
+		useAgentVersions: () => ({
+			data: mocks.versions,
+			isLoading: mocks.versionsLoading,
+			isError: Boolean(mocks.versionsError),
+			error: mocks.versionsError,
+			refetch: mocks.refetchVersions,
+		}),
 		useLatestRelease: () => ({ data: mocks.latest ? { latest: mocks.latest } : undefined }),
 	};
 });
@@ -65,14 +93,15 @@ const plan = (overrides: Partial<AgentVersionPlan> & { serverID: string }): Agen
 	...overrides,
 });
 
-function serverPayload(status: string) {
+function serverPayload(status: string, agentVersion = "0.11.0", lastSeen = "") {
 	return ["srv1", "srv2", "srv3"].map((id) => ({
 		id,
 		name: `Server ${id}`,
 		status,
 		os: "linux",
 		arch: "amd64",
-		agent_version: "0.11.0",
+		agent_version: agentVersion,
+		last_seen: lastSeen,
 	}));
 }
 
@@ -80,8 +109,17 @@ describe("AgentUpdateQueueDialog", () => {
 	beforeEach(() => {
 		mocks.stream.mockReset();
 		mocks.fetch.mockReset();
+		mocks.refetchServers.mockReset();
+		mocks.refetchVersions.mockReset();
 		mocks.canMuteAlerts = true;
 		mocks.canManageSettings = true;
+		mocks.canViewServers = true;
+		mocks.canManageServers = true;
+		mocks.serversLoading = false;
+		mocks.serversError = null;
+		mocks.versionsLoading = false;
+		mocks.versionsError = null;
+		mocks.realtimeCalls = [];
 		mocks.servers = [];
 		mocks.versions = [];
 		mocks.latest = "";
@@ -356,20 +394,20 @@ describe("AgentUpdateQueueDialog", () => {
 		);
 
 		expect(screen.queryByRole("checkbox", { name: /Mute alerts/ })).toBeNull();
-		fireEvent.click(screen.getByRole("button", { name: /Update 1 agents/ }));
+		fireEvent.click(screen.getByRole("button", { name: /Update 1 agent$/ }));
 
 		await act(async () => {
 			await Promise.resolve();
 			await Promise.resolve();
 		});
-		expect(screen.getByText("1 of 1 agents updated")).toBeInTheDocument();
+		expect(screen.getByText("1 of 1 agent updated")).toBeInTheDocument();
 
 		rerender(<AgentUpdateQueueDialog open={false} onOpenChange={vi.fn()} plans={plans} />);
 		rerender(<AgentUpdateQueueDialog open onOpenChange={vi.fn()} plans={plans} />);
-		expect(screen.getByText("Update 1 agents to 0.11.0?")).toBeInTheDocument();
+		expect(screen.getByText("Update 1 agent to 0.11.0?")).toBeInTheDocument();
 	});
 
-	it("recovers cleanly if polling /api/dk/servers throws transiently", async () => {
+	it("recovers cleanly if polling /api/dk/servers throws transiently and finishes with back in timing", async () => {
 		mocks.stream.mockImplementation(async (_id: string, onState: (s: AgentUpdateState) => void) => {
 			onState({
 				step: "done",
@@ -388,7 +426,83 @@ describe("AgentUpdateQueueDialog", () => {
 			if (url === "/api/dk/servers") {
 				polls += 1;
 				if (polls === 1) throw new Error("network hiccup");
-				return { ok: true, json: async () => serverPayload("online") };
+				return {
+					ok: true,
+					json: async () =>
+						serverPayload("online", "0.11.0", new Date(Date.now() + 2000).toISOString()),
+				};
+			}
+			return { ok: true, json: async () => ({}) };
+		});
+
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-11-30T14:00:00Z"));
+		try {
+			render(
+				<AgentUpdateQueueDialog open onOpenChange={vi.fn()} plans={[plan({ serverID: "srv1" })]} />,
+				{ wrapper },
+			);
+			fireEvent.click(screen.getByRole("button", { name: /Update 1 agent$/ }));
+
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(10000);
+			});
+
+			expect(screen.getByText("1 of 1 agent updated")).toBeInTheDocument();
+			expect(screen.getByText(/0\.11\.0 · back in \d+ s/)).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("allows opting into dev build replacement, supports Stop after this one, and retries failed server", async () => {
+		const calls: string[] = [];
+		let srv1Attempts = 0;
+		let releaseFirstStream!: () => void;
+		mocks.stream.mockImplementation(
+			async (serverID: string, onState: (s: AgentUpdateState) => void) => {
+				calls.push(serverID);
+				if (serverID === "srv1") {
+					srv1Attempts += 1;
+					if (srv1Attempts === 1) {
+						await new Promise<void>((resolve) => {
+							releaseFirstStream = resolve;
+						});
+						onState({
+							step: "error",
+							source: "release",
+							fromVersion: "0.10.0",
+							toVersion: "0.11.0",
+							bytes: 0,
+							chunkBytes: 0,
+							error: "checksum mismatch",
+							upToDate: false,
+							completedAt: 0,
+						});
+						return;
+					}
+				}
+				onState({
+					step: "done",
+					source: "release",
+					fromVersion: "0.10.0",
+					toVersion: "0.11.0",
+					bytes: 0,
+					chunkBytes: 0,
+					error: "",
+					upToDate: false,
+					completedAt: 0,
+				});
+			},
+		);
+		let polls = 0;
+		mocks.fetch.mockImplementation(async (url: string) => {
+			if (url === "/api/dk/servers") {
+				polls += 1;
+				return {
+					ok: true,
+					json: async () => serverPayload(polls % 2 === 1 ? "offline" : "online"),
+				};
 			}
 			return { ok: true, json: async () => ({}) };
 		});
@@ -396,24 +510,94 @@ describe("AgentUpdateQueueDialog", () => {
 		vi.useFakeTimers();
 		try {
 			render(
-				<AgentUpdateQueueDialog open onOpenChange={vi.fn()} plans={[plan({ serverID: "srv1" })]} />,
+				<AgentUpdateQueueDialog
+					open
+					onOpenChange={vi.fn()}
+					plans={[
+						plan({ serverID: "srv1" }),
+						plan({ serverID: "srv2", fromVersion: "dev", available: true }),
+					]}
+				/>,
 				{ wrapper },
 			);
-			fireEvent.click(screen.getByRole("button", { name: /Update 1 agents/ }));
+
+			expect(
+				screen.getByText(
+					"One at a time, top to bottom: the next starts after the previous agent reconnects.",
+				),
+			).toBeInTheDocument();
+			expect(
+				screen.getByText(/runs a dev build, which counts as older than any release/i),
+			).toBeInTheDocument();
+
+			const checkboxes = screen.getAllByRole("checkbox");
+			expect(checkboxes[1]).not.toBeDisabled();
+			fireEvent.click(checkboxes[1]);
+			expect(screen.getByText("Update 2 agents to 0.11.0?")).toBeInTheDocument();
+
+			fireEvent.click(screen.getByRole("button", { name: /Update 2 agents/ }));
+			await act(async () => {
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Stop after this one" }));
+			releaseFirstStream();
 
 			await act(async () => {
 				await vi.advanceTimersByTimeAsync(10000);
 			});
 
-			expect(screen.getByText("1 of 1 agents updated")).toBeInTheDocument();
+			expect(calls).toEqual(["srv1"]);
+			expect(screen.getByText("0 of 2 agents updated")).toBeInTheDocument();
+
+			fireEvent.click(screen.getByRole("button", { name: /Retry Server srv1/ }));
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(10000);
+			});
+			expect(calls).toEqual(["srv1", "srv1"]);
+			expect(screen.getByText("1 of 2 agents updated")).toBeInTheDocument();
 		} finally {
 			vi.useRealTimers();
 		}
 	});
+
+	it("preserves running queue phase on close and reopen instead of resetting", async () => {
+		mocks.canMuteAlerts = false;
+		let finishStream!: () => void;
+		let streamAborted = false;
+		mocks.stream.mockImplementation(
+			(_id: string, _onState: (s: AgentUpdateState) => void, signal?: AbortSignal) => {
+				signal?.addEventListener("abort", () => {
+					streamAborted = true;
+				});
+				return new Promise<void>((resolve) => {
+					finishStream = resolve;
+				});
+			},
+		);
+		const plans = [plan({ serverID: "srv1" })];
+		const { rerender, unmount } = render(
+			<AgentUpdateQueueDialog open onOpenChange={vi.fn()} plans={plans} />,
+			{ wrapper },
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Update 1 agent$/ }));
+		expect(screen.getByText("Updating 1 agent")).toBeInTheDocument();
+
+		rerender(<AgentUpdateQueueDialog open={false} onOpenChange={vi.fn()} plans={plans} />);
+		rerender(<AgentUpdateQueueDialog open onOpenChange={vi.fn()} plans={plans} />);
+		expect(screen.getByText("Updating 1 agent")).toBeInTheDocument();
+
+		unmount();
+		expect(streamAborted).toBe(true);
+		await act(async () => {
+			finishStream?.();
+		});
+	});
 });
 
 describe("AgentVersionsPanel", () => {
-	it("deduplicates outdated summaries, shows 0 latest, dev build, status dots and offline tooltip", async () => {
+	it("deduplicates outdated summaries, shows 0 latest, dev column, status dots and offline tooltip", async () => {
 		const user = userEvent.setup();
 		mocks.latest = "0.11.0";
 		mocks.servers = [
@@ -456,8 +640,8 @@ describe("AgentVersionsPanel", () => {
 				name: "TakeFlow DEV",
 				platform: "windows/amd64",
 				fromVersion: "dev",
-				toVersion: "",
-				available: false,
+				toVersion: "0.11.0",
+				available: true,
 			}),
 		];
 
@@ -467,6 +651,7 @@ describe("AgentVersionsPanel", () => {
 		expect(screen.getByText("2")).toBeInTheDocument();
 		expect(screen.getByText("on 0.11.0, the latest")).toBeInTheDocument();
 		expect(screen.getByText("0")).toBeInTheDocument();
+		expect(screen.getByText("dev")).toHaveClass("text-warning");
 		expect(screen.getAllByText("dev build")).toHaveLength(2);
 		expect(screen.queryByText(/dev build · skip/)).toBeNull();
 
@@ -476,5 +661,36 @@ describe("AgentVersionsPanel", () => {
 
 		await user.hover(buttons[1].parentElement as HTMLElement);
 		expect((await screen.findByRole("tooltip")).textContent).toBe("Server is offline");
+
+		await user.click(buttons[0]);
+		expect(screen.getByText("Update the agent on TakeFlow PROD?")).toBeInTheDocument();
+	});
+
+	it("gates realtime/servers without servers.view and renders loading, error, plan errors and read-only view", () => {
+		mocks.canViewServers = false;
+		mocks.canManageServers = false;
+		const { rerender } = render(<AgentVersionsPanel />, { wrapper });
+		expect(screen.getByText("You can't view fleet agent versions")).toBeInTheDocument();
+		expect(mocks.realtimeCalls).toContainEqual({
+			name: "servers",
+			debounceMs: undefined,
+			enabled: false,
+		});
+
+		mocks.canViewServers = true;
+		mocks.serversError = new Error("servers unavailable");
+		rerender(<AgentVersionsPanel />);
+		expect(screen.getByText("Couldn't load servers")).toBeInTheDocument();
+
+		mocks.serversError = null;
+		mocks.canManageSettings = false;
+		mocks.servers = [
+			{ id: "s1", name: "TakeFlow PROD", status: "online", os: "linux", arch: "amd64" },
+		] as ServerRecord[];
+		mocks.versions = [plan({ serverID: "s1", name: "TakeFlow PROD", error: "plan denied" })];
+		rerender(<AgentVersionsPanel />);
+
+		expect(screen.getByText("plan denied")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
 	});
 });

@@ -36,9 +36,11 @@ import {
 } from "@/hooks/use-settings";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { stripVersionPrefix } from "@/lib/version";
 import type { ServerRecord } from "@/types/pocketbase";
 
 const RECONNECT_TIMEOUT_MS = 2 * 60 * 1000;
+const FAST_RESTART_MIN_ELAPSED_MS = 1500;
 const MUTE_MINUTES = 10;
 
 type StepState = "done" | "active" | "pending" | "failed" | "skipped";
@@ -49,25 +51,28 @@ interface Step {
 	state: StepState;
 }
 
-function stripVersion(version: string | undefined): string {
-	return (version ?? "").trim().replace(/^v/i, "");
+function versionMatches(current: string | undefined, target: string): boolean {
+	const cleanTarget = stripVersionPrefix(target);
+	if (!cleanTarget) return true;
+	return stripVersionPrefix(current) === cleanTarget;
 }
 
-function versionMatches(current: string | undefined, target: string): boolean {
-	const cleanTarget = stripVersion(target);
-	if (!cleanTarget) return true;
-	return stripVersion(current) === cleanTarget;
+function parseTimestampMs(value: string | undefined): number {
+	if (!value) return 0;
+	const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
+	const parsed = Date.parse(normalized);
+	return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function agentAssetName(source: string, version: string, os: string, arch: string): string {
-	const clean = stripVersion(version);
+	const clean = stripVersionPrefix(version);
 	return source === "bundled"
 		? `dockeeper-agent-${os}-${arch}`
 		: `dockeeper-agent_${clean}_${os}_${arch}.tar.gz`;
 }
 
 function releaseNotesUrl(version: string): string {
-	return `https://github.com/onflux-tech/dockeeper/releases/tag/v${stripVersion(version)}`;
+	return `https://github.com/onflux-tech/dockeeper/releases/tag/v${stripVersionPrefix(version)}`;
 }
 
 function chunkLabel(bytes: number): string {
@@ -80,9 +85,9 @@ function formatClock(timestamp: number): string {
 	return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function secondsBetween(completedAt: number, backAt: Date | null): number {
-	if (!completedAt || !backAt) return 0;
-	return Math.max(0, Math.round((backAt.getTime() - completedAt) / 1000));
+function secondsBetween(completedAt: number, backAtMs: number): number {
+	if (!completedAt || !backAtMs) return 0;
+	return Math.max(0, Math.round((backAtMs - completedAt) / 1000));
 }
 
 function StepIcon({ state }: { state: StepState }) {
@@ -135,76 +140,67 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 	const [mute, setMute] = useState(false);
 	const [wentOffline, setWentOffline] = useState(server.status === "offline");
 	const [timedOut, setTimedOut] = useState(false);
-	const [backAt, setBackAt] = useState<Date | null>(null);
-	const [initialAgentVersion, setInitialAgentVersion] = useState(server.agent_version);
+	const [timedOutAt, setTimedOutAt] = useState(0);
+	const [backAtMs, setBackAtMs] = useState(0);
+	const [restartStartedAt, setRestartStartedAt] = useState(0);
+	const [restartNowMs, setRestartNowMs] = useState(0);
+	const [restartBaselineLastSeenMs, setRestartBaselineLastSeenMs] = useState(0);
+	const [resetOnNextOpen, setResetOnNextOpen] = useState(false);
+	const [prevServerId, setPrevServerId] = useState(server.id);
 	const [prevOpen, setPrevOpen] = useState(open);
 	const [prevStatus, setPrevStatus] = useState(server.status);
 	const doneToastSentRef = useRef(false);
 	const upToDateHandledRef = useRef(false);
+	const inFlightServerRef = useRef<string | null>(null);
 	const update = useAgentUpdate();
+	const abortUpdate = update.abort;
 	const planQuery = useAgentUpdatePlan(server.id, open);
 	const plan = planQuery.data;
 
-	if (open !== prevOpen) {
-		setPrevOpen(open);
-		if (open) {
-			setStarted(false);
-			setMute(false);
-			setWentOffline(false);
-			setTimedOut(false);
-			setBackAt(null);
-			setInitialAgentVersion(server.agent_version);
-			doneToastSentRef.current = false;
-			upToDateHandledRef.current = false;
-		}
-	}
-
-	if (server.status !== prevStatus) {
-		setPrevStatus(server.status);
-		if (server.status === "offline") setWentOffline(true);
-		if (server.status === "online" && prevStatus === "offline") setBackAt(new Date());
-	}
-
-	const step = update.state.step;
-	const upToDate = update.state.upToDate;
-
-	useEffect(() => {
-		if (step !== "done" || upToDate) return;
-		const timer = setTimeout(() => setTimedOut(true), RECONNECT_TIMEOUT_MS);
-		return () => clearTimeout(timer);
-	}, [step, upToDate]);
-
 	const os = server.os || "linux";
 	const arch = server.arch || "amd64";
+	const step = update.state.step;
+	const upToDate = update.state.upToDate;
 	const source = update.state.source || plan?.source || "";
-	const fromVersion = update.state.fromVersion || plan?.from_version || server.agent_version || "";
-	const toVersion = update.state.toVersion || plan?.to_version || "";
+	const rawFromVersion =
+		update.state.fromVersion || plan?.from_version || server.agent_version || "";
+	const rawToVersion = update.state.toVersion || plan?.to_version || "";
+	const fromVersion = stripVersionPrefix(rawFromVersion) || rawFromVersion;
+	const toVersion = stripVersionPrefix(rawToVersion) || rawToVersion;
 	const runtime = plan?.agent_runtime || server.agent_runtime || "";
 	const fileName = agentAssetName(source, toVersion, os, arch);
 
+	const cleanCurrent = stripVersionPrefix(server.agent_version);
+	const cleanTarget = stripVersionPrefix(toVersion);
+	const lastSeenMs = parseTimestampMs(server.last_seen);
 	const fastVersionMatch =
+		!wentOffline &&
 		server.status === "online" &&
-		stripVersion(toVersion) !== "" &&
-		stripVersion(initialAgentVersion) !== stripVersion(toVersion) &&
-		versionMatches(server.agent_version, toVersion);
+		cleanTarget !== "" &&
+		cleanCurrent === cleanTarget &&
+		restartStartedAt > 0 &&
+		restartNowMs - restartStartedAt >= FAST_RESTART_MIN_ELAPSED_MS &&
+		lastSeenMs > Math.max(restartBaselineLastSeenMs, Math.floor(restartStartedAt / 1000) * 1000);
+
+	const rolledBack =
+		wentOffline &&
+		server.status === "online" &&
+		cleanTarget !== "" &&
+		!versionMatches(server.agent_version, toVersion);
 
 	const backOnline =
 		(wentOffline &&
 			server.status === "online" &&
-			(versionMatches(server.agent_version, toVersion) ||
-				stripVersion(server.agent_version) === stripVersion(initialAgentVersion))) ||
+			versionMatches(server.agent_version, toVersion)) ||
 		fastVersionMatch;
 
 	const timedOutOnlineValid =
-		timedOut &&
-		server.status === "online" &&
-		(versionMatches(server.agent_version, toVersion) ||
-			stripVersion(initialAgentVersion) === stripVersion(toVersion));
+		timedOut && server.status === "online" && versionMatches(server.agent_version, toVersion);
 
 	const phase =
 		!started || upToDate
 			? "confirm"
-			: step === "error"
+			: step === "error" || rolledBack
 				? "failed"
 				: step === "done"
 					? backOnline || timedOutOnlineValid
@@ -214,11 +210,101 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 							: "progress"
 					: "progress";
 
+	const isInFlight = phase === "progress";
+
+	if (server.id !== prevServerId) {
+		setPrevServerId(server.id);
+		setStarted(false);
+		setMute(false);
+		setWentOffline(server.status === "offline");
+		setTimedOut(false);
+		setTimedOutAt(0);
+		setBackAtMs(0);
+		setRestartStartedAt(0);
+		setRestartNowMs(0);
+		setRestartBaselineLastSeenMs(0);
+		setResetOnNextOpen(false);
+	}
+
+	if (open !== prevOpen) {
+		setPrevOpen(open);
+		if (!open) {
+			setResetOnNextOpen(phase !== "progress");
+		} else if (resetOnNextOpen && !isInFlight) {
+			setResetOnNextOpen(false);
+			setStarted(false);
+			setMute(false);
+			setWentOffline(false);
+			setTimedOut(false);
+			setTimedOutAt(0);
+			setBackAtMs(0);
+			setRestartStartedAt(0);
+			setRestartNowMs(0);
+			setRestartBaselineLastSeenMs(0);
+			doneToastSentRef.current = false;
+			upToDateHandledRef.current = false;
+		}
+	}
+
+	if (server.status !== prevStatus) {
+		setPrevStatus(server.status);
+		if (server.status === "offline") setWentOffline(true);
+	}
+
+	useEffect(() => {
+		if (server.status === "online" && backAtMs === 0 && (wentOffline || fastVersionMatch)) {
+			setBackAtMs(Date.now());
+		}
+	}, [server.status, wentOffline, fastVersionMatch, backAtMs]);
+
+	useEffect(() => {
+		if (!started || step !== "done" || upToDate) return;
+		if (restartStartedAt === 0) {
+			const now = Date.now();
+			setRestartStartedAt(now);
+			setRestartNowMs(now);
+			setRestartBaselineLastSeenMs(parseTimestampMs(server.last_seen));
+		}
+		if (backOnline || timedOut || rolledBack) return;
+		const tick = setInterval(() => setRestartNowMs(Date.now()), 250);
+		const timer = setTimeout(() => {
+			setTimedOutAt(Date.now());
+			setTimedOut(true);
+		}, RECONNECT_TIMEOUT_MS);
+		return () => {
+			clearInterval(tick);
+			clearTimeout(timer);
+		};
+	}, [
+		started,
+		step,
+		upToDate,
+		restartStartedAt,
+		backOnline,
+		timedOut,
+		rolledBack,
+		server.last_seen,
+	]);
+
+	useEffect(() => {
+		inFlightServerRef.current = isInFlight ? server.id : null;
+	}, [isInFlight, server.id]);
+
+	useEffect(() => {
+		return () => {
+			if (inFlightServerRef.current) {
+				abortUpdate();
+				setServerAgentUpdateState(inFlightServerRef.current, null);
+				inFlightServerRef.current = null;
+			}
+		};
+	}, [abortUpdate]);
+
 	useEffect(() => {
 		if (!started || !upToDate || upToDateHandledRef.current) return;
 		upToDateHandledRef.current = true;
 		setServerAgentUpdateState(server.id, null);
-		const version = stripVersion(toVersion || server.agent_version);
+		const version = toVersion || stripVersionPrefix(server.agent_version);
 		toast.info(`${server.name} is already on ${version}`);
 		onOpenChange(false);
 	}, [started, upToDate, server.id, server.name, server.agent_version, toVersion, onOpenChange]);
@@ -233,9 +319,17 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 			setServerAgentUpdateState(server.id, null);
 			if (!doneToastSentRef.current) {
 				doneToastSentRef.current = true;
-				const seconds = secondsBetween(update.state.completedAt, backAt);
+				const effectiveBackMs = backAtMs || restartNowMs || update.state.completedAt;
+				const seconds = secondsBetween(update.state.completedAt, effectiveBackMs);
 				toast.success(`Agent updated on ${server.name}`, {
-					description: `Now on ${stripVersion(toVersion)}${seconds > 0 ? ` · back online in ${seconds} s` : ""}`,
+					description: `Now on ${toVersion}${seconds > 0 ? ` · back online in ${seconds} s` : ""}`,
+					action: {
+						label: "Details",
+						onClick: () => {
+							setResetOnNextOpen(false);
+							onOpenChange(true);
+						},
+					},
 				});
 			}
 			return;
@@ -255,21 +349,31 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 		fromVersion,
 		toVersion,
 		update.state.completedAt,
-		backAt,
+		backAtMs,
+		restartNowMs,
+		onOpenChange,
 	]);
 
 	function close() {
+		if (phase === "done" || phase === "failed" || phase === "not-back") {
+			setResetOnNextOpen(true);
+		}
 		onOpenChange(false);
 	}
 
 	async function handleStart() {
+		if (isInFlight) return;
 		update.reset();
 		doneToastSentRef.current = false;
 		upToDateHandledRef.current = false;
-		setInitialAgentVersion(server.agent_version);
+		setResetOnNextOpen(false);
 		setWentOffline(false);
 		setTimedOut(false);
-		setBackAt(null);
+		setTimedOutAt(0);
+		setBackAtMs(0);
+		setRestartStartedAt(0);
+		setRestartNowMs(0);
+		setRestartBaselineLastSeenMs(parseTimestampMs(server.last_seen));
 		setStarted(true);
 		setServerAgentUpdateState(server.id, { phase: "updating", fromVersion, toVersion });
 		if (canMuteAlerts && mute) {
@@ -289,6 +393,11 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 		setServerAgentUpdateState(server.id, null);
 		setStarted(false);
 		setTimedOut(false);
+		setTimedOutAt(0);
+		setBackAtMs(0);
+		setRestartStartedAt(0);
+		setRestartNowMs(0);
+		setResetOnNextOpen(false);
 	}
 
 	async function copyCommands() {
@@ -317,6 +426,12 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 		}
 	}
 
+	const failedError = rolledBack
+		? `Agent reconnected on ${cleanCurrent || server.agent_version} instead of ${toVersion}.`
+		: update.state.error;
+	const failedAtStep = rolledBack ? "uploading" : update.state.failedAtStep;
+	const effectiveBackMs = backAtMs || restartNowMs || update.state.completedAt;
+
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent showCloseButton={false} className="gap-4 p-[22px] sm:max-w-[500px]">
@@ -325,6 +440,10 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 						server={server}
 						plan={plan}
 						loading={planQuery.isLoading}
+						planError={
+							planQuery.isError ? planQuery.error?.message || "Couldn't load update plan" : ""
+						}
+						onRetryPlan={() => void planQuery.refetch()}
 						canMuteAlerts={canMuteAlerts}
 						mute={mute}
 						onMuteChange={setMute}
@@ -353,7 +472,7 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 						bytes={update.state.bytes}
 						fileName={fileName}
 						completedAt={update.state.completedAt}
-						backAt={backAt}
+						backAtMs={effectiveBackMs}
 						onClose={close}
 					/>
 				) : null}
@@ -361,10 +480,9 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 				{phase === "failed" ? (
 					<FailedBody
 						server={server}
-						error={update.state.error}
-						failedAtStep={update.state.failedAtStep}
+						error={failedError}
+						failedAtStep={failedAtStep}
 						fromVersion={fromVersion}
-						toVersion={toVersion}
 						bytes={update.state.bytes}
 						fileName={fileName}
 						onRetry={handleRetry}
@@ -378,6 +496,8 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 						runtime={runtime}
 						fromVersion={fromVersion}
 						bytes={update.state.bytes}
+						completedAt={update.state.completedAt}
+						timedOutAt={timedOutAt}
 						onCopy={() => void copyCommands()}
 						onClose={close}
 					/>
@@ -418,6 +538,8 @@ interface ConfirmBodyProps {
 	server: ServerRecord;
 	plan: AgentUpdatePlan | undefined;
 	loading: boolean;
+	planError: string;
+	onRetryPlan: () => void;
 	canMuteAlerts: boolean;
 	mute: boolean;
 	onMuteChange: (value: boolean) => void;
@@ -429,6 +551,8 @@ function ConfirmBody({
 	server,
 	plan,
 	loading,
+	planError,
+	onRetryPlan,
 	canMuteAlerts,
 	mute,
 	onMuteChange,
@@ -438,8 +562,10 @@ function ConfirmBody({
 	const os = server.os || "linux";
 	const arch = server.arch || "amd64";
 	const source = plan?.source ?? "";
-	const fromVersion = plan?.from_version ?? server.agent_version;
-	const toVersion = plan?.to_version ?? "";
+	const rawFromVersion = plan?.from_version ?? server.agent_version;
+	const rawToVersion = plan?.to_version ?? "";
+	const fromVersion = stripVersionPrefix(rawFromVersion) || rawFromVersion;
+	const toVersion = stripVersionPrefix(rawToVersion) || rawToVersion;
 	const fileName = agentAssetName(source, toVersion, os, arch);
 	const runtime = plan?.agent_runtime ?? server.agent_runtime ?? "";
 
@@ -541,11 +667,21 @@ function ConfirmBody({
 				</label>
 			) : null}
 
+			{planError ? (
+				<div className="flex items-center justify-between gap-2 border-l-2 border-destructive bg-destructive/10 px-3 py-2.5">
+					<p className="font-mono text-[11px] leading-4 text-muted-foreground">{planError}</p>
+					<Button variant="ghost" size="xs" onClick={onRetryPlan}>
+						<RotateCcw className="size-3" aria-hidden />
+						Retry
+					</Button>
+				</div>
+			) : null}
+
 			<DialogFooter className="gap-2 pt-1">
 				<Button variant="ghost" onClick={onClose}>
 					Cancel
 				</Button>
-				<Button onClick={onStart} disabled={loading || !plan?.available}>
+				<Button onClick={onStart} disabled={loading || !!planError || !plan?.available}>
 					<Download className="size-3.5" aria-hidden />
 					Update agent
 				</Button>
@@ -643,7 +779,7 @@ interface DoneBodyProps {
 	bytes: number;
 	fileName: string;
 	completedAt: number;
-	backAt: Date | null;
+	backAtMs: number;
 	onClose: () => void;
 }
 
@@ -653,15 +789,16 @@ function DoneBody({
 	bytes,
 	fileName,
 	completedAt,
-	backAt,
+	backAtMs,
 	onClose,
 }: DoneBodyProps) {
 	const size = bytes ? formatBytes(bytes) : "";
+	const seconds = secondsBetween(completedAt, backAtMs);
 	const steps: Step[] = [
 		{ label: `Downloaded ${fileName}`, meta: size, state: "done" },
 		{ label: "Sent and checked", meta: "sha256", state: "done" },
 		{ label: "Binary swapped, old one kept", meta: "backup", state: "done" },
-		{ label: "Agent restarted and reconnected", meta: "online", state: "done" },
+		{ label: "Agent restarted and reconnected", meta: `${seconds} s`, state: "done" },
 	];
 
 	return (
@@ -670,7 +807,7 @@ function DoneBody({
 				icon={<CircleCheck className="size-4" aria-hidden />}
 				tone="bg-primary/15 text-primary"
 				title={`${server.name} runs agent ${toVersion}`}
-				sub={`Updated at ${formatClock(completedAt)} · back online in ${secondsBetween(completedAt, backAt)} s`}
+				sub={`Updated at ${formatClock(completedAt)} · back online in ${seconds} s`}
 				onClose={onClose}
 			/>
 
@@ -695,7 +832,6 @@ interface FailedBodyProps {
 	error: string;
 	failedAtStep?: AgentUpdateStep;
 	fromVersion: string;
-	toVersion: string;
 	bytes: number;
 	fileName: string;
 	onRetry: () => void;
@@ -715,7 +851,7 @@ function buildFailedSteps(
 		return [
 			{ label: `Downloaded ${fileName}`, meta: size, state: "done" },
 			{ label: "Sent over the agent's connection", meta: size, state: "done" },
-			{ label: "The agent rejected the binary", meta: "sha256", state: "failed" },
+			{ label: "The SHA-256 on the agent didn't match", meta: "sha256", state: "failed" },
 			{ label: "Swap the binary and restart", meta: "skipped", state: "skipped" },
 		];
 	}
@@ -740,7 +876,6 @@ function FailedBody({
 	error,
 	failedAtStep,
 	fromVersion,
-	toVersion,
 	bytes,
 	fileName,
 	onRetry,
@@ -779,7 +914,8 @@ function FailedBody({
 
 			<div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
 				<p className="text-[12px] leading-[17px] text-muted-foreground">
-					Nothing changed: {server.name} stayed on {fromVersion}. The target was {toVersion}.
+					Nothing changed: the agent threw the file away before touching its binary. {server.name}{" "}
+					stayed online on {fromVersion}.
 				</p>
 			</div>
 
@@ -803,16 +939,29 @@ interface NotBackBodyProps {
 	runtime: string;
 	fromVersion: string;
 	bytes: number;
+	completedAt: number;
+	timedOutAt: number;
 	onCopy: () => void;
 	onClose: () => void;
 }
 
-function NotBackBody({ server, runtime, fromVersion, bytes, onCopy, onClose }: NotBackBodyProps) {
+function NotBackBody({
+	server,
+	runtime,
+	fromVersion,
+	bytes,
+	completedAt,
+	timedOutAt,
+	onCopy,
+	onClose,
+}: NotBackBodyProps) {
 	const size = bytes ? formatBytes(bytes) : "";
+	const swapClock = formatClock(completedAt);
+	const timeoutClock = formatClock(timedOutAt);
 	const steps: Step[] = [
 		{ label: "Downloaded and sent", meta: size, state: "done" },
 		{ label: "SHA-256 matched, binary swapped", meta: "backup", state: "done" },
-		{ label: "No reconnect after 2 min", meta: "offline", state: "failed" },
+		{ label: "No reconnect after 2 min", meta: timeoutClock || "offline", state: "failed" },
 	];
 
 	return (
@@ -821,7 +970,7 @@ function NotBackBody({ server, runtime, fromVersion, bytes, onCopy, onClose }: N
 				icon={<Unplug className="size-4" aria-hidden />}
 				tone="bg-warning/15 text-warning"
 				title={`${server.name} hasn't reconnected`}
-				sub="Binary swapped · offline for 2 min"
+				sub={`Binary swapped${swapClock ? ` at ${swapClock}` : ""} · offline for 2 min`}
 				onClose={onClose}
 			/>
 

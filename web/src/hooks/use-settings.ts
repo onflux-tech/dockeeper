@@ -1,9 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getAccessToken } from "@/lib/api";
 import pb from "@/lib/pb";
 import type { BlackoutWindowRecord, ServerRecord, SettingRecord } from "@/types/pocketbase";
+
+export { isDevAgentVersion } from "@/lib/version";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -304,11 +306,6 @@ export type AgentUpdateStep =
 	| "done"
 	| "error";
 
-export function isDevAgentVersion(version: string | undefined): boolean {
-	const clean = (version ?? "").trim().replace(/^v/i, "");
-	return clean === "" || clean === "dev" || clean === "develop";
-}
-
 export interface AgentUpdateState {
 	step: AgentUpdateStep;
 	source: string;
@@ -373,11 +370,13 @@ function applyAgentUpdateEvent(
 export async function streamAgentUpdate(
 	serverId: string,
 	onState: (state: AgentUpdateState) => void,
+	signal?: AbortSignal,
 ): Promise<void> {
 	const token = getAccessToken();
 	const res = await fetch(`/api/dk/system/update/agent/${serverId}`, {
 		method: "POST",
 		headers: token ? { Authorization: token } : {},
+		signal,
 	});
 
 	if (!res.ok) {
@@ -404,61 +403,90 @@ export async function streamAgentUpdate(
 		throw new Error("Agent update stream unavailable");
 	}
 
-	const decoder = new TextDecoder();
-	let buffer = "";
-	let current = emptyAgentUpdate;
-	let receivedTerminal = false;
+	const onAbort = () => {
+		void reader.cancel().catch(() => {});
+	};
+	signal?.addEventListener("abort", onAbort, { once: true });
 
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		buffer += decoder.decode(value, { stream: true });
-		const blocks = buffer.split("\n\n");
-		buffer = blocks.pop() ?? "";
-		for (const block of blocks) {
-			let event = "";
-			let data: Record<string, unknown> = {};
-			for (const line of block.split("\n")) {
-				if (line.startsWith("event: ")) {
-					event = line.slice(7).trim();
-				} else if (line.startsWith("data: ")) {
-					try {
-						data = JSON.parse(line.slice(6)) as Record<string, unknown>;
-					} catch {
-						data = {};
+	try {
+		const decoder = new TextDecoder();
+		let buffer = "";
+		let current = emptyAgentUpdate;
+		let receivedTerminal = false;
+
+		for (;;) {
+			if (signal?.aborted) {
+				throw new DOMException("Aborted", "AbortError");
+			}
+			const { done, value } = await reader.read();
+			if (done) break;
+			buffer += decoder.decode(value, { stream: true });
+			const blocks = buffer.split("\n\n");
+			buffer = blocks.pop() ?? "";
+			for (const block of blocks) {
+				let event = "";
+				let data: Record<string, unknown> = {};
+				for (const line of block.split("\n")) {
+					if (line.startsWith("event: ")) {
+						event = line.slice(7).trim();
+					} else if (line.startsWith("data: ")) {
+						try {
+							data = JSON.parse(line.slice(6)) as Record<string, unknown>;
+						} catch {
+							data = {};
+						}
 					}
 				}
-			}
-			if (!event) continue;
-			current = applyAgentUpdateEvent(current, event, data);
-			onState(current);
-			if (event === "complete") {
-				receivedTerminal = true;
-			}
-			if (event === "error") {
-				receivedTerminal = true;
-				return;
+				if (!event) continue;
+				current = applyAgentUpdateEvent(current, event, data);
+				onState(current);
+				if (event === "complete") {
+					receivedTerminal = true;
+				}
+				if (event === "error") {
+					receivedTerminal = true;
+					return;
+				}
 			}
 		}
-	}
 
-	if (!receivedTerminal) {
-		throw new Error("Agent update stream ended before completion");
+		if (!receivedTerminal) {
+			throw new Error("Agent update stream ended before completion");
+		}
+	} finally {
+		signal?.removeEventListener("abort", onAbort);
 	}
 }
 
 export function useAgentUpdate() {
 	const qc = useQueryClient();
 	const [state, setState] = useState<AgentUpdateState>(emptyAgentUpdate);
+	const abortRef = useRef<AbortController | null>(null);
 	const reset = useCallback(() => setState(emptyAgentUpdate), []);
+	const abort = useCallback(() => {
+		abortRef.current?.abort();
+		abortRef.current = null;
+	}, []);
+	useEffect(() => () => abort(), [abort]);
 	const mutation = useMutation<void, Error, string>({
-		mutationFn: (serverId) => streamAgentUpdate(serverId, setState),
+		mutationFn: (serverId) => {
+			abortRef.current?.abort();
+			const controller = new AbortController();
+			abortRef.current = controller;
+			return streamAgentUpdate(serverId, setState, controller.signal);
+		},
 		onSuccess: () => {
+			abortRef.current = null;
 			void qc.invalidateQueries({ queryKey: ["servers"] });
 			void qc.invalidateQueries({ queryKey: ["agent-versions"] });
 			void qc.invalidateQueries({ queryKey: ["agent-update-plan"] });
 		},
 		onError: (err) => {
+			abortRef.current = null;
+			if (err.name === "AbortError") {
+				setState(emptyAgentUpdate);
+				return;
+			}
 			setState((current) => ({
 				...current,
 				failedAtStep: current.failedAtStep ?? current.step,
@@ -468,7 +496,7 @@ export function useAgentUpdate() {
 			toast.error(`Agent update failed: ${err.message}`);
 		},
 	});
-	return { ...mutation, state, reset };
+	return { ...mutation, state, reset, abort };
 }
 
 export interface AgentVersionPlan {
@@ -480,9 +508,10 @@ export interface AgentVersionPlan {
 	source: string;
 	available: boolean;
 	error: string;
+	lastSeen?: string;
 }
 
-export function useAgentVersions(servers: ServerRecord[]) {
+export function useAgentVersions(servers: ServerRecord[], enabled = true) {
 	const serverKey = servers.map((server) => `${server.id}:${server.agent_version}`).join(",");
 	return useQuery<AgentVersionPlan[], Error>({
 		queryKey: ["agent-versions", serverKey],
@@ -498,10 +527,8 @@ export function useAgentVersions(servers: ServerRecord[]) {
 						source: "",
 						available: false,
 						error: "",
+						lastSeen: server.last_seen,
 					};
-					if (isDevAgentVersion(server.agent_version)) {
-						return base;
-					}
 					try {
 						const plan = await fetchJson<AgentUpdatePlan>(
 							`/api/dk/system/update/agent/${server.id}`,
@@ -519,7 +546,7 @@ export function useAgentVersions(servers: ServerRecord[]) {
 					}
 				}),
 			),
-		enabled: servers.length > 0,
+		enabled: enabled && servers.length > 0,
 		retry: false,
 	});
 }
