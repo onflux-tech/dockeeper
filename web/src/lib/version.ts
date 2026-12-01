@@ -1,6 +1,15 @@
+export function stripVersionPrefix(version: string | undefined): string {
+	return (version ?? "").trim().replace(/^v/i, "");
+}
+
+export function isDevAgentVersion(version: string | undefined): boolean {
+	const clean = stripVersionPrefix(version);
+	return clean === "" || clean === "dev" || clean === "develop";
+}
+
 export function isVersionNewer(current: string, latest: string): boolean {
-	const c = current.replace(/^v/, "");
-	const l = latest.replace(/^v/, "");
+	const c = stripVersionPrefix(current);
+	const l = stripVersionPrefix(latest);
 
 	if (l === "") return false;
 

@@ -4,7 +4,25 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const collectionCalls = vi.hoisted(() => [] as Array<{ name: string; options: unknown }>);
+const serversCalls = vi.hoisted(() => [] as boolean[]);
 const healthChecks = vi.hoisted(() => ({ data: [] as unknown[], isLoading: false }));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: () => true,
+}));
+
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: (enabled = true) => {
+		serversCalls.push(enabled);
+		return {
+			data: [
+				{ id: "srv-1", name: "fra-prod-01", hostname: "fra-prod-01" },
+				{ id: "srv-2", name: "iad-prod-02", hostname: "iad-prod-02" },
+			],
+		};
+	},
+}));
 
 vi.mock("@/hooks/use-health-checks", () => ({
 	useHealthChecks: () => healthChecks,
@@ -16,7 +34,10 @@ vi.mock("@/hooks/use-health-checks", () => ({
 }));
 
 vi.mock("@/hooks/use-collection", () => ({
-	useCollection: () => ({ data: { items: [], totalItems: 0, totalPages: 0 }, isLoading: false }),
+	useCollection: (name: string, options?: unknown) => {
+		collectionCalls.push({ name, options });
+		return { data: { items: [], totalItems: 0, totalPages: 0 }, isLoading: false };
+	},
 }));
 
 import HealthChecksPage from "../health-checks";
@@ -24,9 +45,11 @@ import HealthChecksPage from "../health-checks";
 describe("HealthChecksPage", () => {
 	beforeEach(() => {
 		healthChecks.data = [];
+		collectionCalls.length = 0;
+		serversCalls.length = 0;
 	});
 
-	it("offers the host app target in the health dialog", async () => {
+	it("offers the host app target and reads servers from /api/dk/servers instead of PocketBase servers collection", async () => {
 		const user = userEvent.setup();
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -38,11 +61,19 @@ describe("HealthChecksPage", () => {
 			</QueryClientProvider>,
 		);
 
+		expect(collectionCalls.some((call) => call.name === "servers")).toBe(false);
+
 		await user.click(screen.getByRole("button", { name: /new check/i }));
 
-		const triggers = screen.getAllByRole("combobox");
-		await user.click(triggers[0]);
+		expect(serversCalls).toContain(true);
+		expect(collectionCalls.some((call) => call.name === "servers")).toBe(false);
 
+		const triggers = screen.getAllByRole("combobox");
+		await user.click(triggers[1]);
+		expect((await screen.findAllByText("fra-prod-01")).length).toBeGreaterThan(0);
+
+		await user.keyboard("{Escape}");
+		await user.click(triggers[0]);
 		expect((await screen.findAllByText("Application")).length).toBeGreaterThan(0);
 	});
 

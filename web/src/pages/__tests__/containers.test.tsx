@@ -87,5 +87,9 @@ describe("ContainersPage", () => {
 
 		await user.hover(triggers[1].parentElement as HTMLElement);
 		expect((await screen.findByRole("tooltip")).textContent).toBe("Server is offline");
+
+		const searchInput = screen.getByPlaceholderText("Search containers...");
+		expect(searchInput.parentElement).toHaveClass("flex-1", "sm:w-64");
+		expect(searchInput.parentElement?.parentElement).toHaveClass("flex-wrap");
 	});
 });

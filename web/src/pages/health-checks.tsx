@@ -47,6 +47,8 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useCollection } from "@/hooks/use-collection";
+import { useHasCapability } from "@/hooks/use-permissions";
+import { useServers } from "@/hooks/use-servers";
 import {
 	useHealthChecks,
 	useHealthCheckLogs,
@@ -304,8 +306,14 @@ export function HealthCheckDialog({
 	check?: HealthCheckRecord;
 	serverID?: string;
 }) {
-	const { data: servers } = useCollection("servers", { perPage: 200, enabled: open });
-	const { data: containers } = useCollection("containers", { perPage: 500, enabled: open });
+	const canViewServers = useHasCapability("servers.view");
+	const canViewContainers = useHasCapability("containers.view");
+	const canViewHostApps = useHasCapability("host.apps.view");
+	const { data: servers } = useServers(open && canViewServers);
+	const { data: containers } = useCollection("containers", {
+		perPage: 500,
+		enabled: open && canViewContainers,
+	});
 	const createMut = useCreateHealthCheck();
 	const updateMut = useUpdateHealthCheck();
 
@@ -348,7 +356,7 @@ export function HealthCheckDialog({
 	const { data: hostApps } = useCollection("host_apps", {
 		perPage: 200,
 		filter: eqFilter("server", server),
-		enabled: open && targetType === "host_app" && !!server,
+		enabled: open && targetType === "host_app" && !!server && canViewHostApps,
 	});
 
 	const isHostApp = targetType === "host_app";
@@ -446,7 +454,7 @@ export function HealthCheckDialog({
 											<SelectValue placeholder="Select server..." />
 										</SelectTrigger>
 										<SelectContent>
-											{servers?.items?.map((s) => (
+											{servers?.map((s) => (
 												<SelectItem key={s.id} value={s.id}>
 													{s.name || s.hostname}
 												</SelectItem>
