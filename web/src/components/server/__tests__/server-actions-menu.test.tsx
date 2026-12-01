@@ -6,6 +6,7 @@ import type { ServerRecord } from "@/types/pocketbase";
 import { ServerActionsMenu } from "../server-actions-menu";
 
 const mocks = vi.hoisted(() => ({
+	canManageServers: true,
 	canViewEvents: true,
 	installCommand: "curl -fsSL https://dock.test/api/dk/agent/install/quick?token=abc123 | sh",
 	copy: vi.fn(),
@@ -13,8 +14,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
-	useHasCapability: (capability: string) =>
-		capability === "events.view" ? mocks.canViewEvents : true,
+	useHasCapability: (capability: string) => {
+		if (capability === "events.view") return mocks.canViewEvents;
+		if (capability === "servers.manage") return mocks.canManageServers;
+		return true;
+	},
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
@@ -61,6 +65,7 @@ async function openMenu() {
 describe("ServerActionsMenu", () => {
 	beforeEach(() => {
 		mocks.copy.mockClear();
+		mocks.canManageServers = true;
 		mocks.canViewEvents = true;
 	});
 
@@ -84,6 +89,17 @@ describe("ServerActionsMenu", () => {
 		await openMenu();
 
 		expect(screen.queryByText("View activity")).toBeNull();
+	});
+
+	it("hides server management items without servers.manage", async () => {
+		mocks.canManageServers = false;
+		await openMenu();
+
+		expect(screen.queryByText("Edit server…")).toBeNull();
+		expect(screen.queryByText("Copy install command")).toBeNull();
+		expect(screen.queryByText("Delete server…")).toBeNull();
+		expect(screen.getByText("Pin to switcher")).toBeInTheDocument();
+		expect(screen.getByText("View activity")).toBeInTheDocument();
 	});
 
 	it("copies the install command with the token", async () => {

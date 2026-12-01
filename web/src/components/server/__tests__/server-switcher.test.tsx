@@ -72,6 +72,7 @@ describe("ServerSwitcher", () => {
 			</MemoryRouter>,
 		);
 
+		expect(screen.getByRole("heading", { level: 1, name: "TakeFlow PROD" })).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Switch server" }));
 
 		const items = screen.getAllByRole("menuitem");
