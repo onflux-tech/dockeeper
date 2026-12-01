@@ -10,6 +10,7 @@ const collectionKeyMap: Partial<Record<CollectionName, readonly unknown[][]>> = 
 	backup_records: [["backup-records"]],
 	settings: [["settings"], ["enrollment-token"]],
 	traefik_routes: [["traefik-routes"]],
+	compose_stacks: [["compose"]],
 	server_metrics_raw: [["server-metrics"]],
 	server_metrics_hourly: [["server-metrics"]],
 	server_metrics_daily: [["server-metrics"]],
