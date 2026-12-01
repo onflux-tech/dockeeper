@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { Search } from "lucide-react";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
+import { AppSheet } from "@/components/apps/app-sheet";
 import { AgentUpdateDialog } from "@/components/server/agent-update-dialogs";
 import { ContainerTable } from "@/components/server/container-table";
 import { HostAppsTable } from "@/components/server/host-apps-table";
@@ -18,7 +19,6 @@ import {
 	StorageTabState,
 } from "@/components/server/server-tab-states";
 import { ServerTabs, type ServerTabKey } from "@/components/server/server-tabs";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { QueryState } from "@/components/ui/query-state";
@@ -57,7 +57,7 @@ import {
 import { FAILURE_MESSAGES, type SourceFailure } from "@/lib/overview";
 import { andFilters, containsAnyFilter, eqFilter } from "@/lib/pocketbase-filters";
 import { getVisibleServerTabs } from "@/lib/server-tabs";
-import type { ContainerRecord, VolumeRecord } from "@/types/pocketbase";
+import type { ContainerRecord, HostAppRecord, VolumeRecord } from "@/types/pocketbase";
 
 const EMPTY_LIST: never[] = [];
 
@@ -74,6 +74,8 @@ export default function ServerDetailPage() {
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
 	const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
+	const [selectedApp, setSelectedApp] = useState<HostAppRecord | null>(null);
+	const [sheetApps, setSheetApps] = useState<HostAppRecord[]>([]);
 	const [prevId, setPrevId] = useState(id);
 
 	if (id !== prevId) {
@@ -82,6 +84,8 @@ export default function ServerDetailPage() {
 		setAgentDialogOpen(false);
 		setVolumeDialogOpen(false);
 		setPolicyDialogOpen(false);
+		setSelectedApp(null);
+		setSheetApps([]);
 	}
 
 	const capabilities = useCapabilities();
@@ -208,16 +212,6 @@ export default function ServerDetailPage() {
 		() => (imagesQuery.data ?? EMPTY_LIST).filter((image) => image.server === id),
 		[imagesQuery.data, id],
 	);
-
-	const hostAppSummary = useMemo(() => {
-		const running = hostApps.filter((app) => app.status === "running").length;
-		const stopped = hostApps.filter((app) => app.status === "stopped").length;
-		const failed = hostApps.filter((app) => app.status === "failed").length;
-		const parts = [`${hostApps.length} apps`, `${running} running`];
-		if (stopped) parts.push(`${stopped} stopped`);
-		if (failed) parts.push(`${failed} failed`);
-		return parts.join(" · ");
-	}, [hostApps]);
 
 	const s3Missing = useMemo(() => {
 		if (!isSuperuser || !settingsQuery.data) return [];
@@ -418,19 +412,31 @@ export default function ServerDetailPage() {
 						isLoading={hostAppsQuery.isLoading}
 						serverID={id}
 						serverOnline={!isOffline}
-						limit={6}
-						title="Applications"
-						subtitle={hostAppSummary}
-						action={
-							<Button
-								variant="ghost"
-								size="sm"
-								className="text-primary hover:text-primary/80"
-								asChild
-							>
-								<Link to={`/apps?server=${id}`}>View all</Link>
-							</Button>
+						healthChecks={healthChecks}
+						backupPolicies={backupPolicies}
+						volumes={volumes}
+						onSelectApp={(app, filteredList) => {
+							setSheetApps(filteredList);
+							setSelectedApp(app);
+						}}
+					/>
+					<AppSheet
+						open={selectedApp !== null}
+						onOpenChange={(nextOpen) => {
+							if (!nextOpen) setSelectedApp(null);
+						}}
+						apps={sheetApps.length > 0 ? sheetApps : hostApps}
+						selectedApp={selectedApp}
+						onSelectApp={setSelectedApp}
+						serverNameMap={
+							new Map([[id ?? "", server ? server.name || server.hostname : (id ?? "")]])
 						}
+						serverOnlineMap={new Map([[id ?? "", !isOffline]])}
+						processes={hostProcesses}
+						healthChecks={healthChecks}
+						backupPolicies={backupPolicies}
+						backupRecords={backupRecords}
+						volumes={volumes}
 					/>
 				</div>
 			) : null}
