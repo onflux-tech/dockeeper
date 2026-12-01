@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useBackupPolicies } from "@/hooks/use-backups";
 import {
 	useCascadePreview,
+	useContainerCascadePreviews,
 	type ContainerCascadePreview,
 	type VolumeCascadePreview,
 	type ServerCascadePreview,
@@ -64,6 +65,7 @@ interface BaseProps {
 interface ContainerDialogProps extends BaseProps {
 	entityType: "container";
 	entityId: string;
+	entityIds?: string[];
 	onConfirm: (options: ContainerCascadeOptions) => void;
 }
 
@@ -103,10 +105,14 @@ export function CascadeDeleteDialog(props: CascadeDeleteDialogProps) {
 		);
 	}
 
+	const dialogKey =
+		props.entityType === "container" && props.entityIds && props.entityIds.length > 0
+			? props.entityIds.join(",")
+			: entityId;
+
 	return (
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			{/* Key forces remount on entity change, resetting all state */}
-			<CascadeDialogContent key={entityId} {...props} />
+			<CascadeDialogContent key={dialogKey} {...props} />
 		</AlertDialog>
 	);
 }
@@ -330,8 +336,15 @@ function keptLine(policies: BackupPolicyRecord[] | undefined, canViewBackups: bo
 
 function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 	const { entityType, entityId, entityName } = props;
+	const entityIds = props.entityType === "container" ? props.entityIds : undefined;
+	const isBulkContainers = entityType === "container" && !!entityIds && entityIds.length > 1;
 
-	const { data: preview, isLoading } = useCascadePreview(entityType, entityId);
+	const singleQuery = useCascadePreview(entityType, isBulkContainers ? "" : entityId);
+	const bulkQuery = useContainerCascadePreviews(entityIds ?? [], isBulkContainers);
+	const preview = isBulkContainers ? bulkQuery.data : singleQuery.data;
+	const isLoading = isBulkContainers ? bulkQuery.isLoading : singleQuery.isLoading;
+	const isError = isBulkContainers ? bulkQuery.isError : singleQuery.isError;
+	const retry = isBulkContainers ? bulkQuery.refetch : singleQuery.refetch;
 
 	// Container cascade options (defaults from spec: remove_alerts = true)
 	const [removeAlerts, setRemoveAlerts] = useState(true);
@@ -374,9 +387,15 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 							<span className="font-mono font-semibold">{entityName}</span>.
 						</p>
 
-						{/* Impact preview */}
 						{isLoading ? (
 							<PreviewSkeleton />
+						) : isError ? (
+							<div className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+								<span>Couldn&apos;t load removal impact.</span>
+								<Button variant="outline" size="sm" onClick={() => void retry()}>
+									Retry
+								</Button>
+							</div>
 						) : preview ? (
 							<ImpactPreview entityType={entityType} preview={preview} />
 						) : null}
@@ -408,7 +427,11 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 			</AlertDialogHeader>
 			<AlertDialogFooter>
 				<AlertDialogCancel>Cancel</AlertDialogCancel>
-				<AlertDialogAction onClick={handleConfirm} variant="destructive" disabled={isLoading}>
+				<AlertDialogAction
+					onClick={handleConfirm}
+					variant="destructive"
+					disabled={isLoading || isError}
+				>
 					Remove
 				</AlertDialogAction>
 			</AlertDialogFooter>

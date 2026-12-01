@@ -9,7 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useBatchProgress, buildItemStatusMap } from "@/hooks/use-batch";
+import { useBatchProgress, useBatchCancel, buildItemStatusMap } from "@/hooks/use-batch";
+import { useHasCapability } from "@/hooks/use-permissions";
 
 interface BatchProgressDialogProps {
 	jobId: string | null;
@@ -27,6 +28,8 @@ export function BatchProgressDialog({
 	containerNames,
 }: BatchProgressDialogProps) {
 	const { progress, latestProgress, isComplete } = useBatchProgress(jobId);
+	const batchCancel = useBatchCancel();
+	const canManageContainers = useHasCapability("containers.manage");
 
 	const statusMap = buildItemStatusMap(progress);
 	const total = latestProgress?.total ?? 0;
@@ -70,13 +73,23 @@ export function BatchProgressDialog({
 						</div>
 					</ScrollArea>
 
-					{isComplete && (
-						<div className="flex justify-end">
+					<div className="flex justify-end gap-2">
+						{!isComplete && jobId && canManageContainers && (
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={batchCancel.isPending}
+								onClick={() => batchCancel.mutate(jobId)}
+							>
+								Cancel remaining
+							</Button>
+						)}
+						{isComplete && (
 							<Button size="sm" onClick={() => onOpenChange(false)}>
 								Close
 							</Button>
-						</div>
-					)}
+						)}
+					</div>
 				</div>
 			</DialogContent>
 		</Dialog>
