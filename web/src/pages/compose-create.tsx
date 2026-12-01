@@ -1,23 +1,22 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { composeReturnPath } from "@/lib/server-routes";
 import {
+	AlertTriangle,
 	ArrowLeft,
 	ArrowRight,
 	Check,
 	CheckCircle,
-	AlertTriangle,
+	CircleX,
 	Loader2,
 	Rocket,
+	Upload,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
 	Select,
 	SelectContent,
@@ -25,18 +24,22 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useCollection } from "@/hooks/use-collection";
+import { Textarea } from "@/components/ui/textarea";
 import {
+	streamComposeOp,
 	useCreateStack,
 	useValidateCompose,
-	streamComposeOp,
 	type ComposeOutputEvent,
+	type ValidationError,
 } from "@/hooks/use-compose";
-import type { ServerRecord } from "@/types/pocketbase";
+import { useServers } from "@/hooks/use-servers";
+import { composeReturnPath } from "@/lib/server-routes";
+import { cn } from "@/lib/utils";
 
 type Step = 0 | 1;
 
 const STEPS = [{ label: "Configuration" }, { label: "Review & Create" }];
+const MAX_YAML_BYTES = 100 * 1024;
 
 const YAML_PLACEHOLDER = `version: "3.8"
 services:
@@ -45,29 +48,89 @@ services:
     ports:
       - "8080:80"`;
 
+interface ChecklistItem {
+	label: string;
+	ok: boolean;
+	detail: string;
+}
+
+function buildValidationChecklist(
+	yaml: string,
+	errors: ValidationError[],
+): ChecklistItem[] {
+	const syntaxError = errors.find(
+		(e) =>
+			e.message.toLowerCase().includes("yaml") ||
+			e.message.toLowerCase().includes("syntax") ||
+			e.message.toLowerCase().includes("unmarshal"),
+	);
+	const topLevelError = errors.find(
+		(e) =>
+			e.field === "services" ||
+			e.message.toLowerCase().includes("top-level") ||
+			e.message.toLowerCase().includes("services"),
+	);
+	const imageError = errors.find(
+		(e) =>
+			e.message.toLowerCase().includes("image") ||
+			e.message.toLowerCase().includes("build"),
+	);
+	const volumeError = errors.find(
+		(e) =>
+			e.message.toLowerCase().includes("volume") ||
+			e.message.toLowerCase().includes("mount"),
+	);
+
+	const hasServicesKey = /^\s*services:/m.test(yaml);
+
+	return [
+		{
+			label: "YAML syntax",
+			ok: !syntaxError,
+			detail: syntaxError ? syntaxError.message : "ok",
+		},
+		{
+			label: "Top-level keys",
+			ok: !topLevelError && hasServicesKey,
+			detail: topLevelError
+				? topLevelError.message
+				: hasServicesKey
+					? "services ok"
+					: "services key required",
+		},
+		{
+			label: "Image or build per service",
+			ok: !imageError,
+			detail: imageError ? imageError.message : "ok",
+		},
+		{
+			label: "Volume mounts",
+			ok: !volumeError,
+			detail: volumeError ? volumeError.message : "ok",
+		},
+	];
+}
+
 export default function ComposeCreatePage() {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const [step, setStep] = useState<Step>(0);
+	const fileInputRef = useRef<HTMLInputElement>(null);
 
-	// Form state
 	const [serverID, setServerID] = useState(searchParams.get("server") ?? "");
 	const [name, setName] = useState("");
 	const [yaml, setYaml] = useState("");
 	const [deployAfter, setDeployAfter] = useState(false);
+	const [uploadError, setUploadError] = useState<string | null>(null);
 
-	// Validation state
 	const [validationValid, setValidationValid] = useState<boolean | null>(null);
-	const [validationErrors, setValidationErrors] = useState<
-		{ line: number; column: number; message: string; field: string }[]
-	>([]);
+	const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
 
-	// Deploy logs
 	const [deployLogs, setDeployLogs] = useState<string[]>([]);
 	const [deploying, setDeploying] = useState(false);
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
-	const servers = (serversResult?.items ?? []) as ServerRecord[];
+	const serversQuery = useServers();
+	const servers = serversQuery.data ?? [];
 	const onlineServers = servers.filter((s) => s.status === "online");
 
 	const validateMut = useValidateCompose();
@@ -77,12 +140,33 @@ export default function ComposeCreatePage() {
 	const selectedServerOnline = onlineServers.some((s) => s.id === serverID);
 
 	const canProceed = selectedServerOnline && name.trim() && yaml.trim() && validationValid === true;
+	const lineCount = yaml ? yaml.split("\n").length : 0;
+
+	const checklist = useMemo(
+		() => (validationValid !== null ? buildValidationChecklist(yaml, validationErrors) : []),
+		[validationValid, yaml, validationErrors],
+	);
 
 	const handleValidate = async () => {
 		if (!yaml.trim()) return;
 		const result = await validateMut.mutateAsync(yaml);
 		setValidationErrors(result.errors ?? []);
 		setValidationValid(result.valid);
+	};
+
+	const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+		const file = e.target.files?.[0];
+		e.target.value = "";
+		if (!file) return;
+		if (file.size > MAX_YAML_BYTES) {
+			setUploadError("File exceeds 100 KB limit.");
+			return;
+		}
+		setUploadError(null);
+		const text = await file.text();
+		setYaml(text);
+		setValidationValid(null);
+		setValidationErrors([]);
 	};
 
 	const handleCreate = async () => {
@@ -123,7 +207,6 @@ export default function ComposeCreatePage() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			{/* Header */}
 			<div className="flex items-center gap-3">
 				<Button variant="ghost" size="icon" asChild>
 					<Link to={composeReturnPath(serverID)} aria-label="Back to stacks">
@@ -136,7 +219,6 @@ export default function ComposeCreatePage() {
 				</div>
 			</div>
 
-			{/* Step Indicator */}
 			<nav aria-label="Wizard steps" className="flex items-center gap-1 overflow-x-auto pb-2">
 				{STEPS.map((s, i) => {
 					const isCompleted = i < step;
@@ -172,7 +254,6 @@ export default function ComposeCreatePage() {
 				})}
 			</nav>
 
-			{/* Card */}
 			<Card>
 				<CardHeader>
 					<CardTitle>{STEPS[step].label}</CardTitle>
@@ -181,7 +262,6 @@ export default function ComposeCreatePage() {
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
-					{/* Step 1: Configuration */}
 					{step === 0 && (
 						<div className="space-y-6">
 							<div className="grid gap-6 md:grid-cols-2">
@@ -216,39 +296,96 @@ export default function ComposeCreatePage() {
 							</div>
 
 							<div className="space-y-2">
-								<div className="flex items-center justify-between">
+								<div className="flex flex-wrap items-center justify-between gap-2">
 									<Label htmlFor="stack-yaml">Compose YAML</Label>
-									<Button
-										variant="outline"
-										size="sm"
-										onClick={handleValidate}
-										disabled={!yaml.trim() || validateMut.isPending}
-									>
-										{validateMut.isPending ? (
-											<Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-										) : validationValid === true ? (
-											<CheckCircle className="mr-1.5 h-3.5 w-3.5 text-success" />
-										) : validationValid === false ? (
-											<AlertTriangle className="mr-1.5 h-3.5 w-3.5 text-destructive" />
-										) : null}
-										Validate
-									</Button>
+									<div className="flex items-center gap-2">
+										<input
+											ref={fileInputRef}
+											type="file"
+											accept=".yml,.yaml"
+											aria-label="Upload YAML file"
+											className="hidden"
+											onChange={(e) => void handleFileUpload(e)}
+										/>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => fileInputRef.current?.click()}
+										>
+											<Upload className="mr-1.5 h-3.5 w-3.5" />
+											Upload file
+										</Button>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => void handleValidate()}
+											disabled={!yaml.trim() || validateMut.isPending}
+										>
+											{validateMut.isPending ? (
+												<Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+											) : validationValid === true ? (
+												<CheckCircle className="mr-1.5 h-3.5 w-3.5 text-success" />
+											) : validationValid === false ? (
+												<AlertTriangle className="mr-1.5 h-3.5 w-3.5 text-destructive" />
+											) : null}
+											Validate
+										</Button>
+									</div>
 								</div>
+
+								{uploadError && (
+									<p className="text-xs text-destructive">{uploadError}</p>
+								)}
+
 								<Textarea
 									id="stack-yaml"
 									placeholder={YAML_PLACEHOLDER}
 									value={yaml}
 									onChange={(e) => {
 										setYaml(e.target.value);
+										setUploadError(null);
 										setValidationValid(null);
 										setValidationErrors([]);
 									}}
-									className="min-h-96 font-mono text-xs leading-relaxed"
+									className="min-h-80 font-mono text-xs leading-relaxed"
 									spellCheck={false}
 								/>
+								<div className="flex items-center justify-between text-[11px] text-muted-foreground">
+									<span>
+										{lineCount} line{lineCount === 1 ? "" : "s"} · YAML
+									</span>
+									{validationErrors.length > 0 && (
+										<span className="text-destructive">
+											{validationErrors.length} error
+											{validationErrors.length === 1 ? "" : "s"}
+										</span>
+									)}
+								</div>
 							</div>
 
-							{/* Validation Errors */}
+							{checklist.length > 0 && (
+								<div className="rounded-md border bg-muted/20 p-3">
+									<p className="mb-2 text-xs font-medium text-muted-foreground uppercase tracking-wide">
+										Compose file checks
+									</p>
+									<div className="grid gap-2 sm:grid-cols-2">
+										{checklist.map((item) => (
+											<div key={item.label} className="flex items-center gap-2 text-xs">
+												{item.ok ? (
+													<CheckCircle className="h-3.5 w-3.5 shrink-0 text-success" />
+												) : (
+													<CircleX className="h-3.5 w-3.5 shrink-0 text-destructive" />
+												)}
+												<span className="font-medium">{item.label}</span>
+												<span className="truncate text-muted-foreground">{item.detail}</span>
+											</div>
+										))}
+									</div>
+								</div>
+							)}
+
 							{validationErrors.length > 0 && (
 								<div className="rounded-md border border-destructive/50 bg-destructive/5 p-3">
 									<p className="mb-1.5 text-xs font-medium text-destructive">Validation Errors</p>
@@ -267,10 +404,8 @@ export default function ComposeCreatePage() {
 						</div>
 					)}
 
-					{/* Step 2: Review & Create */}
 					{step === 1 && (
 						<div className="space-y-6">
-							{/* Summary grid */}
 							<div className="grid gap-4 sm:grid-cols-2">
 								<div className="space-y-1">
 									<span className="text-xs text-muted-foreground">Server</span>
@@ -291,7 +426,6 @@ export default function ComposeCreatePage() {
 								</div>
 							</div>
 
-							{/* YAML preview */}
 							<div className="space-y-2">
 								<Label>Compose YAML Preview</Label>
 								<pre className="max-h-64 overflow-auto rounded-lg border bg-muted p-4 font-mono text-xs leading-relaxed">
@@ -299,7 +433,6 @@ export default function ComposeCreatePage() {
 								</pre>
 							</div>
 
-							{/* Deploy option */}
 							<div className="flex items-center gap-3 rounded-lg border p-4">
 								<Checkbox
 									id="deploy-after"
@@ -317,7 +450,6 @@ export default function ComposeCreatePage() {
 								</div>
 							</div>
 
-							{/* Deploy logs */}
 							{deployLogs.length > 0 && (
 								<div className="space-y-2">
 									<Label>Deploy Output</Label>
@@ -333,7 +465,6 @@ export default function ComposeCreatePage() {
 				</CardContent>
 			</Card>
 
-			{/* Navigation */}
 			<div className="flex items-center justify-between">
 				<Button
 					type="button"
@@ -356,7 +487,7 @@ export default function ComposeCreatePage() {
 				) : createMut.isSuccess && !deploying ? (
 					<Button onClick={() => navigate(composeReturnPath(serverID))}>Done</Button>
 				) : (
-					<Button onClick={handleCreate} disabled={createMut.isPending || deploying}>
+					<Button onClick={() => void handleCreate()} disabled={createMut.isPending || deploying}>
 						{createMut.isPending ? (
 							<Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
 						) : deploying ? (
