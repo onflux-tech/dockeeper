@@ -8,12 +8,16 @@ import { ServerActionsMenu } from "../server-actions-menu";
 const mocks = vi.hoisted(() => ({
 	canManageServers: true,
 	canViewEvents: true,
-	installCommand: "curl -fsSL https://dock.test/api/dk/agent/install/quick?token=abc123 | sh",
+	installCommand: "curl -fsSL https://dock.test/api/dk/agent/install?token=per-server | sh",
+	quickCommand: "curl -sSL 'https://dock.test/api/dk/agent/install/quick?token=global' | sudo bash",
 	copy: vi.fn(),
 	mutate: vi.fn(),
 	deleteServer: vi.fn(),
 	installEnabled: [] as (boolean | undefined)[],
+	quickEnabled: [] as (boolean | undefined)[],
 	installModes: [] as string[],
+	installRefetch: vi.fn(),
+	quickRefetch: vi.fn(),
 	isPinned: false,
 	togglePin: vi.fn(),
 	navigate: vi.fn(),
@@ -36,10 +40,11 @@ vi.mock("@/hooks/use-servers", () => ({
 	useInstallScript: (_id: string, mode: string, enabled?: boolean) => {
 		mocks.installModes.push(mode);
 		mocks.installEnabled.push(enabled);
-		return {
-			data: { mode, command: mocks.installCommand },
-			refetch: async () => ({ data: { mode, command: mocks.installCommand } }),
-		};
+		return { data: undefined, refetch: mocks.installRefetch };
+	},
+	useQuickInstallCommand: (enabled?: boolean) => {
+		mocks.quickEnabled.push(enabled);
+		return { data: undefined, refetch: mocks.quickRefetch };
 	},
 	useUpdateServer: () => ({ mutate: mocks.mutate, isPending: false }),
 	useDeleteServer: () => ({ mutateAsync: mocks.deleteServer, isPending: false }),
@@ -73,10 +78,11 @@ const serverFixture = {
 	id: "srv1",
 	name: "TakeFlow PROD",
 	orchestrator: "docker",
+	status: "online",
 	agent_version: "0.10.0",
 } as ServerRecord;
 
-async function openMenu() {
+async function openMenu(server: ServerRecord = serverFixture) {
 	const user = userEvent.setup();
 	Object.defineProperty(navigator, "clipboard", {
 		value: { writeText: mocks.copy },
@@ -84,7 +90,7 @@ async function openMenu() {
 	});
 	render(
 		<MemoryRouter>
-			<ServerActionsMenu server={serverFixture} />
+			<ServerActionsMenu server={server} />
 		</MemoryRouter>,
 	);
 	await user.click(screen.getByRole("button", { name: "Server actions" }));
@@ -98,7 +104,16 @@ describe("ServerActionsMenu", () => {
 		mocks.deleteServer.mockResolvedValue({});
 		mocks.navigate.mockClear();
 		mocks.installEnabled = [];
+		mocks.quickEnabled = [];
 		mocks.installModes = [];
+		mocks.installRefetch.mockReset();
+		mocks.installRefetch.mockImplementation(async () => ({
+			data: { mode: "docker", command: mocks.installCommand },
+		}));
+		mocks.quickRefetch.mockReset();
+		mocks.quickRefetch.mockImplementation(async () => ({
+			data: { command: mocks.quickCommand },
+		}));
 		mocks.isPinned = false;
 		mocks.togglePin.mockClear();
 		mocks.canManageServers = true;
@@ -138,18 +153,37 @@ describe("ServerActionsMenu", () => {
 		expect(screen.getByText("View activity")).toBeInTheDocument();
 	});
 
-	it("copies the install command with the token", async () => {
+	it("copies the global quick install command for an enrolled server", async () => {
 		const user = await openMenu();
 
 		await user.click(screen.getByText("Copy install command"));
 
+		expect(mocks.quickRefetch).toHaveBeenCalledTimes(1);
+		expect(mocks.installRefetch).not.toHaveBeenCalled();
+		expect(mocks.copy).toHaveBeenCalledWith(mocks.quickCommand);
+	});
+
+	it("copies the per-server install script while the server is pending", async () => {
+		const user = await openMenu({ ...serverFixture, status: "pending" });
+
+		await user.click(screen.getByText("Copy install command"));
+
+		expect(mocks.installRefetch).toHaveBeenCalledTimes(1);
+		expect(mocks.quickRefetch).not.toHaveBeenCalled();
 		expect(mocks.copy).toHaveBeenCalledWith(mocks.installCommand);
+	});
+
+	it("does not fetch any install command when the menu opens", async () => {
+		await openMenu();
+
+		expect(mocks.installEnabled.every((enabled) => enabled === false)).toBe(true);
+		expect(mocks.quickEnabled.every((enabled) => enabled === false)).toBe(true);
+		expect(mocks.installRefetch).not.toHaveBeenCalled();
+		expect(mocks.quickRefetch).not.toHaveBeenCalled();
 	});
 
 	it("opens the edit dialog and deletes the server on confirm", async () => {
 		const user = await openMenu();
-		expect(mocks.installEnabled[0]).toBe(false);
-		expect(mocks.installEnabled.at(-1)).toBe(true);
 
 		await user.click(screen.getByText("Edit server…"));
 		expect(screen.getByTestId("edit-dialog")).toBeInTheDocument();
@@ -178,15 +212,11 @@ describe("ServerActionsMenu", () => {
 		expect(screen.getByText("Unpin from switcher")).toBeInTheDocument();
 	});
 
-	it("requests binary install script when server orchestrator is none", async () => {
-		const user = userEvent.setup();
-		render(
-			<MemoryRouter>
-				<ServerActionsMenu server={{ ...serverFixture, orchestrator: "none" }} />
-			</MemoryRouter>,
-		);
+	it("requests the binary install script for a pending server without orchestrator", async () => {
+		const user = await openMenu({ ...serverFixture, status: "pending", orchestrator: "none" });
 
-		await user.click(screen.getByRole("button", { name: "Server actions" }));
 		expect(mocks.installModes).toContain("binary");
+		await user.click(screen.getByText("Copy install command"));
+		expect(mocks.installRefetch).toHaveBeenCalledTimes(1);
 	});
 });
