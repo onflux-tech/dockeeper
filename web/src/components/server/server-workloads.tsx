@@ -181,19 +181,16 @@ export function ServerWorkloads({
 								<th className="px-4 font-medium">Name</th>
 								<th className="w-[88px] px-2 font-medium">Type</th>
 								<th className="w-[88px] px-2 font-medium">Status</th>
-								<th className="w-[56px] px-2 font-medium">CPU</th>
-								<th className="w-[72px] px-2 font-medium">Memory</th>
-								<th className="w-[56px] pr-4 text-right font-medium" />
+								<th className="w-[64px] whitespace-nowrap px-2 font-medium">CPU</th>
+								<th className="w-[88px] whitespace-nowrap px-2 font-medium">Memory</th>
+								<th className="w-[68px] pr-4 text-right font-medium" />
 							</tr>
 						</thead>
 						<tbody>
-							{rows.map((row, index) => (
+							{rows.map((row) => (
 								<tr
 									key={row.id}
-									className={cn(
-										"h-[46px] border-t border-border",
-										index === 0 ? "bg-secondary" : "hover:bg-secondary/50",
-									)}
+									className="group/row h-[46px] border-t border-border transition-colors hover:bg-secondary"
 								>
 									<td className="px-4">
 										<div className="flex min-w-0 items-center gap-2.5">
@@ -233,10 +230,10 @@ export function ServerWorkloads({
 											{row.status}
 										</span>
 									</td>
-									<td className="px-2 font-mono text-[12px] leading-[normal] text-muted-foreground">
+									<td className="whitespace-nowrap px-2 font-mono text-[12px] leading-[normal] text-muted-foreground">
 										{row.cpu.toFixed(1)}%
 									</td>
-									<td className="px-2 font-mono text-[12px] leading-[normal] text-muted-foreground">
+									<td className="whitespace-nowrap px-2 font-mono text-[12px] leading-[normal] text-muted-foreground">
 										{formatBytes(row.mem)}
 									</td>
 									<td className="pr-3">
@@ -250,7 +247,7 @@ export function ServerWorkloads({
 														asChild
 													>
 														<Link to={`/containers/${row.container.id}`}>
-															<ScrollText className="size-[15px] text-muted-foreground" />
+															<ScrollText className="size-[15px] text-subtle transition-colors group-hover/row:text-foreground" />
 														</Link>
 													</Button>
 													{isOffline || !canManageContainers ? (
@@ -263,7 +260,7 @@ export function ServerWorkloads({
 																		disabled
 																		aria-label={`Open terminal for ${row.name}`}
 																	>
-																		<SquareTerminal className="size-[15px] text-muted-foreground" />
+																		<SquareTerminal className="size-[15px] text-subtle" />
 																	</Button>
 																</span>
 															</TooltipTrigger>
@@ -279,7 +276,7 @@ export function ServerWorkloads({
 															asChild
 														>
 															<Link to={`/containers/${row.container.id}/terminal`}>
-																<SquareTerminal className="size-[15px] text-muted-foreground" />
+																<SquareTerminal className="size-[15px] text-subtle transition-colors group-hover/row:text-foreground" />
 															</Link>
 														</Button>
 													)}
@@ -298,7 +295,7 @@ export function ServerWorkloads({
 																		disabled
 																		aria-label={`Restart ${row.name}`}
 																	>
-																		<RotateCw className="size-[15px] text-muted-foreground" />
+																		<RotateCw className="size-[15px] text-subtle" />
 																	</Button>
 																</span>
 															</TooltipTrigger>
@@ -325,13 +322,15 @@ export function ServerWorkloads({
 																})
 															}
 														>
-															<RotateCw className="size-[15px] text-muted-foreground" />
+															<RotateCw className="size-[15px] text-subtle transition-colors group-hover/row:text-foreground" />
 														</Button>
 													)}
 													<HostActionsMenu
 														serverID={server.id}
 														app={row.app}
 														serverOnline={!isOffline}
+														size="icon-xs"
+														iconClassName="text-subtle transition-colors group-hover/row:text-foreground"
 													/>
 												</>
 											)}

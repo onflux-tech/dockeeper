@@ -610,6 +610,7 @@ export default function ServerDetailPage() {
 						<BackupsTabState
 							variant="empty"
 							volumes={volumes}
+							containers={overviewContainers}
 							canManageBackups={canManageBackups}
 							onNewPolicy={() => setPolicyDialogOpen(true)}
 						/>

@@ -348,4 +348,52 @@ describe("ServerOverview", () => {
 		expect(screen.queryByText("connectivity ok")).toBeNull();
 		expect(screen.getByText("offline")).toBeInTheDocument();
 	});
+
+	it("updates metric card readout on bar hover and highlights the active bar", async () => {
+		const user = userEvent.setup();
+		const earlyMetric: MetricPoint = {
+			...sampleMetric,
+			timestamp: "2026-11-30T10:15:00",
+			cpu_percent: 42.3,
+		};
+		const latestMetric: MetricPoint = {
+			...sampleMetric,
+			timestamp: "2026-11-30T14:45:00",
+			cpu_percent: 6.6,
+		};
+
+		const { container } = renderOverview({ metrics: [earlyMetric, latestMetric] });
+
+		expect(screen.getByText("6.6%")).toBeInTheDocument();
+		const bars = container.querySelectorAll("[data-slot='metric-bar']");
+		expect(bars.length).toBeGreaterThanOrEqual(2);
+
+		await user.hover(bars[0] as HTMLElement);
+		expect(screen.getByText("42.3%")).toBeInTheDocument();
+		expect(bars[0]).toHaveAttribute("data-active", "true");
+		expect(screen.getByText("10:15")).toBeInTheDocument();
+
+		await user.unhover(bars[0] as HTMLElement);
+		expect(screen.getByText("6.6%")).toBeInTheDocument();
+		expect(bars[0]).not.toHaveAttribute("data-active");
+	});
+
+	it("renders interactive row hover classes and subtle action icons on top workloads", () => {
+		const { container } = renderOverview();
+
+		const rows = container.querySelectorAll("tbody tr");
+		expect(rows.length).toBe(2);
+		expect(rows[0]).toHaveClass("group/row", "hover:bg-secondary");
+		expect(rows[0]?.className).not.toMatch(/(?:^|\s)bg-secondary(?:\s|$)/);
+
+		const logsLink = screen.getByRole("link", { name: "View logs for postgres-main" });
+		const logsIcon = logsLink.querySelector("svg");
+		expect(logsIcon).toHaveClass("text-subtle", "group-hover/row:text-foreground");
+
+		const memoryHeader = screen.getByRole("columnheader", { name: "Memory" });
+		expect(memoryHeader).toHaveClass("whitespace-nowrap");
+
+		const retryButton = screen.getByRole("button", { name: "Retry" });
+		expect(retryButton).toHaveClass("h-7", "px-3.5", "text-[14px]");
+	});
 });

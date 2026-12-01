@@ -14,6 +14,7 @@ type QueryStateProps = {
 	description?: ReactNode;
 	descriptionClassName?: string;
 	icon?: LucideIcon;
+	iconTileClassName?: string;
 	tone?: QueryStateTone;
 	action?: ReactNode;
 	onRetry?: () => void;
@@ -34,6 +35,7 @@ function QueryState({
 	description,
 	descriptionClassName,
 	icon,
+	iconTileClassName,
 	tone = "neutral",
 	action,
 	onRetry,
@@ -104,6 +106,7 @@ function QueryState({
 						: tone === "success"
 							? "bg-primary/12 text-primary"
 							: "border border-border bg-secondary text-muted-foreground",
+					iconTileClassName,
 				)}
 			>
 				<Icon className="size-[18px]" aria-hidden />

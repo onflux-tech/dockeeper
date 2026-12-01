@@ -133,11 +133,11 @@ export function ServerAttention({
 						const retryBtn = (
 							<Button
 								variant="secondary"
-								className="h-7 shrink-0 gap-1.5 px-2.5 text-[12px]"
+								className="h-7 shrink-0 gap-1.5 px-3.5 text-[14px]"
 								disabled={retryDisabled}
 								onClick={() => record.policy && onRetryBackup(record.policy)}
 							>
-								<RotateCw className="size-3.5" aria-hidden />
+								<RotateCw className="size-4" aria-hidden />
 								Retry
 							</Button>
 						);

@@ -29,13 +29,42 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ImageListItem } from "@/hooks/use-images";
 import { formatBytes, relativeTime } from "@/lib/format";
+import { formatClock, nextCronOccurrence } from "@/lib/overview";
 import type {
 	BackupPolicyRecord,
 	BackupRecordRecord,
+	ContainerRecord,
 	ProxyRouteRecord,
 	ServerRecord,
 	VolumeRecord,
 } from "@/types/pocketbase";
+
+function isDanglingImage(image: ImageListItem): boolean {
+	if (!Array.isArray(image.tags) || image.tags.length === 0) return true;
+	return image.tags.every((tag) => !tag || tag === "<none>:<none>");
+}
+
+function containerUsesVolume(container: ContainerRecord, volumeName: string): boolean {
+	if (!Array.isArray(container.volumes)) return false;
+	return container.volumes.some((entry: unknown) => {
+		if (typeof entry === "string") return entry === volumeName;
+		if (entry && typeof entry === "object") {
+			const record = entry as {
+				Source?: unknown;
+				Name?: unknown;
+				source?: unknown;
+				name?: unknown;
+			};
+			return (
+				record.Name === volumeName ||
+				record.Source === volumeName ||
+				record.name === volumeName ||
+				record.source === volumeName
+			);
+		}
+		return false;
+	});
+}
 
 function clockFromDate(value: string | undefined): string {
 	if (!value) return "";
@@ -273,6 +302,7 @@ export function NetworkProxyTabState({
 					<QueryState
 						variant="empty"
 						icon={Lock}
+						iconTileClassName="border-0 bg-elevated"
 						title="You can't see proxy routes"
 						description="Your role is missing proxies.view. Connectivity stays visible."
 						action={
@@ -468,12 +498,43 @@ export function StorageTabState({
 						{errorMessage || "Couldn't load volumes and images."}
 					</p>
 				</div>
+				{images.length > 0 ? (
+					<div className="border-t border-border">
+						{images.slice(0, 3).map((image) => {
+							const tags = Array.isArray(image.tags) ? image.tags : [];
+							const dangling = isDanglingImage(image);
+							const firstTag = typeof tags[0] === "string" ? tags[0] : "";
+							const label = dangling
+								? `<none> ${image.image_id.replace(/^sha256:/, "").slice(0, 8)}`
+								: firstTag;
+							const chip = dangling ? "dangling" : image.in_use ? "in use" : "unused";
+							return (
+								<div
+									key={image.id}
+									className="flex h-[34px] items-center gap-2 border-t border-border px-3.5 first:border-t-0"
+								>
+									<span className="truncate font-mono text-[12px] text-muted-foreground">
+										{label}
+									</span>
+									<span className="shrink-0 rounded-[5px] border border-border px-1.5 py-px text-[11px] text-subtle">
+										{chip}
+									</span>
+									<span className="flex-1" />
+									<span className="shrink-0 font-mono text-[12px] text-muted-foreground">
+										{formatBytes(image.size)}
+									</span>
+								</div>
+							);
+						})}
+					</div>
+				) : null}
 			</div>
 		);
 	}
 
 	const clock = clockFromDate(server?.last_seen);
 	const serverName = server?.name || "Server";
+	const danglingCount = images.filter(isDanglingImage).length;
 	return (
 		<div className="overflow-hidden rounded-[10px] border border-border bg-card">
 			<div className="flex items-center gap-2 border-b border-warning/20 bg-warning/[0.08] px-3 py-2 text-[12px] text-muted-foreground">
@@ -491,7 +552,7 @@ export function StorageTabState({
 								className="h-[30px] gap-1.5 text-[12px]"
 							>
 								<Trash2 className="size-3" aria-hidden />
-								Prune dangling
+								{danglingCount > 0 ? `Prune ${danglingCount} dangling` : "Prune dangling"}
 							</Button>
 						</span>
 					</TooltipTrigger>
@@ -537,6 +598,7 @@ export function BackupsTabState({
 	variant,
 	server,
 	volumes = [],
+	containers = [],
 	policies = [],
 	records = [],
 	s3Missing = [],
@@ -547,6 +609,7 @@ export function BackupsTabState({
 	variant: "loading" | "empty" | "error" | "offline";
 	server?: ServerRecord;
 	volumes?: VolumeRecord[];
+	containers?: ContainerRecord[];
 	policies?: BackupPolicyRecord[];
 	records?: BackupRecordRecord[];
 	s3Missing?: string[];
@@ -590,6 +653,9 @@ export function BackupsTabState({
 	if (variant === "empty") {
 		const inUse = volumes.filter((volume) => volume.in_use);
 		const suggestion = inUse[0]?.name || volumes[0]?.name;
+		const usedBy = suggestion
+			? containers.find((container) => containerUsesVolume(container, suggestion))?.name
+			: undefined;
 		return (
 			<div className="flex min-h-[236px] items-center justify-center rounded-[10px] border border-border bg-card px-5 py-6">
 				<QueryState
@@ -607,9 +673,10 @@ export function BackupsTabState({
 					}
 					footer={
 						suggestion ? (
-							<span className="inline-flex items-center gap-1.5">
+							<span className="inline-flex flex-wrap items-center justify-center gap-1.5">
 								<span>Start with</span>
 								<code className="font-mono font-medium text-foreground">{suggestion}</code>
+								{usedBy ? <span className="text-subtle">· used by {usedBy}</span> : null}
 							</span>
 						) : undefined
 					}
@@ -657,6 +724,12 @@ export function BackupsTabState({
 	const clock = clockFromDate(server?.last_seen);
 	const latestPolicy = policies.find((policy) => policy.enabled) ?? policies[0];
 	const failedRecord = records.find((record) => record.status === "failed");
+	const nextRun = latestPolicy?.schedule
+		? nextCronOccurrence(latestPolicy.schedule, new Date())
+		: null;
+	const targetLabel = latestPolicy
+		? latestPolicy.volume || latestPolicy.app_name || "Scheduled backup"
+		: "Scheduled backups";
 
 	return (
 		<div className="overflow-hidden rounded-[10px] border border-border bg-card">
@@ -670,9 +743,7 @@ export function BackupsTabState({
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<p className="text-[13px] font-semibold">
-						{latestPolicy
-							? latestPolicy.volume || latestPolicy.app_name || "Scheduled backup"
-							: "Scheduled backups"}
+						{nextRun ? `${formatClock(nextRun)} · ${targetLabel}` : targetLabel}
 					</p>
 					<p className="text-[12px] leading-[17px] text-muted-foreground">
 						Starts within 5 min after the agent reconnects. Nothing runs while it&apos;s away.
