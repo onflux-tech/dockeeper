@@ -1,0 +1,134 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { ImageUpdatesDialog, UpdateHistoryDialog } from "../image-updates-dialogs";
+import type { ContainerRecord, ServerRecord } from "@/types/pocketbase";
+
+const mockCheckMutateAsync = vi.fn();
+const mockApplyMutateAsync = vi.fn();
+const mockUseUpdateHistory = vi.fn();
+
+vi.mock("@/hooks/use-updates", () => ({
+	useCheckUpdates: () => ({
+		mutateAsync: mockCheckMutateAsync,
+		isPending: false,
+	}),
+	useApplyUpdate: () => ({
+		mutateAsync: mockApplyMutateAsync,
+		isPending: false,
+	}),
+	useUpdateHistory: (...args: unknown[]) => mockUseUpdateHistory(...args),
+}));
+
+const server = {
+	id: "s1",
+	name: "TakeFlow PROD",
+} as unknown as ServerRecord;
+
+const containers: ContainerRecord[] = [
+	{
+		id: "c1",
+		server: "s1",
+		name: "api-web-2",
+		image: "api:2.8.1",
+		update_available: true,
+		update_digest: "sha256:9f2c1d0abcdef",
+		labels: { "com.docker.compose.project": "api" },
+	} as unknown as ContainerRecord,
+	{
+		id: "c2",
+		server: "s1",
+		name: "redis",
+		image: "redis:7",
+		update_available: false,
+	} as unknown as ContainerRecord,
+];
+
+describe("ImageUpdatesDialogs", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockCheckMutateAsync.mockResolvedValue({
+			total: 2,
+			results: [
+				{
+					container_id: "c1",
+					container_name: "api-web-2",
+					server_id: "s1",
+					image: "api:2.8.1",
+					current_digest: "sha256:41ab77e",
+					remote_digest: "sha256:9f2c1d0",
+					update_available: true,
+				},
+				{
+					container_id: "c-other",
+					container_name: "other-srv",
+					server_id: "s2",
+					image: "nginx:1",
+					update_available: true,
+					error: "unauthorized",
+				},
+			],
+		});
+		mockApplyMutateAsync.mockResolvedValue({ status: "completed", message: "ok" });
+		mockUseUpdateHistory.mockReturnValue({
+			data: [
+				{
+					id: "h1",
+					container: "c1",
+					server: "s1",
+					old_image: "api:2.8.1",
+					new_image: "api:2.8.1",
+					status: "failed",
+					started_at: "2026-12-01T14:52:00Z",
+					completed_at: "2026-12-01T14:53:04Z",
+					error: "health check failed after 60 s",
+					created: "2026-12-01T14:52:00Z",
+				},
+			],
+			isLoading: false,
+		});
+	});
+
+	it("renders review list, filters check results by server_id, and applies update", async () => {
+		render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByText("Image updates on TakeFlow PROD")).toBeInTheDocument();
+		expect(screen.getByText("api-web-2")).toBeInTheDocument();
+		expect(screen.getByText("stack api")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: /Check again/i }));
+		await waitFor(() => expect(mockCheckMutateAsync).toHaveBeenCalled());
+		expect(screen.queryByText(/other-srv/)).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Update 1" }));
+		await waitFor(() => expect(mockApplyMutateAsync).toHaveBeenCalledWith("c1"));
+		expect(screen.getByText("1 of 1 containers updated")).toBeInTheDocument();
+	});
+
+	it("renders UpdateHistoryDialog with duration and error", () => {
+		render(
+			<UpdateHistoryDialog
+				open={true}
+				onOpenChange={vi.fn()}
+				containerId="c1"
+				containerName="api-web-2"
+				containerImage="api:2.8.1"
+				serverName="TakeFlow PROD"
+			/>,
+		);
+
+		expect(screen.getByText("Update history · api-web-2")).toBeInTheDocument();
+		expect(screen.getByText("failed")).toBeInTheDocument();
+		expect(screen.getByText(/took 1 m 04 s · health check failed after 60 s/)).toBeInTheDocument();
+	});
+});

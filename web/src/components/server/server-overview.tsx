@@ -47,6 +47,7 @@ interface ServerOverviewProps {
 	backupPending: boolean;
 	onRetryBackup: (policyId: string) => void;
 	onOpenContainers: () => void;
+	onReviewUpdates?: () => void;
 	canViewContainers: boolean;
 	canManageContainers: boolean;
 	canManageApps: boolean;
@@ -87,6 +88,7 @@ export function ServerOverview({
 	backupPending,
 	onRetryBackup,
 	onOpenContainers,
+	onReviewUpdates,
 	canViewContainers,
 	canManageContainers,
 	canManageApps,
@@ -164,7 +166,7 @@ export function ServerOverview({
 						canViewAlerts={canViewAlerts}
 						backupPending={backupPending}
 						onRetryBackup={onRetryBackup}
-						onReviewUpdates={onOpenContainers}
+						onReviewUpdates={onReviewUpdates ?? onOpenContainers}
 						onRetry={onRetryAttention}
 					/>
 					<ServerUpNext

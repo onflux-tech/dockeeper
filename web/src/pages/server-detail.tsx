@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
 import { AppSheet } from "@/components/apps/app-sheet";
 import { AgentUpdateDialog } from "@/components/server/agent-update-dialogs";
+import { ImageUpdatesDialog } from "@/components/server/image-updates-dialogs";
 import { ContainerTable } from "@/components/server/container-table";
 import { HostAppsTable } from "@/components/server/host-apps-table";
 import { HostBackupsCard } from "@/components/server/host-backups-card";
@@ -72,6 +73,7 @@ export default function ServerDetailPage() {
 	const [containerSearch, setContainerSearch] = useState("");
 	const [containerStatus, setContainerStatus] = useState("all");
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
+	const [updatesDialogOpen, setUpdatesDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
 	const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
 	const [selectedApp, setSelectedApp] = useState<HostAppRecord | null>(null);
@@ -82,6 +84,7 @@ export default function ServerDetailPage() {
 		setPrevId(id);
 		setContainersPage(1);
 		setAgentDialogOpen(false);
+		setUpdatesDialogOpen(false);
 		setVolumeDialogOpen(false);
 		setPolicyDialogOpen(false);
 		setSelectedApp(null);
@@ -399,6 +402,7 @@ export default function ServerDetailPage() {
 					backupPending={triggerBackup.isPending}
 					onRetryBackup={(policyId) => triggerBackup.mutate(policyId)}
 					onOpenContainers={() => handleTabChange("containers")}
+					onReviewUpdates={() => setUpdatesDialogOpen(true)}
 					canViewContainers={showContainers}
 					canManageContainers={canManageContainers}
 					canManageApps={canManageApps}
@@ -644,6 +648,14 @@ export default function ServerDetailPage() {
 						open={agentDialogOpen}
 						onOpenChange={setAgentDialogOpen}
 						server={server}
+					/>
+					<ImageUpdatesDialog
+						key={`updates-${server.id}`}
+						open={updatesDialogOpen}
+						onOpenChange={setUpdatesDialogOpen}
+						server={server}
+						containers={overviewContainers}
+						canManageContainers={canManageContainers}
 					/>
 					<CreateVolumeDialog
 						open={volumeDialogOpen}
