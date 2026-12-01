@@ -78,6 +78,7 @@ No processo completo, antes do `/review`:
 | 2026-11-30 | Gotcha de fontes independentes: pending de seção agregada usa `||` (loading até todas settle); `&&` mostra vazio falso no primeiro load. |
 | 2026-11-30 | QA de UI: contrato visual declarado no plano/issue torna o frame exportado a régua (ícone, medida, copy e estado); contador do painel casa com as linhas exibidas. |
 | 2026-11-30 | Server detail e agent update: não exportar constantes fora de `.tsx` para evitar warnings do react-refresh; usar o mesmo filtro de status entre badge da aba e lista de pendências. |
+| 2026-12-01 | Compose stacks: listagem/detalhe via `/api/dk/compose` e `useServers()` para `dk_users`, `compose_stacks` em `query-invalidation.ts`, `StackSheet` com confirmação explícita no `Down` e resultado por stack no import. |
 
 ## Cadência
 
