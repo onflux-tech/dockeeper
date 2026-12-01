@@ -27,9 +27,10 @@ export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
 	const [editOpen, setEditOpen] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const { pinned, toggle } = usePinnedServers();
+	const canManageServers = useHasCapability("servers.manage");
 	const canViewEvents = useHasCapability("events.view");
 	const installMode: "docker" | "binary" = server.orchestrator === "none" ? "binary" : "docker";
-	const { data: installScript } = useInstallScript(server.id, installMode);
+	const { data: installScript } = useInstallScript(server.id, installMode, canManageServers);
 	const isPinned = pinned.includes(server.id);
 
 	function copyInstallCommand() {
@@ -53,15 +54,20 @@ export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-[280px] p-1.5">
-					<DropdownMenuItem onSelect={() => setEditOpen(true)} className="h-[44px] gap-2.5 px-2.5">
-						<Pencil className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<span className="text-[13px] leading-normal font-medium">Edit server…</span>
-							<span className="text-[11px] leading-normal text-subtle">
-								Name, description, view scope, tags
+					{canManageServers ? (
+						<DropdownMenuItem
+							onSelect={() => setEditOpen(true)}
+							className="h-[44px] gap-2.5 px-2.5"
+						>
+							<Pencil className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span className="text-[13px] leading-normal font-medium">Edit server…</span>
+								<span className="text-[11px] leading-normal text-subtle">
+									Name, description, view scope, tags
+								</span>
 							</span>
-						</span>
-					</DropdownMenuItem>
+						</DropdownMenuItem>
+					) : null}
 
 					<DropdownMenuItem onSelect={() => toggle(server.id)} className="h-[44px] gap-2.5 px-2.5">
 						<Pin className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
@@ -75,15 +81,17 @@ export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
 						</span>
 					</DropdownMenuItem>
 
-					<DropdownMenuItem onSelect={copyInstallCommand} className="h-[44px] gap-2.5 px-2.5">
-						<Terminal className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<span className="text-[13px] leading-normal font-medium">Copy install command</span>
-							<span className="text-[11px] leading-normal text-subtle">
-								Reinstall the agent on this host
+					{canManageServers ? (
+						<DropdownMenuItem onSelect={copyInstallCommand} className="h-[44px] gap-2.5 px-2.5">
+							<Terminal className="size-[15px] shrink-0 text-muted-foreground" aria-hidden />
+							<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span className="text-[13px] leading-normal font-medium">Copy install command</span>
+								<span className="text-[11px] leading-normal text-subtle">
+									Reinstall the agent on this host
+								</span>
 							</span>
-						</span>
-					</DropdownMenuItem>
+						</DropdownMenuItem>
+					) : null}
 
 					{canViewEvents ? (
 						<DropdownMenuItem
@@ -100,35 +108,43 @@ export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
 						</DropdownMenuItem>
 					) : null}
 
-					<DropdownMenuSeparator />
+					{canManageServers ? (
+						<>
+							<DropdownMenuSeparator />
 
-					<DropdownMenuItem
-						onSelect={() => setDeleteOpen(true)}
-						className="h-[44px] gap-2.5 px-2.5"
-					>
-						<Trash2 className="size-[15px] shrink-0 text-destructive" aria-hidden />
-						<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-							<span className="text-[13px] leading-normal font-medium text-destructive">
-								Delete server…
-							</span>
-							<span className="text-[11px] leading-normal text-subtle">
-								Removes it and its history from Dockeeper
-							</span>
-						</span>
-					</DropdownMenuItem>
+							<DropdownMenuItem
+								onSelect={() => setDeleteOpen(true)}
+								className="h-[44px] gap-2.5 px-2.5"
+							>
+								<Trash2 className="size-[15px] shrink-0 text-destructive" aria-hidden />
+								<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+									<span className="text-[13px] leading-normal font-medium text-destructive">
+										Delete server…
+									</span>
+									<span className="text-[11px] leading-normal text-subtle">
+										Removes it and its history from Dockeeper
+									</span>
+								</span>
+							</DropdownMenuItem>
+						</>
+					) : null}
 				</DropdownMenuContent>
 			</DropdownMenu>
 
-			<EditServerDialog open={editOpen} onOpenChange={setEditOpen} server={server} />
+			{canManageServers ? (
+				<>
+					<EditServerDialog open={editOpen} onOpenChange={setEditOpen} server={server} />
 
-			<CascadeDeleteDialog
-				open={deleteOpen}
-				onOpenChange={setDeleteOpen}
-				entityType="server"
-				entityId={server.id}
-				entityName={server.name}
-				onConfirm={() => navigate("/servers")}
-			/>
+					<CascadeDeleteDialog
+						open={deleteOpen}
+						onOpenChange={setDeleteOpen}
+						entityType="server"
+						entityId={server.id}
+						entityName={server.name}
+						onConfirm={() => navigate("/servers")}
+					/>
+				</>
+			) : null}
 		</>
 	);
 }

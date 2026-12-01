@@ -27,9 +27,9 @@ export function ServerSwitcher({ server }: ServerSwitcherProps) {
 
 	return (
 		<div className="flex items-center gap-2 rounded-lg py-0.5 pr-1">
-			<span className="text-[24px] leading-normal font-semibold whitespace-nowrap">
+			<h1 className="text-[24px] leading-[normal] font-semibold tracking-[-0.4px] sm:whitespace-nowrap">
 				{server.name}
-			</span>
+			</h1>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button

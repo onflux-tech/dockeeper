@@ -53,14 +53,14 @@ interface InstallScriptResult {
 	command: string;
 }
 
-export function useInstallScript(serverId: string, mode: "docker" | "binary") {
+export function useInstallScript(serverId: string, mode: "docker" | "binary", enabled = true) {
 	return useQuery<InstallScriptResult>({
 		queryKey: ["install-script", serverId, mode],
 		queryFn: () =>
 			fetchJson(`/api/dk/servers/${serverId}/install-script?mode=${mode}`, {
 				headers: authHeaders(),
 			}),
-		enabled: !!serverId,
+		enabled: enabled && !!serverId,
 	});
 }
 

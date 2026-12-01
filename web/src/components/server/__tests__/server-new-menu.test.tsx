@@ -107,7 +107,16 @@ describe("ServerNewMenu", () => {
 	});
 
 	it("shows the three groups and the eight items", async () => {
-		await openMenu();
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter>
+				<ServerNewMenu server={serverFixture} />
+			</MemoryRouter>,
+		);
+
+		const trigger = screen.getByRole("button", { name: /New/ });
+		expect(trigger).toHaveAttribute("data-variant", "default");
+		await user.click(trigger);
 
 		expect(screen.getByText("WORKLOADS")).toBeInTheDocument();
 		expect(screen.getByText("RESOURCES")).toBeInTheDocument();

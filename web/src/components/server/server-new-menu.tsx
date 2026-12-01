@@ -60,19 +60,29 @@ export function ServerNewMenu({ server }: ServerNewMenuProps) {
 	const capabilities = useCapabilities();
 	const isSuperuser = useIsSuperuser();
 
+	const loadPolicyInputs = dialog === "policy" || dialog === "rule";
+
 	const { data: volumesResult } = useCollection("volumes", {
 		perPage: 500,
 		filter: eqFilter("server", server.id),
+		enabled: loadPolicyInputs,
 	});
 	const { data: hostAppsResult } = useCollection("host_apps", {
 		perPage: 500,
 		filter: eqFilter("server", server.id),
+		enabled: loadPolicyInputs,
 	});
 	const { data: containersResult } = useCollection("containers", {
 		perPage: 500,
 		filter: eqFilter("server", server.id),
+		enabled: dialog === "rule",
 	});
-	const { data: channels } = useNotificationChannels();
+	const { data: channels } = useNotificationChannels(
+		dialog === "rule" &&
+			(isSuperuser ||
+				capabilities.includes("notifications.view") ||
+				capabilities.includes("alerts.manage")),
+	);
 
 	const volumes = (volumesResult?.items ?? []) as VolumeRecord[];
 	const hostApps = (hostAppsResult?.items ?? []) as HostAppRecord[];
@@ -167,7 +177,7 @@ export function ServerNewMenu({ server }: ServerNewMenuProps) {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="secondary" size="sm" className="h-9 gap-2 px-3.5">
+					<Button className="h-9 gap-2 px-3.5 has-[>svg]:px-3.5">
 						<Plus className="size-4" />
 						New
 					</Button>
