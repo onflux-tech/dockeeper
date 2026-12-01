@@ -68,14 +68,12 @@ export function AppRestoreDialog({
 	const [confirmText, setConfirmText] = useState("");
 
 	const sourceLabel = app.source === "pm2" ? "PM2" : app.source;
-	const pathsLabel = policy?.paths?.length ? policy.paths.join(", ") : app.cwd || "configured paths";
+	const pathsLabel = policy?.paths?.length
+		? policy.paths.join(", ")
+		: app.cwd || "configured paths";
 	const confirmed = confirmText === app.name;
 	const canSubmit =
-		canManageBackups &&
-		serverOnline &&
-		confirmed &&
-		!!selectedRecordId &&
-		!restoreMut.isPending;
+		canManageBackups && serverOnline && confirmed && !!selectedRecordId && !restoreMut.isPending;
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
@@ -135,14 +133,10 @@ export function AppRestoreDialog({
 					<div className="flex items-start gap-2.5 rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs">
 						<Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
 						<div className="space-y-0.5">
-							<p className="font-medium text-foreground">
-								{app.name} goes down for a few seconds
-							</p>
+							<p className="font-medium text-foreground">{app.name} goes down for a few seconds</p>
 							<p className="text-muted-foreground">
 								The agent stops it to write the files and starts it again.
-								{app.ports?.length
-									? ` Requests to port ${app.ports[0]} fail in between.`
-									: ""}
+								{app.ports?.length ? ` Requests to port ${app.ports[0]} fail in between.` : ""}
 							</p>
 						</div>
 					</div>
