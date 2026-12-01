@@ -42,6 +42,7 @@ func handleLogStream(e *core.RequestEvent, app core.App, registry *channel.Regis
 	if tail == "" {
 		tail = "100"
 	}
+	since := strings.TrimSpace(e.Request.URL.Query().Get("since"))
 
 	// Resolve container → server.
 	container, err := app.FindRecordById(constants.CollContainers, containerID)
@@ -67,23 +68,7 @@ func handleLogStream(e *core.RequestEvent, app core.App, registry *channel.Regis
 		return e.JSON(http.StatusBadGateway, map[string]string{"error": "agent not connected"})
 	}
 
-	var tailLines uint32
-	if _, scanErr := fmt.Sscanf(tail, "%d", &tailLines); scanErr != nil {
-		tailLines = 100
-	}
-
-	streamID := channel.NewRequestID()
-	signal := &agentpb.OpenDataStreamSignal{
-		StreamId:   streamID,
-		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_LOGS,
-		Params: &agentpb.OpenDataStreamSignal_StreamLogs{
-			StreamLogs: &agentpb.StreamLogsRequest{
-				ContainerId: dockerContainerID,
-				Follow:      follow,
-				TailLines:   tailLines,
-			},
-		},
-	}
+	signal := buildLogStreamSignal(dockerContainerID, follow, tail, since)
 
 	streamCh, err := ch.SignalOpenDataStream(e.Request.Context(), signal)
 	if err != nil {
@@ -402,5 +387,25 @@ func handleMultiLogStream(e *core.RequestEvent, app core.App, registry *channel.
 				continue
 			}
 		}
+	}
+}
+
+func buildLogStreamSignal(dockerContainerID string, follow bool, tail string, since string) *agentpb.OpenDataStreamSignal {
+	var tailLines uint32
+	if _, scanErr := fmt.Sscanf(tail, "%d", &tailLines); scanErr != nil {
+		tailLines = 100
+	}
+
+	return &agentpb.OpenDataStreamSignal{
+		StreamId:   channel.NewRequestID(),
+		StreamType: agentpb.DataStreamType_DATA_STREAM_TYPE_LOGS,
+		Params: &agentpb.OpenDataStreamSignal_StreamLogs{
+			StreamLogs: &agentpb.StreamLogsRequest{
+				ContainerId: dockerContainerID,
+				Follow:      follow,
+				TailLines:   tailLines,
+				Since:       strings.TrimSpace(since),
+			},
+		},
 	}
 }
