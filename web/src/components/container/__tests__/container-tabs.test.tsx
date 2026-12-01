@@ -93,10 +93,7 @@ describe("Task 5 container tabs & detail", () => {
 
 	it("LogViewer passes since option and shows waiting hint", () => {
 		render(<LogViewer containerId="c1" containerName="postgres-main" />);
-		expect(mockUseContainerLogs).toHaveBeenCalledWith(
-			"c1",
-			expect.objectContaining({ since: "" }),
-		);
+		expect(mockUseContainerLogs).toHaveBeenCalledWith("c1", expect.objectContaining({ since: "" }));
 		expect(screen.getByText("Waiting for logs...")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "stdout" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "stderr" })).toBeInTheDocument();

@@ -52,7 +52,10 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { CascadeDeleteDialog, type ContainerCascadeOptions } from "@/components/cascade-delete-dialog";
+import {
+	CascadeDeleteDialog,
+	type ContainerCascadeOptions,
+} from "@/components/cascade-delete-dialog";
 import { UpdateHistoryDialog } from "@/components/server/image-updates-dialogs";
 import { TagSelector } from "@/components/tag-selector";
 import { SessionList, type TerminalSession } from "@/components/terminal/session-list";
@@ -218,17 +221,15 @@ export function ContainerSheet({
 					showCloseButton={false}
 					className="flex w-full flex-col gap-0 p-0 sm:max-w-[720px]"
 				>
-					<SheetTitle className="sr-only">
-						{activeContainer?.name ?? "Container"}
-					</SheetTitle>
-					<SheetDescription className="sr-only">
-						Container inspector sheet
-					</SheetDescription>
+					<SheetTitle className="sr-only">{activeContainer?.name ?? "Container"}</SheetTitle>
+					<SheetDescription className="sr-only">Container inspector sheet</SheetDescription>
 
 					<div className="flex items-center justify-between border-b px-4 py-2.5 text-xs text-muted-foreground">
 						<div className="flex items-center gap-2">
 							<span>
-								{currentIndex >= 0 ? `${currentIndex + 1} of ${containers.length}` : `0 of ${containers.length}`}
+								{currentIndex >= 0
+									? `${currentIndex + 1} of ${containers.length}`
+									: `0 of ${containers.length}`}
 							</span>
 							<div className="flex items-center gap-0.5">
 								<Button
@@ -285,9 +286,7 @@ export function ContainerSheet({
 									</div>
 									<div className="min-w-0">
 										<div className="flex flex-wrap items-center gap-2">
-											<h2 className="truncate text-base font-semibold">
-												{activeContainer.name}
-											</h2>
+											<h2 className="truncate text-base font-semibold">{activeContainer.name}</h2>
 											<Badge
 												variant={
 													isRemoved
@@ -447,8 +446,8 @@ export function ContainerSheet({
 								<div className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
 									<Unplug className="h-3.5 w-3.5 shrink-0" />
 									<span>
-										{serverName} went offline · showing the last known state. Restart, Stop,
-										Logs and Terminal need the agent and stay off until it reconnects.
+										{serverName} went offline · showing the last known state. Restart, Stop, Logs
+										and Terminal need the agent and stay off until it reconnects.
 									</span>
 								</div>
 							)}
@@ -533,7 +532,10 @@ export function ContainerSheet({
 									</div>
 								)}
 								{activeTab === "info" && (
-									<ContainerInfo container={activeContainer} isLoading={recordQuery.isLoading && !listContainer} />
+									<ContainerInfo
+										container={activeContainer}
+										isLoading={recordQuery.isLoading && !listContainer}
+									/>
 								)}
 								{activeTab === "metrics" && (
 									<ContainerMetrics

@@ -127,83 +127,83 @@ export function TagSelector({
 				</Tooltip>
 			) : (
 				<Popover open={open} onOpenChange={setOpen}>
-				<PopoverTrigger asChild>
-					<Button
-						variant="ghost"
-						size="sm"
-						className="h-6 gap-1 px-2 text-xs text-muted-foreground"
-					>
-						<Plus className="h-3 w-3" />
-						Tag
-						<ChevronsUpDown className="h-3 w-3" />
-					</Button>
-				</PopoverTrigger>
-				<PopoverContent className="w-64 p-2" align="start">
-					<Input
-						placeholder="Search or create tag..."
-						value={search}
-						onChange={(e) => setSearch(e.target.value)}
-						className="mb-2 h-8 text-sm"
-					/>
+					<PopoverTrigger asChild>
+						<Button
+							variant="ghost"
+							size="sm"
+							className="h-6 gap-1 px-2 text-xs text-muted-foreground"
+						>
+							<Plus className="h-3 w-3" />
+							Tag
+							<ChevronsUpDown className="h-3 w-3" />
+						</Button>
+					</PopoverTrigger>
+					<PopoverContent className="w-64 p-2" align="start">
+						<Input
+							placeholder="Search or create tag..."
+							value={search}
+							onChange={(e) => setSearch(e.target.value)}
+							className="mb-2 h-8 text-sm"
+						/>
 
-					<div className="max-h-40 overflow-y-auto">
-						{appliedMatch && (
-							<p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-								<Check className="h-3 w-3" />
-								{resourceName
-									? `${appliedMatch.name} is already on ${resourceName}`
-									: "Already applied."}
-							</p>
-						)}
+						<div className="max-h-40 overflow-y-auto">
+							{appliedMatch && (
+								<p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+									<Check className="h-3 w-3" />
+									{resourceName
+										? `${appliedMatch.name} is already on ${resourceName}`
+										: "Already applied."}
+								</p>
+							)}
 
-						{filtered.map((t) => (
-							<button
-								key={t.name}
-								type="button"
-								className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
-								onClick={() => handleApply(t.name, t.color)}
-							>
-								<span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: t.color }} />
-								{t.name}
-								<span className="ml-auto text-xs text-muted-foreground">{t.count}</span>
-							</button>
-						))}
-
-						{canCreate && (
-							<button
-								type="button"
-								className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
-								onClick={() => handleApply(trimmedSearch, newColor)}
-							>
-								<Plus className="h-3 w-3" />
-								Create &quot;{trimmedSearch}&quot;
-							</button>
-						)}
-
-						{filtered.length === 0 && !canCreate && !appliedMatch && (
-							<p className="py-2 text-center text-xs text-muted-foreground">No tags found.</p>
-						)}
-					</div>
-
-					{/* Color picker for new tags */}
-					{canCreate && (
-						<div className="mt-2 flex flex-wrap gap-1 border-t pt-2">
-							{TAG_COLORS.map((c) => (
+							{filtered.map((t) => (
 								<button
-									key={c}
+									key={t.name}
 									type="button"
-									className={cn(
-										"h-5 w-5 rounded-full border-2 transition-transform",
-										newColor === c ? "scale-110 border-foreground" : "border-transparent",
-									)}
-									style={{ backgroundColor: c }}
-									onClick={() => setNewColor(c)}
-								/>
+									className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+									onClick={() => handleApply(t.name, t.color)}
+								>
+									<span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: t.color }} />
+									{t.name}
+									<span className="ml-auto text-xs text-muted-foreground">{t.count}</span>
+								</button>
 							))}
+
+							{canCreate && (
+								<button
+									type="button"
+									className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+									onClick={() => handleApply(trimmedSearch, newColor)}
+								>
+									<Plus className="h-3 w-3" />
+									Create &quot;{trimmedSearch}&quot;
+								</button>
+							)}
+
+							{filtered.length === 0 && !canCreate && !appliedMatch && (
+								<p className="py-2 text-center text-xs text-muted-foreground">No tags found.</p>
+							)}
 						</div>
-					)}
-				</PopoverContent>
-			</Popover>
+
+						{/* Color picker for new tags */}
+						{canCreate && (
+							<div className="mt-2 flex flex-wrap gap-1 border-t pt-2">
+								{TAG_COLORS.map((c) => (
+									<button
+										key={c}
+										type="button"
+										className={cn(
+											"h-5 w-5 rounded-full border-2 transition-transform",
+											newColor === c ? "scale-110 border-foreground" : "border-transparent",
+										)}
+										style={{ backgroundColor: c }}
+										onClick={() => setNewColor(c)}
+									/>
+								))}
+							</div>
+						)}
+					</PopoverContent>
+				</Popover>
 			)}
 		</div>
 	);

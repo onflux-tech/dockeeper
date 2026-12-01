@@ -78,7 +78,9 @@ export default function ServerDetailPage() {
 	const [containerStatus, setContainerStatus] = useState("all");
 	const [containerTag, setContainerTag] = useState("all");
 	const [groupByStack, setGroupByStack] = useState(false);
-	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(null);
+	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(
+		null,
+	);
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 	const [updatesDialogOpen, setUpdatesDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
@@ -217,7 +219,13 @@ export default function ServerDetailPage() {
 	const containerTags = containerTagsQuery.data?.items ?? EMPTY_LIST;
 
 	const containerStatusCounts = useMemo(() => {
-		const counts = { all: overviewContainers.length, running: 0, exited: 0, paused: 0, restarting: 0 };
+		const counts = {
+			all: overviewContainers.length,
+			running: 0,
+			exited: 0,
+			paused: 0,
+			restarting: 0,
+		};
 		for (const c of overviewContainers) {
 			if (c.status === "running") counts.running++;
 			else if (c.status === "exited") counts.exited++;
@@ -681,7 +689,9 @@ export default function ServerDetailPage() {
 											className="mt-4 flex items-center justify-between gap-3"
 											page={containersPage}
 											totalPages={containersResultQuery.data?.totalPages ?? 0}
-											totalItems={containersResultQuery.data?.totalItems ?? visibleContainers.length}
+											totalItems={
+												containersResultQuery.data?.totalItems ?? visibleContainers.length
+											}
 											onPageChange={setContainersPage}
 											label="containers"
 										/>

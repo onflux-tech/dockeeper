@@ -85,7 +85,9 @@ vi.mock("@/components/server-filter-select", () => ({ ServerFilterSelect: () => 
 vi.mock("@/components/tag-filter-select", () => ({ TagFilterSelect: () => null }));
 vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
 vi.mock("@/components/cascade-delete-dialog", () => ({ CascadeDeleteDialog: () => null }));
-vi.mock("@/components/servers/fleet-tabs", () => ({ FleetTabs: () => <div data-testid="fleet-tabs" /> }));
+vi.mock("@/components/servers/fleet-tabs", () => ({
+	FleetTabs: () => <div data-testid="fleet-tabs" />,
+}));
 vi.mock("@/components/container/container-sheet", () => ({ ContainerSheet: () => null }));
 
 describe("ContainersPage", () => {

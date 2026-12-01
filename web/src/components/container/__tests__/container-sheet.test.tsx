@@ -164,6 +164,8 @@ describe("ContainerSheet", () => {
 
 		expect(screen.getByText("Removed")).toBeInTheDocument();
 		expect(screen.getByText("old-worker was removed")).toBeInTheDocument();
-		expect(screen.getAllByRole("button", { name: "Next container" }).length).toBeGreaterThanOrEqual(1);
+		expect(screen.getAllByRole("button", { name: "Next container" }).length).toBeGreaterThanOrEqual(
+			1,
+		);
 	});
 });

@@ -71,12 +71,7 @@ describe("BatchProgressDialog", () => {
 	it("hides Cancel remaining and shows Close when complete", () => {
 		mockIsComplete = true;
 		render(
-			<BatchProgressDialog
-				jobId="job-1"
-				action="restart"
-				open={true}
-				onOpenChange={vi.fn()}
-			/>,
+			<BatchProgressDialog jobId="job-1" action="restart" open={true} onOpenChange={vi.fn()} />,
 		);
 
 		expect(screen.queryByRole("button", { name: "Cancel remaining" })).not.toBeInTheDocument();
@@ -86,12 +81,7 @@ describe("BatchProgressDialog", () => {
 	it("hides Cancel remaining when user lacks containers.manage", () => {
 		mockCanManage = false;
 		render(
-			<BatchProgressDialog
-				jobId="job-1"
-				action="restart"
-				open={true}
-				onOpenChange={vi.fn()}
-			/>,
+			<BatchProgressDialog jobId="job-1" action="restart" open={true} onOpenChange={vi.fn()} />,
 		);
 
 		expect(screen.queryByRole("button", { name: "Cancel remaining" })).not.toBeInTheDocument();

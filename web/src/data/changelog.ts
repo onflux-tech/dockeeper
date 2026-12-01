@@ -11,6 +11,12 @@ export const changelog: ChangelogEntry[] = [
 				type: "feat",
 				area: "web",
 				description:
+					"Added the Server A Containers tab and fleet Containers view with stack grouping, ContainerSheet inspector (Logs with Since, multi-session Terminal, Info, Metrics, Environment with Paste .env, Resources), ImageUpdatesDialogs, bulk tagging, batch job cancel, and aggregated multi-container delete impact.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
 					"Added the full host apps view on server detail and fleet Apps, with health status badges, 48-slot app metrics, log path copy, processes, backup runs, and the app restore confirmation dialog.",
 			},
 			{
