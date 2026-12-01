@@ -3,9 +3,11 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ImageListItem } from "@/hooks/use-images";
+import { formatClock, nextCronOccurrence } from "@/lib/overview";
 import type {
 	BackupPolicyRecord,
 	BackupRecordRecord,
+	ContainerRecord,
 	ProxyRouteRecord,
 	ServerRecord,
 	VolumeRecord,
@@ -114,6 +116,10 @@ describe("Server tab states", () => {
 		);
 		expect(screen.getByText("You can't see proxy routes")).toBeInTheDocument();
 		expect(screen.getByText("proxies.view")).toBeInTheDocument();
+		const lockState = screen
+			.getByText("You can't see proxy routes")
+			.closest("[data-slot='query-state']");
+		expect(lockState?.querySelector("span.bg-elevated")).toHaveClass("border-0", "bg-elevated");
 
 		rerender(
 			<MemoryRouter>
@@ -139,7 +145,16 @@ describe("Server tab states", () => {
 			image_id: "sha256:123",
 			tags: ["n8nio/n8n:1.72.1"],
 			size: 1_100_000_000,
-			in_use: true,
+			in_use: false,
+			created_at: "",
+		} as ImageListItem;
+		const danglingImage = {
+			id: "img2",
+			server: "srv1",
+			image_id: "sha256:9f2c1d0a1234",
+			tags: [],
+			size: 640_000_000,
+			in_use: false,
 			created_at: "",
 		} as ImageListItem;
 		const { rerender } = wrap(<StorageTabState variant="loading" />);
@@ -160,7 +175,7 @@ describe("Server tab states", () => {
 				<TooltipProvider>
 					<StorageTabState
 						variant="error"
-						images={[image]}
+						images={[image, danglingImage]}
 						errorMessage="Error response from daemon"
 						onRetry={vi.fn()}
 					/>
@@ -169,6 +184,9 @@ describe("Server tab states", () => {
 		);
 		expect(screen.getByText("Prune failed")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+		expect(screen.getByText("unused")).toBeInTheDocument();
+		expect(screen.getByText("<none> 9f2c1d0a")).toBeInTheDocument();
+		expect(screen.getByText("dangling")).toBeInTheDocument();
 
 		rerender(
 			<MemoryRouter>
@@ -187,17 +205,32 @@ describe("Server tab states", () => {
 		rerender(
 			<MemoryRouter>
 				<TooltipProvider>
-					<StorageTabState variant="offline" server={offlineServer} images={[image]} />
+					<StorageTabState
+						variant="offline"
+						server={offlineServer}
+						images={[image, danglingImage]}
+					/>
 				</TooltipProvider>
 			</MemoryRouter>,
 		);
 		expect(screen.getByText("Sizes and usage as of 14:02")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /Prune dangling/ })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Prune 1 dangling" })).toBeDisabled();
 	});
 
 	it("renders all four states of Backups", () => {
 		const volume = { id: "v1", name: "data_pgdata", in_use: true } as VolumeRecord;
-		const policy = { id: "p1", volume: "prod-uploads", enabled: true } as BackupPolicyRecord;
+		const container = {
+			id: "c1",
+			server: "srv1",
+			name: "postgres-main",
+			volumes: [{ Name: "data_pgdata", Source: "data_pgdata" }],
+		} as unknown as ContainerRecord;
+		const policy = {
+			id: "p1",
+			volume: "prod-uploads",
+			schedule: "30 18 * * *",
+			enabled: true,
+		} as BackupPolicyRecord;
 		const record = {
 			id: "b1",
 			volume_name: "data_pgdata",
@@ -214,6 +247,7 @@ describe("Server tab states", () => {
 					<BackupsTabState
 						variant="empty"
 						volumes={[volume]}
+						containers={[container]}
 						canManageBackups
 						onNewPolicy={vi.fn()}
 					/>
@@ -223,6 +257,7 @@ describe("Server tab states", () => {
 		expect(screen.getByText("No backup policies")).toBeInTheDocument();
 		expect(screen.getByText("0 of 1 volumes in use are protected.")).toBeInTheDocument();
 		expect(screen.getByText("data_pgdata")).toBeInTheDocument();
+		expect(screen.getByText("· used by postgres-main")).toBeInTheDocument();
 
 		rerender(
 			<MemoryRouter>
@@ -250,6 +285,8 @@ describe("Server tab states", () => {
 			</MemoryRouter>,
 		);
 		expect(screen.getByText("Agent offline since 14:02")).toBeInTheDocument();
+		const expectedClock = formatClock(nextCronOccurrence("30 18 * * *", new Date())!);
+		expect(screen.getByText(`${expectedClock} · prod-uploads`)).toBeInTheDocument();
 		expect(screen.getByText("Back up now and restore pause while offline")).toBeInTheDocument();
 	});
 });

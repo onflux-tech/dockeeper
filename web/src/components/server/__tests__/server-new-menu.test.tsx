@@ -8,6 +8,7 @@ import { ServerNewMenu } from "../server-new-menu";
 const mocks = vi.hoisted(() => ({
 	capabilities: [] as string[],
 	isSuperuser: false,
+	navigate: vi.fn(),
 	volumeDialog: vi.fn(),
 	networkDialog: vi.fn(),
 	pullDialog: vi.fn(),
@@ -15,6 +16,11 @@ const mocks = vi.hoisted(() => ({
 	healthDialog: vi.fn(),
 	ruleDialog: vi.fn(),
 }));
+
+vi.mock("react-router", async () => {
+	const actual = await vi.importActual<typeof import("react-router")>("react-router");
+	return { ...actual, useNavigate: () => mocks.navigate };
+});
 
 vi.mock("@/hooks/use-permissions", () => ({
 	useCapabilities: () => mocks.capabilities,
@@ -101,7 +107,10 @@ describe("ServerNewMenu", () => {
 			"health.manage",
 		];
 		mocks.isSuperuser = false;
+		mocks.navigate.mockClear();
 		mocks.volumeDialog.mockClear();
+		mocks.networkDialog.mockClear();
+		mocks.pullDialog.mockClear();
 		mocks.policyDialog.mockClear();
 		mocks.healthDialog.mockClear();
 		mocks.ruleDialog.mockClear();
@@ -190,6 +199,44 @@ describe("ServerNewMenu", () => {
 			open: true,
 			servers: [serverFixture],
 			defaultServerId: "srv1",
+		});
+	});
+
+	it("links Container and Compose stack to create pages scoped to the server", async () => {
+		const user = await openMenu();
+
+		await user.click(screen.getByText("Container"));
+		expect(mocks.navigate).toHaveBeenCalledWith("/containers/create?server=srv1");
+
+		await user.click(screen.getByRole("button", { name: /New/ }));
+		await user.click(screen.getByText("Compose stack"));
+		expect(mocks.navigate).toHaveBeenCalledWith("/compose/create?server=srv1");
+	});
+
+	it("opens Network, Pull image, and Health check dialogs with the server context", async () => {
+		const user = await openMenu();
+
+		await user.click(screen.getByText("Network"));
+		expect(screen.getByTestId("network-dialog")).toBeInTheDocument();
+		expect(mocks.networkDialog.mock.calls.at(-1)?.[0]).toMatchObject({
+			open: true,
+			serverID: "srv1",
+		});
+
+		await user.click(screen.getByRole("button", { name: /New/ }));
+		await user.click(screen.getByText("Pull image"));
+		expect(screen.getByTestId("pull-dialog")).toBeInTheDocument();
+		expect(mocks.pullDialog.mock.calls.at(-1)?.[0]).toMatchObject({
+			open: true,
+			serverID: "srv1",
+		});
+
+		await user.click(screen.getByRole("button", { name: /New/ }));
+		await user.click(screen.getByText("Health check"));
+		expect(screen.getByTestId("health-dialog")).toBeInTheDocument();
+		expect(mocks.healthDialog.mock.calls.at(-1)?.[0]).toMatchObject({
+			open: true,
+			serverID: "srv1",
 		});
 	});
 });

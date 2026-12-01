@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
 	mutate: vi.fn(),
 	deleteServer: vi.fn(),
 	installEnabled: [] as (boolean | undefined)[],
+	installModes: [] as string[],
+	isPinned: false,
+	togglePin: vi.fn(),
 	navigate: vi.fn(),
 }));
 
@@ -30,11 +33,12 @@ vi.mock("@/hooks/use-permissions", () => ({
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
-	useInstallScript: (_id: string, _mode: string, enabled?: boolean) => {
+	useInstallScript: (_id: string, mode: string, enabled?: boolean) => {
+		mocks.installModes.push(mode);
 		mocks.installEnabled.push(enabled);
 		return {
-			data: { mode: "docker", command: mocks.installCommand },
-			refetch: async () => ({ data: { mode: "docker", command: mocks.installCommand } }),
+			data: { mode, command: mocks.installCommand },
+			refetch: async () => ({ data: { mode, command: mocks.installCommand } }),
 		};
 	},
 	useUpdateServer: () => ({ mutate: mocks.mutate, isPending: false }),
@@ -42,7 +46,11 @@ vi.mock("@/hooks/use-servers", () => ({
 }));
 
 vi.mock("@/hooks/use-pinned-servers", () => ({
-	usePinnedServers: () => ({ pinned: [], isPinned: () => false, toggle: vi.fn() }),
+	usePinnedServers: () => ({
+		pinned: mocks.isPinned ? ["srv1"] : [],
+		isPinned: () => mocks.isPinned,
+		toggle: mocks.togglePin,
+	}),
 }));
 
 vi.mock("@/components/cascade-delete-dialog", () => ({
@@ -90,6 +98,9 @@ describe("ServerActionsMenu", () => {
 		mocks.deleteServer.mockResolvedValue({});
 		mocks.navigate.mockClear();
 		mocks.installEnabled = [];
+		mocks.installModes = [];
+		mocks.isPinned = false;
+		mocks.togglePin.mockClear();
 		mocks.canManageServers = true;
 		mocks.canViewEvents = true;
 	});
@@ -150,5 +161,32 @@ describe("ServerActionsMenu", () => {
 		await user.click(screen.getByRole("button", { name: "Confirm delete mock" }));
 		expect(mocks.deleteServer).toHaveBeenCalledWith("srv1");
 		expect(mocks.navigate).toHaveBeenCalledWith("/servers");
+	});
+
+	it("toggles switcher pin state and links View activity to server events", async () => {
+		const user = await openMenu();
+
+		await user.click(screen.getByText("View activity"));
+		expect(mocks.navigate).toHaveBeenCalledWith("/events?server=srv1");
+
+		await user.click(screen.getByRole("button", { name: "Server actions" }));
+		await user.click(screen.getByText("Pin to switcher"));
+		expect(mocks.togglePin).toHaveBeenCalledWith("srv1");
+
+		mocks.isPinned = true;
+		await user.click(screen.getByRole("button", { name: "Server actions" }));
+		expect(screen.getByText("Unpin from switcher")).toBeInTheDocument();
+	});
+
+	it("requests binary install script when server orchestrator is none", async () => {
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter>
+				<ServerActionsMenu server={{ ...serverFixture, orchestrator: "none" }} />
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Server actions" }));
+		expect(mocks.installModes).toContain("binary");
 	});
 });

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowDownUp, Cpu, HardDrive, MemoryStick } from "lucide-react";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,29 +23,53 @@ interface ServerChartsProps {
 	midLabel?: string;
 }
 
-function downsample(values: number[], limit = MAX_BARS): number[] {
-	if (values.length <= limit) return values;
-	const buckets: number[] = [];
-	const step = values.length / limit;
-	for (let i = 0; i < limit; i++) {
-		const start = Math.floor(i * step);
-		const end = Math.min(values.length, Math.floor((i + 1) * step));
-		let peak = 0;
-		for (let j = start; j < end; j++) {
-			if (values[j] > peak) peak = values[j];
-		}
-		buckets.push(peak);
-	}
-	return buckets;
+interface MetricBucket {
+	height: number;
+	valueLabel: string;
+	clock: string;
 }
 
-function barHeights(values: number[], scaleMax: number): number[] {
-	const series = downsample(values);
-	if (series.length === 0) return [];
+function buildBuckets(
+	metrics: MetricPoint[],
+	valueFn: (point: MetricPoint) => number,
+	scaleMax: number,
+	formatValue: (value: number) => string,
+): MetricBucket[] {
+	if (metrics.length === 0) return [];
 	const max = scaleMax > 0 ? scaleMax : 1;
-	return series.map((value) =>
-		Math.max(2, Math.min(BAR_MAX_PX, Math.round((Math.max(0, value) / max) * BAR_MAX_PX))),
-	);
+	const points: { value: number; timestamp: string }[] = [];
+
+	if (metrics.length <= MAX_BARS) {
+		for (const point of metrics) {
+			points.push({
+				value: Math.max(0, valueFn(point)),
+				timestamp: point.timestamp || "",
+			});
+		}
+	} else {
+		const step = metrics.length / MAX_BARS;
+		for (let i = 0; i < MAX_BARS; i++) {
+			const start = Math.floor(i * step);
+			const end = Math.min(metrics.length, Math.floor((i + 1) * step));
+			let peak = -1;
+			let peakTimestamp = metrics[start]?.timestamp || "";
+			for (let j = start; j < end; j++) {
+				const candidate = Math.max(0, valueFn(metrics[j]));
+				if (candidate > peak) {
+					peak = candidate;
+					peakTimestamp = metrics[j]?.timestamp || "";
+				}
+			}
+			const safePeak = Math.max(0, peak);
+			points.push({ value: safePeak, timestamp: peakTimestamp });
+		}
+	}
+
+	return points.map((point) => ({
+		height: Math.max(2, Math.min(BAR_MAX_PX, Math.round((point.value / max) * BAR_MAX_PX))),
+		valueLabel: formatValue(point.value),
+		clock: point.timestamp ? formatClock(point.timestamp) : "",
+	}));
 }
 
 function formatRate(bytesPerSecond: number): string {
@@ -56,7 +81,7 @@ function MetricCard({
 	title,
 	subtitle,
 	value,
-	heights,
+	buckets,
 	range,
 	midAxis,
 }: {
@@ -64,42 +89,73 @@ function MetricCard({
 	title: string;
 	subtitle: string;
 	value: string;
-	heights: number[];
+	buckets: MetricBucket[];
 	range: TimeRange;
 	midAxis: string;
 }) {
+	const [activeIndex, setActiveIndex] = useState<number | null>(null);
+	const safeActiveIndex = activeIndex !== null && activeIndex < buckets.length ? activeIndex : null;
+	const activeBucket = safeActiveIndex !== null ? buckets[safeActiveIndex] : null;
+
 	return (
 		<div className="flex flex-col gap-3 rounded-[10px] border border-border bg-card p-4">
-			<div className="flex items-start justify-between gap-2">
-				<div className="flex min-w-0 flex-col gap-1">
+			<div className="flex flex-col gap-1">
+				<div className="flex items-start justify-between gap-2">
 					<div className="flex items-center gap-1.5">
-						<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+						<Icon className="size-3.5 shrink-0 text-subtle" aria-hidden />
 						<span className="text-[13px] leading-[normal] font-medium text-muted-foreground">
 							{title}
 						</span>
 					</div>
-					<span className="break-words font-mono text-[11px] leading-[normal] text-subtle">
-						{subtitle}
+					<span className="shrink-0 font-mono text-[20px] leading-[normal] font-semibold">
+						{activeBucket ? activeBucket.valueLabel : value}
 					</span>
 				</div>
-				<span className="shrink-0 font-mono text-[20px] leading-[normal] font-semibold">
-					{value}
+				<span className="break-words font-mono text-[11px] leading-[normal] text-subtle">
+					{subtitle}
 				</span>
 			</div>
 
-			<div className="flex h-[56px] w-full items-end gap-[2px]">
-				{heights.map((height, index) => (
-					<div
-						key={index}
-						className="flex-1 rounded-[1px] bg-primary/40"
-						style={{ height: `${height}px` }}
-					/>
-				))}
+			<div
+				className="flex h-[56px] w-full items-end gap-[2px]"
+				onMouseLeave={() => setActiveIndex(null)}
+			>
+				{buckets.map((bucket, index) => {
+					const label = bucket.clock ? `${bucket.clock} · ${bucket.valueLabel}` : bucket.valueLabel;
+					const isActive = safeActiveIndex === index;
+					return (
+						<div
+							key={index}
+							data-slot="metric-bar"
+							data-active={isActive ? "true" : undefined}
+							title={label}
+							aria-label={label}
+							onMouseEnter={() => setActiveIndex(index)}
+							className="flex h-full flex-1 cursor-crosshair items-end"
+						>
+							<div
+								className={cn(
+									"w-full rounded-[1px] transition-colors",
+									isActive
+										? "bg-primary"
+										: safeActiveIndex !== null
+											? "bg-primary/25"
+											: "bg-primary/40",
+								)}
+								style={{ height: `${bucket.height}px` }}
+							/>
+						</div>
+					);
+				})}
 			</div>
 
 			<div className="flex w-full items-center justify-between text-[11px] leading-[normal] text-subtle">
 				<span>{range} ago</span>
-				<span>{midAxis}</span>
+				{activeBucket?.clock ? (
+					<span className="font-mono text-foreground">{activeBucket.clock}</span>
+				) : (
+					<span>{midAxis}</span>
+				)}
 				<span>now</span>
 			</div>
 		</div>
@@ -225,9 +281,11 @@ export function ServerCharts({
 						title="CPU"
 						subtitle={cpuSub}
 						value={`${cpuVal.toFixed(1)}%`}
-						heights={barHeights(
-							metrics.map((point) => point.cpu_percent || 0),
+						buckets={buildBuckets(
+							metrics,
+							(point) => point.cpu_percent || 0,
 							100,
+							(val) => `${val.toFixed(1)}%`,
 						)}
 						range={range}
 						midAxis={midAxis}
@@ -237,9 +295,11 @@ export function ServerCharts({
 						title="Memory"
 						subtitle={memSub}
 						value={`${memPercent.toFixed(1)}%`}
-						heights={barHeights(
-							metrics.map((point) => point.mem_percent || 0),
+						buckets={buildBuckets(
+							metrics,
+							(point) => point.mem_percent || 0,
 							100,
+							(val) => `${val.toFixed(1)}%`,
 						)}
 						range={range}
 						midAxis={midAxis}
@@ -249,7 +309,12 @@ export function ServerCharts({
 						title="Network"
 						subtitle={`↓ ${formatRate(netRx)} ↑ ${formatRate(netTx)} · peak ${formatRate(netPeak)}`}
 						value={formatRate(netRx + netTx)}
-						heights={barHeights(netTotals, netPeak)}
+						buckets={buildBuckets(
+							metrics,
+							(point) => (point.net_rx || 0) + (point.net_tx || 0),
+							netPeak,
+							formatRate,
+						)}
 						range={range}
 						midAxis={midAxis}
 					/>
@@ -258,7 +323,12 @@ export function ServerCharts({
 						title="Disk I/O"
 						subtitle={`read ${formatRate(diskRead)} · write ${formatRate(diskWrite)}`}
 						value={formatRate(diskRead + diskWrite)}
-						heights={barHeights(diskTotals, diskPeak)}
+						buckets={buildBuckets(
+							metrics,
+							(point) => (point.disk_io_read || 0) + (point.disk_io_write || 0),
+							diskPeak,
+							formatRate,
+						)}
 						range={range}
 						midAxis={midAxis}
 					/>

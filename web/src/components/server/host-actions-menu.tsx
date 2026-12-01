@@ -24,12 +24,15 @@ import { useCollection } from "@/hooks/use-collection";
 import { useTriggerBackup } from "@/hooks/use-backups";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { useHostAction, type HostAction } from "@/hooks/use-host-actions";
+import { cn } from "@/lib/utils";
 import type { BackupPolicyRecord, HostAppRecord } from "@/types/pocketbase";
 
 interface HostActionsMenuProps {
 	serverID: string;
 	app: HostAppRecord;
 	serverOnline?: boolean;
+	size?: "icon" | "icon-xs";
+	iconClassName?: string;
 }
 
 const actions: { value: HostAction; label: string; icon: typeof Play; destructive?: boolean }[] = [
@@ -38,7 +41,13 @@ const actions: { value: HostAction; label: string; icon: typeof Play; destructiv
 	{ value: "restart", label: "Restart", icon: RotateCw },
 ];
 
-export function HostActionsMenu({ serverID, app, serverOnline = false }: HostActionsMenuProps) {
+export function HostActionsMenu({
+	serverID,
+	app,
+	serverOnline = false,
+	size = "icon",
+	iconClassName,
+}: HostActionsMenuProps) {
 	const canManage = useHasCapability("host.apps.manage");
 	const canBackup = useHasCapability("backups.manage");
 	const mutation = useHostAction();
@@ -79,8 +88,16 @@ export function HostActionsMenu({ serverID, app, serverOnline = false }: HostAct
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<span className="inline-flex">
-							<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions" disabled>
-								<MoreHorizontal className="h-4 w-4" />
+							<Button
+								variant="ghost"
+								size={size}
+								className={size === "icon" ? "h-8 w-8" : undefined}
+								aria-label="Actions"
+								disabled
+							>
+								<MoreHorizontal
+									className={cn(size === "icon-xs" ? "size-[15px]" : "h-4 w-4", iconClassName)}
+								/>
 							</Button>
 						</span>
 					</TooltipTrigger>
@@ -94,8 +111,15 @@ export function HostActionsMenu({ serverID, app, serverOnline = false }: HostAct
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions">
-						<MoreHorizontal className="h-4 w-4" />
+					<Button
+						variant="ghost"
+						size={size}
+						className={size === "icon" ? "h-8 w-8" : undefined}
+						aria-label="Actions"
+					>
+						<MoreHorizontal
+							className={cn(size === "icon-xs" ? "size-[15px]" : "h-4 w-4", iconClassName)}
+						/>
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end">
