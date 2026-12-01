@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +65,7 @@ describe("ServerHeader", () => {
 	});
 
 	afterEach(() => {
+		cleanup();
 		setServerAgentUpdateState("srv1", null);
 	});
 

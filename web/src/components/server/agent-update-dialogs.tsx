@@ -152,6 +152,7 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 	const doneToastSentRef = useRef(false);
 	const upToDateHandledRef = useRef(false);
 	const inFlightServerRef = useRef<string | null>(null);
+	const effectServerIdRef = useRef(server.id);
 	const update = useAgentUpdate();
 	const abortUpdate = update.abort;
 	const planQuery = useAgentUpdatePlan(server.id, open);
@@ -287,8 +288,16 @@ export function AgentUpdateDialog({ open, onOpenChange, server }: AgentUpdateDia
 	]);
 
 	useEffect(() => {
+		const previousId = effectServerIdRef.current;
+		if (previousId !== server.id) {
+			effectServerIdRef.current = server.id;
+			if (inFlightServerRef.current === previousId) {
+				abortUpdate();
+				setServerAgentUpdateState(previousId, null);
+			}
+		}
 		inFlightServerRef.current = isInFlight ? server.id : null;
-	}, [isInFlight, server.id]);
+	}, [isInFlight, server.id, abortUpdate]);
 
 	useEffect(() => {
 		return () => {

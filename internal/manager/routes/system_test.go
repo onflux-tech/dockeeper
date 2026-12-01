@@ -28,6 +28,8 @@ type fakeAgentUpdateService struct {
 	assetErr   error
 	updateErr  error
 	updatedTo  string
+	updateCtx  context.Context
+	onUpdate   func(context.Context) error
 }
 
 func (f *fakeAgentUpdateService) CurrentVersion() string { return f.current }
@@ -58,8 +60,12 @@ func (f *fakeAgentUpdateService) DownloadAsset(*services.Release, string, string
 	return f.assetData, "checksum", f.assetErr
 }
 
-func (f *fakeAgentUpdateService) UpdateAgent(_ context.Context, _, version string, _ []byte, _ string) error {
+func (f *fakeAgentUpdateService) UpdateAgent(ctx context.Context, _, version string, _ []byte, _ string) error {
+	f.updateCtx = ctx
 	f.updatedTo = version
+	if f.onUpdate != nil {
+		return f.onUpdate(ctx)
+	}
 	return f.updateErr
 }
 
@@ -402,4 +408,35 @@ func TestAgentUpdatePostNoBinary(t *testing.T) {
 	var body map[string]string
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, "no agent binary available for linux/amd64", body["error"])
+}
+
+func TestAgentUpdatePostDerivesRequestContext(t *testing.T) {
+	app := newSystemTestApp(t)
+	useBundledAgentBinary(t)
+	server := systemTestServer(t, app, "v0.9.0", "docker")
+
+	reqCtx, cancel := context.WithCancel(context.Background())
+	var ctxErrDuringCancel error
+	svc := &fakeAgentUpdateService{
+		current:  "v0.9.0",
+		release:  &services.Release{TagName: "v0.10.0"},
+		hasAsset: true,
+		onUpdate: func(ctx context.Context) error {
+			cancel()
+			ctxErrDuringCancel = ctx.Err()
+			return ctxErrDuringCancel
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/dk/system/update/agent/"+server.Id, nil).WithContext(reqCtx)
+	req.SetPathValue("id", server.Id)
+	rec := httptest.NewRecorder()
+	e := &core.RequestEvent{App: app}
+	e.Request = req
+	e.Response = rec
+
+	err := handleAgentUpdate(app, svc)(e)
+	require.NoError(t, err)
+	require.ErrorIs(t, ctxErrDuringCancel, context.Canceled)
+	require.ErrorIs(t, svc.updateCtx.Err(), context.Canceled)
 }

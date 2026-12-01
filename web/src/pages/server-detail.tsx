@@ -625,6 +625,7 @@ export default function ServerDetailPage() {
 			{server ? (
 				<>
 					<AgentUpdateDialog
+						key={server.id}
 						open={agentDialogOpen}
 						onOpenChange={setAgentDialogOpen}
 						server={server}
