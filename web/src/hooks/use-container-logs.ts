@@ -12,9 +12,9 @@ const RECONNECT_MAX_MS = 30000;
 
 export function useContainerLogs(
 	containerId: string | undefined,
-	options: { follow?: boolean; tail?: number; maxLines?: number } = {},
+	options: { follow?: boolean; tail?: number; maxLines?: number; since?: string } = {},
 ) {
-	const { follow = true, tail = 100, maxLines = 5000 } = options;
+	const { follow = true, tail = 100, maxLines = 5000, since = "" } = options;
 	const [lines, setLines] = useState<LogEntry[]>([]);
 	const [connected, setConnected] = useState(false);
 	const [paused, setPaused] = useState(false);
@@ -40,7 +40,14 @@ export function useContainerLogs(
 		abortRef.current = controller;
 
 		const token = getAccessToken();
-		const url = `/api/dk/containers/${containerId}/logs/stream?follow=${follow}&tail=${tail}`;
+		const params = new URLSearchParams({
+			follow: String(follow),
+			tail: String(tail),
+		});
+		if (since) {
+			params.set("since", since);
+		}
+		const url = `/api/dk/containers/${containerId}/logs/stream?${params.toString()}`;
 
 		fetch(url, {
 			headers: token ? { Authorization: token } : {},
@@ -121,7 +128,7 @@ export function useContainerLogs(
 				if (mountedRef.current) connect();
 			}, delay);
 		}
-	}, [containerId, follow, tail]);
+	}, [containerId, follow, tail, since]);
 
 	useEffect(() => {
 		mountedRef.current = true;

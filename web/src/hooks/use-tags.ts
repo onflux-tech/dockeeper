@@ -85,7 +85,7 @@ export function useApplyTag() {
 	});
 }
 
-export function useRemoveTag() {
+export function useRemoveTag(options?: { silent?: boolean }) {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (id: string) =>
@@ -97,7 +97,9 @@ export function useRemoveTag() {
 			void qc.invalidateQueries({ queryKey: ["tags"] });
 			void qc.invalidateQueries({ queryKey: ["tag-names"] });
 			void qc.invalidateQueries({ queryKey: ["collection"] });
-			toast.success("Tag removed");
+			if (!options?.silent) {
+				toast.success("Tag removed");
+			}
 		},
 		onError: (err: Error) => toast.error(err.message),
 	});
