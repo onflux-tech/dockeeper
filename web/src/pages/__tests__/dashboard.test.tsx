@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverviewData, OverviewSourceState } from "@/hooks/use-overview";
 import type { OverviewCounts, SetupStep, UpNextItem } from "@/lib/overview";
 import type { ServerRecord } from "@/types/pocketbase";
@@ -192,6 +192,8 @@ function renderPage() {
 
 describe("DashboardPage", () => {
 	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 10, 30, 18, 12));
 		localStorage.clear();
 		vi.clearAllMocks();
 		vi.mocked(useHasCapability).mockReturnValue(true);
@@ -200,6 +202,10 @@ describe("DashboardPage", () => {
 			isPending: false,
 		} as never);
 		vi.mocked(useOverview).mockReturnValue(overviewData());
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	it("renders the overview with all sections", () => {
