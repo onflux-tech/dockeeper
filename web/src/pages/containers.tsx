@@ -221,7 +221,7 @@ export default function ContainersPage() {
 				<TagFilterSelect resourceType="container" value={tagValue} onValueChange={setTagFilter} />
 
 				<Select value={dropdownSortValue} onValueChange={(v) => handleSortChange(v as SortKey)}>
-					<SelectTrigger className="w-36">
+					<SelectTrigger className="w-auto min-w-[152px] whitespace-nowrap">
 						<ArrowDownUp className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
 						<SelectValue />
 					</SelectTrigger>

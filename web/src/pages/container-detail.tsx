@@ -99,7 +99,7 @@ export default function ContainerDetailPage() {
 	return (
 		<div className="flex flex-col gap-6">
 			{/* Header */}
-			<div className="flex items-center gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<Button variant="ghost" size="icon" className="h-8 w-8" asChild>
 					<Link to="/containers">
 						<ArrowLeft className="h-4 w-4" />
@@ -137,14 +137,14 @@ export default function ContainerDetailPage() {
 							)}
 
 						{id && container && (
-							<div className="ml-auto flex items-center gap-2">
+							<div className="ml-auto flex flex-wrap items-center gap-2">
 								{canManageContainers && (
 									<>
 										<Select
 											value={container.desired_state || "none"}
 											onValueChange={(val) => desiredState.mutate({ id: id!, desiredState: val })}
 										>
-											<SelectTrigger className="h-8 w-32 text-xs">
+											<SelectTrigger className="h-8 w-auto min-w-[144px] whitespace-nowrap text-xs">
 												<SelectValue placeholder="Desired" />
 											</SelectTrigger>
 											<SelectContent>

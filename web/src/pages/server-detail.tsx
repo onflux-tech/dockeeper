@@ -648,7 +648,7 @@ export default function ServerDetailPage() {
 									value={containerSortKey}
 									onValueChange={(val) => handleContainerSort(val as SortKey)}
 								>
-									<SelectTrigger className="w-36">
+									<SelectTrigger className="w-auto min-w-[152px] whitespace-nowrap">
 										<ArrowDownUp className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
 										<SelectValue />
 									</SelectTrigger>
