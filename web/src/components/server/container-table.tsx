@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router";
 import {
 	MoreHorizontal,
@@ -9,6 +9,12 @@ import {
 	CirclePlay,
 	Trash2,
 	ArrowDownToLine,
+	ArrowUpCircle,
+	Tag,
+	Plus,
+	ChevronRight,
+	ChevronDown,
+	Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -24,6 +30,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -54,12 +62,11 @@ import {
 	executeBulkRemoveWithCascade,
 } from "@/hooks/use-container-actions";
 import { useBatchSubmit } from "@/hooks/use-batch";
-import { useTags } from "@/hooks/use-tags";
+import { useHasCapability } from "@/hooks/use-permissions";
+import { useBulkApplyTag, useBulkRemoveTag, useTagNames, useTags } from "@/hooks/use-tags";
 import { formatUptimeFromDate, formatBytes } from "@/lib/format";
 import type { SortDir, SortKey } from "@/lib/container-constants";
-import type { ContainerRecord } from "@/types/pocketbase";
-
-// ── Types ────────────────────────────────────────────────────────────────────
+import type { ContainerRecord, HealthCheckRecord } from "@/types/pocketbase";
 
 interface ContainerTableProps {
 	containers: ContainerRecord[];
@@ -70,6 +77,9 @@ interface ContainerTableProps {
 	onSortChange: (key: SortKey) => void;
 	serverStatus?: Record<string, string>;
 	serverNames?: Record<string, string>;
+	healthChecks?: HealthCheckRecord[];
+	groupByStack?: boolean;
+	onSelectContainer?: (container: ContainerRecord) => void;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -96,28 +106,46 @@ export function ContainerTable({
 	onSortChange,
 	serverStatus,
 	serverNames,
+	healthChecks,
+	groupByStack = false,
+	onSelectContainer,
 }: ContainerTableProps) {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<{ ids: string[]; name: string } | null>(null);
 	const [updateTarget, setUpdateTarget] = useState<string | null>(null);
 	const [bulkLoading, setBulkLoading] = useState(false);
+	const [collapsedStacks, setCollapsedStacks] = useState<Set<string>>(new Set());
+	const [bulkTagOpen, setBulkTagOpen] = useState(false);
+	const [bulkTagSearch, setBulkTagSearch] = useState("");
 
+	const canManageContainers = useHasCapability("containers.manage");
+	const canManageTags = useHasCapability("tags.manage");
 	const actions = useContainerActions();
 	const removeCascade = useRemoveContainerWithCascade();
 	const batchSubmit = useBatchSubmit();
+	const bulkApplyTag = useBulkApplyTag();
+	const bulkRemoveTag = useBulkRemoveTag();
 	const [batchJobId, setBatchJobId] = useState<string | null>(null);
 	const [batchAction, setBatchAction] = useState("");
 	const [batchDialogOpen, setBatchDialogOpen] = useState(false);
 
 	const { data: tagsData } = useTags("container");
+	const { data: tagNamesData } = useTagNames("container");
 	const allTags = tagsData?.items ?? [];
+	const allTagNames = tagNamesData?.items ?? [];
 
-	// Build a map of resource_id → tags for quick lookup.
 	const tagsByContainer = new Map<string, typeof allTags>();
 	for (const tag of allTags) {
 		const existing = tagsByContainer.get(tag.resource_id) ?? [];
 		existing.push(tag);
 		tagsByContainer.set(tag.resource_id, existing);
+	}
+
+	const healthByContainer = new Map<string, HealthCheckRecord>();
+	for (const hc of healthChecks ?? []) {
+		if (hc.container) {
+			healthByContainer.set(hc.container, hc);
+		}
 	}
 
 	// Container name map for batch progress dialog.
@@ -234,45 +262,310 @@ export function ContainerTable({
 		);
 	}
 
-	const colCount = (showServer ? 10 : 9) + 1; // +1 for checkbox
+	const colCount = (showServer ? 11 : 10) + 1;
+
+	const selectedIds = [...selected];
+	const selectedServerCount = new Set(
+		processed.filter((c) => selected.has(c.id)).map((c) => c.server),
+	).size;
+
+	const selectedTagCounts = new Map<string, number>();
+	for (const cid of selectedIds) {
+		for (const t of tagsByContainer.get(cid) ?? []) {
+			selectedTagCounts.set(t.name, (selectedTagCounts.get(t.name) ?? 0) + 1);
+		}
+	}
+	const trimmedBulkTag = bulkTagSearch.trim();
+	const filteredBulkTags = allTagNames.filter((t) =>
+		t.name.toLowerCase().includes(trimmedBulkTag.toLowerCase()),
+	);
+	const canCreateBulkTag =
+		trimmedBulkTag !== "" &&
+		!allTagNames.some((t) => t.name.toLowerCase() === trimmedBulkTag.toLowerCase());
+	const removableSharedTags = [...selectedTagCounts.entries()]
+		.filter(([, count]) => count === selectedIds.length)
+		.map(([name]) => name);
+
+	const groupedStacks = groupByStack
+		? (() => {
+				const groups = new Map<string, ContainerRecord[]>();
+				for (const c of processed) {
+					const labels = c.labels as Record<string, unknown> | undefined;
+					const stack =
+						typeof labels?.["com.docker.compose.project"] === "string" &&
+						labels["com.docker.compose.project"]
+							? (labels["com.docker.compose.project"] as string)
+							: "";
+					const arr = groups.get(stack) ?? [];
+					arr.push(c);
+					groups.set(stack, arr);
+				}
+				return [...groups.entries()].sort(([a], [b]) => {
+					if (!a) return 1;
+					if (!b) return -1;
+					return a.localeCompare(b);
+				});
+			})()
+		: null;
+
+	function toggleStack(stackKey: string) {
+		setCollapsedStacks((prev) => {
+			const next = new Set(prev);
+			if (next.has(stackKey)) next.delete(stackKey);
+			else next.add(stackKey);
+			return next;
+		});
+	}
+
+	function renderContainerRow(c: ContainerRecord) {
+		const hc = healthByContainer.get(c.id);
+		const hasDesiredDrift =
+			c.desired_state &&
+			c.desired_state !== "none" &&
+			((c.desired_state === "running" && c.status !== "running") ||
+				(c.desired_state === "stopped" && c.status === "running"));
+
+		return (
+			<TableRow
+				key={c.id}
+				className={onSelectContainer ? "cursor-pointer hover:bg-muted/40" : undefined}
+				onClick={(e) => {
+					if (!onSelectContainer) return;
+					const target = e.target as HTMLElement;
+					if (target.closest("button, a, input, [role='checkbox'], [role='menuitem']")) {
+						return;
+					}
+					onSelectContainer(c);
+				}}
+			>
+				<TableCell>
+					<Checkbox
+						checked={selected.has(c.id)}
+						onCheckedChange={() => toggleOne(c.id)}
+					/>
+				</TableCell>
+				<TableCell>
+					<div className="flex flex-wrap items-center gap-1.5">
+						<Badge variant={statusColors[c.status] ?? "secondary"}>{c.status}</Badge>
+						{hasDesiredDrift && (
+							<Badge variant="outline" className="border-warning text-[10px] text-warning">
+								desired: {c.desired_state}
+							</Badge>
+						)}
+					</div>
+				</TableCell>
+				<TableCell className="overflow-hidden text-sm font-medium">
+					<div className="flex items-center gap-1.5">
+						<Link to={`/containers/${c.id}`} className="truncate hover:underline">
+							{c.name}
+						</Link>
+						{c.update_available && (
+							<Badge variant="outline" className="shrink-0 gap-1 border-warning text-[10px] text-warning">
+								<ArrowUpCircle className="h-2.5 w-2.5" />
+								update available
+							</Badge>
+						)}
+					</div>
+				</TableCell>
+				<TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+					{c.status === "running" ? formatUptimeFromDate(c.started_at) : "—"}
+				</TableCell>
+				<TableCell className="text-xs font-medium tabular-nums">
+					{c.current_cpu != null && c.current_cpu > 0 ? `${c.current_cpu.toFixed(1)}%` : "—"}
+				</TableCell>
+				<TableCell className="text-xs tabular-nums text-muted-foreground">
+					{c.current_ram != null && c.current_ram > 0 ? formatBytes(c.current_ram) : "—"}
+				</TableCell>
+				<TableCell className="overflow-hidden truncate text-sm text-muted-foreground">
+					{c.image}
+				</TableCell>
+				<TableCell className="text-xs">
+					{hc ? (
+						<Badge
+							variant={
+								hc.last_status === "healthy"
+									? "default"
+									: hc.last_status === "unhealthy"
+										? "destructive"
+										: "secondary"
+							}
+							className="text-[10px]"
+						>
+							{hc.last_status || "unknown"}
+						</Badge>
+					) : (
+						<span className="text-muted-foreground">—</span>
+					)}
+				</TableCell>
+				<TableCell>
+					{(tagsByContainer.get(c.id)?.length ?? 0) > 0 ? (
+						<div className="flex flex-wrap gap-1">
+							{tagsByContainer.get(c.id)!.map((tag) => (
+								<TagBadge key={tag.id} name={tag.name} color={tag.color} />
+							))}
+						</div>
+					) : (
+						<span className="text-xs text-muted-foreground">—</span>
+					)}
+				</TableCell>
+				{showServer && (
+					<TableCell className="truncate text-sm text-muted-foreground">
+						{serverNames?.[c.server] ?? c.server}
+					</TableCell>
+				)}
+				<TableCell>
+					<RowActions
+						container={c}
+						actions={actions}
+						serverOnline={!isServerOffline(c, serverStatus)}
+						canManage={canManageContainers}
+						onRemove={() => setRemoveTarget({ ids: [c.id], name: c.name })}
+						onUpdate={() => setUpdateTarget(c.id)}
+					/>
+				</TableCell>
+			</TableRow>
+		);
+	}
 
 	return (
 		<div className="flex flex-col gap-3">
 			{selected.size > 0 && (
 				<div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
-					<span className="font-medium">{selected.size} selected</span>
-					<BulkActionButton
-						variant="outline"
-						disabled={bulkLoading}
-						offline={selectedOffline}
-						onClick={() => handleBulk("start")}
-					>
-						<Play className="mr-1 h-3 w-3" /> Start
-					</BulkActionButton>
-					<BulkActionButton
-						variant="outline"
-						disabled={bulkLoading}
-						offline={selectedOffline}
-						onClick={() => handleBulk("stop")}
-					>
-						<Square className="mr-1 h-3 w-3" /> Stop
-					</BulkActionButton>
-					<BulkActionButton
-						variant="outline"
-						disabled={bulkLoading}
-						offline={selectedOffline}
-						onClick={() => handleBulk("restart")}
-					>
-						<RotateCcw className="mr-1 h-3 w-3" /> Restart
-					</BulkActionButton>
-					<BulkActionButton
-						variant="destructive"
-						disabled={bulkLoading}
-						offline={selectedOffline}
-						onClick={() => handleBulk("remove")}
-					>
-						<Trash2 className="mr-1 h-3 w-3" /> Remove
-					</BulkActionButton>
+					<span className="font-medium">
+						{showServer && selectedServerCount > 1
+							? `${selected.size} selected on ${selectedServerCount} servers`
+							: `${selected.size} selected`}
+					</span>
+					{canManageContainers && (
+						<>
+							<BulkActionButton
+								variant="outline"
+								disabled={bulkLoading}
+								offline={selectedOffline}
+								onClick={() => handleBulk("start")}
+							>
+								<Play className="mr-1 h-3 w-3" /> Start
+							</BulkActionButton>
+							<BulkActionButton
+								variant="outline"
+								disabled={bulkLoading}
+								offline={selectedOffline}
+								onClick={() => handleBulk("stop")}
+							>
+								<Square className="mr-1 h-3 w-3" /> Stop
+							</BulkActionButton>
+							<BulkActionButton
+								variant="outline"
+								disabled={bulkLoading}
+								offline={selectedOffline}
+								onClick={() => handleBulk("restart")}
+							>
+								<RotateCcw className="mr-1 h-3 w-3" /> Restart
+							</BulkActionButton>
+							<BulkActionButton
+								variant="destructive"
+								disabled={bulkLoading}
+								offline={selectedOffline}
+								onClick={() => handleBulk("remove")}
+							>
+								<Trash2 className="mr-1 h-3 w-3" /> Remove
+							</BulkActionButton>
+						</>
+					)}
+					{canManageTags && (
+						<Popover open={bulkTagOpen} onOpenChange={setBulkTagOpen}>
+							<PopoverTrigger asChild>
+								<Button size="sm" variant="outline">
+									<Tag className="mr-1 h-3 w-3" />
+									Tag
+								</Button>
+							</PopoverTrigger>
+							<PopoverContent className="w-64 p-2" align="start">
+								<p className="mb-2 text-xs font-medium text-muted-foreground">
+									Tag {selected.size} containers
+								</p>
+								<Input
+									placeholder="Search or create tag"
+									value={bulkTagSearch}
+									onChange={(e) => setBulkTagSearch(e.target.value)}
+									className="mb-2 h-8 text-xs"
+								/>
+								<div className="max-h-40 overflow-y-auto">
+									{filteredBulkTags.map((t) => {
+										const countOnSelected = selectedTagCounts.get(t.name) ?? 0;
+										return (
+											<button
+												key={t.name}
+												type="button"
+												className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-xs hover:bg-accent"
+												onClick={() => {
+													bulkApplyTag.mutate({
+														tag: t.name,
+														color: t.color,
+														resource_type: "container",
+														resource_ids: selectedIds,
+													});
+													setBulkTagOpen(false);
+													setBulkTagSearch("");
+												}}
+											>
+												<span
+													className="h-2.5 w-2.5 rounded-full"
+													style={{ backgroundColor: t.color }}
+												/>
+												<span>{t.name}</span>
+												<span className="ml-auto text-muted-foreground">
+													{countOnSelected === 0
+														? "on none"
+														: `on ${countOnSelected} of ${selectedIds.length}`}
+												</span>
+											</button>
+										);
+									})}
+									{canCreateBulkTag && (
+										<button
+											type="button"
+											className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-xs hover:bg-accent"
+											onClick={() => {
+												bulkApplyTag.mutate({
+													tag: trimmedBulkTag,
+													color: "#3b82f6",
+													resource_type: "container",
+													resource_ids: selectedIds,
+												});
+												setBulkTagOpen(false);
+												setBulkTagSearch("");
+											}}
+										>
+											<Plus className="h-3 w-3" />
+											Create &quot;{trimmedBulkTag}&quot;
+										</button>
+									)}
+								</div>
+								{removableSharedTags.length > 0 && (
+									<div className="mt-2 border-t pt-2">
+										{removableSharedTags.map((tagName) => (
+											<button
+												key={tagName}
+												type="button"
+												className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
+												onClick={() => {
+													bulkRemoveTag.mutate({
+														tag: tagName,
+														resource_type: "container",
+														resource_ids: selectedIds,
+													});
+													setBulkTagOpen(false);
+												}}
+											>
+												Remove {tagName} from all {selectedIds.length}
+											</button>
+										))}
+									</div>
+								)}
+							</PopoverContent>
+						</Popover>
+					)}
 					<Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
 						Clear
 					</Button>
@@ -334,6 +627,7 @@ export function ContainerTable({
 								currentDir={sortDir}
 								onToggle={onSortChange}
 							/>
+							<TableHead className="w-24">Health</TableHead>
 							<TableHead className="w-28">Tags</TableHead>
 							{showServer && <TableHead className="w-32">Server</TableHead>}
 							<TableHead className="w-10" />
@@ -346,70 +640,55 @@ export function ContainerTable({
 									No containers found.
 								</TableCell>
 							</TableRow>
+						) : groupedStacks ? (
+							groupedStacks.map(([stackName, items]) => {
+								const stackKey = stackName || "__none__";
+								const isCollapsed = collapsedStacks.has(stackKey);
+								const runningCount = items.filter((c) => c.status === "running").length;
+								const hasUpdate = items.some((c) => c.update_available);
+								return (
+									<Fragment key={`stack-${stackKey}`}>
+										<TableRow
+											className="cursor-pointer bg-muted/30 hover:bg-muted/50"
+											onClick={() => toggleStack(stackKey)}
+										>
+											<TableCell colSpan={colCount}>
+												<div className="flex items-center gap-2 text-xs font-medium">
+													{isCollapsed ? (
+														<ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+													) : (
+														<ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+													)}
+													<Layers className="h-3.5 w-3.5 text-muted-foreground" />
+													<span>{stackName || "No stack"}</span>
+													<Badge variant="outline" className="text-[10px]">
+														{stackName ? "Stack" : "Standalone"}
+													</Badge>
+													<span className="text-muted-foreground">
+														{runningCount}/{items.length} running
+													</span>
+													{hasUpdate && (
+														<Badge
+															variant="outline"
+															className="border-warning text-[10px] text-warning"
+														>
+															update available
+														</Badge>
+													)}
+												</div>
+											</TableCell>
+										</TableRow>
+										{!isCollapsed && items.map((c) => renderContainerRow(c))}
+									</Fragment>
+								);
+							})
 						) : (
-							processed.map((c) => (
-								<TableRow key={c.id}>
-									<TableCell>
-										<Checkbox
-											checked={selected.has(c.id)}
-											onCheckedChange={() => toggleOne(c.id)}
-										/>
-									</TableCell>
-									<TableCell>
-										<Badge variant={statusColors[c.status] ?? "secondary"}>{c.status}</Badge>
-									</TableCell>
-									<TableCell className="overflow-hidden text-sm font-medium">
-										<Link to={`/containers/${c.id}`} className="block truncate hover:underline">
-											{c.name}
-										</Link>
-									</TableCell>
-									<TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-										{c.status === "running" ? formatUptimeFromDate(c.started_at) : "—"}
-									</TableCell>
-									<TableCell className="text-xs tabular-nums font-medium">
-										{c.current_cpu != null && c.current_cpu > 0
-											? `${c.current_cpu.toFixed(1)}%`
-											: "—"}
-									</TableCell>
-									<TableCell className="text-xs tabular-nums text-muted-foreground">
-										{c.current_ram != null && c.current_ram > 0 ? formatBytes(c.current_ram) : "—"}
-									</TableCell>
-									<TableCell className="overflow-hidden truncate text-sm text-muted-foreground">
-										{c.image}
-									</TableCell>
-									<TableCell>
-										{(tagsByContainer.get(c.id)?.length ?? 0) > 0 ? (
-											<div className="flex flex-wrap gap-1">
-												{tagsByContainer.get(c.id)!.map((tag) => (
-													<TagBadge key={tag.id} name={tag.name} color={tag.color} />
-												))}
-											</div>
-										) : (
-											<span className="text-xs text-muted-foreground">—</span>
-										)}
-									</TableCell>
-									{showServer && (
-										<TableCell className="truncate text-sm text-muted-foreground">
-											{serverNames?.[c.server] ?? c.server}
-										</TableCell>
-									)}
-									<TableCell>
-										<RowActions
-											container={c}
-											actions={actions}
-											serverOnline={!isServerOffline(c, serverStatus)}
-											onRemove={() => setRemoveTarget({ ids: [c.id], name: c.name })}
-											onUpdate={() => setUpdateTarget(c.id)}
-										/>
-									</TableCell>
-								</TableRow>
-							))
+							processed.map((c) => renderContainerRow(c))
 						)}
 					</TableBody>
 				</Table>
 			</div>
 
-			{/* Remove confirmation dialog */}
 			{removeTarget && (
 				<CascadeDeleteDialog
 					open={removeTarget !== null}
@@ -418,6 +697,7 @@ export function ContainerTable({
 					}}
 					entityType="container"
 					entityId={removeTarget.ids[0]}
+					entityIds={removeTarget.ids}
 					entityName={removeTarget.name}
 					onConfirm={confirmRemove}
 				/>
@@ -509,18 +789,24 @@ function RowActions({
 	container,
 	actions,
 	serverOnline,
+	canManage,
 	onRemove,
 	onUpdate,
 }: {
 	container: ContainerRecord;
 	actions: ReturnType<typeof useContainerActions>;
 	serverOnline: boolean;
+	canManage: boolean;
 	onRemove: () => void;
 	onUpdate: () => void;
 }) {
 	const isRunning = container.status === "running";
 	const isPaused = container.status === "paused";
 	const isStopped = container.status === "exited" || container.status === "created";
+
+	if (!canManage) {
+		return null;
+	}
 
 	if (!serverOnline) {
 		return (

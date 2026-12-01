@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
-import { Search } from "lucide-react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { ArrowDownUp, Layers, Plus, Search } from "lucide-react";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
 import { AppSheet } from "@/components/apps/app-sheet";
+import { ContainerSheet } from "@/components/container/container-sheet";
 import { AgentUpdateDialog } from "@/components/server/agent-update-dialogs";
 import { ImageUpdatesDialog } from "@/components/server/image-updates-dialogs";
 import { ContainerTable } from "@/components/server/container-table";
+import { TagFilterSelect } from "@/components/tag-filter-select";
+import { Button } from "@/components/ui/button";
 import { HostAppsTable } from "@/components/server/host-apps-table";
 import { HostBackupsCard } from "@/components/server/host-backups-card";
 import { HostNotice } from "@/components/server/host-notice";
@@ -42,6 +45,7 @@ import { useHasCapability, useCapabilities, useIsSuperuser } from "@/hooks/use-p
 import { useProxyInstances, useProxyRoutes } from "@/hooks/use-proxies";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useServers } from "@/hooks/use-servers";
+import { useTags } from "@/hooks/use-tags";
 import { useServerMetrics, type TimeRange } from "@/hooks/use-server-metrics";
 import {
 	getSettingValue,
@@ -50,13 +54,13 @@ import {
 	useSettings,
 } from "@/hooks/use-settings";
 import {
+	CONTAINER_SORT_DROPDOWN,
 	CONTAINER_SORT_FIELDS,
-	statusOptions,
 	type SortDir,
 	type SortKey,
 } from "@/lib/container-constants";
 import { FAILURE_MESSAGES, type SourceFailure } from "@/lib/overview";
-import { andFilters, containsAnyFilter, eqFilter } from "@/lib/pocketbase-filters";
+import { andFilters, containsAnyFilter, containsFilter, eqFilter } from "@/lib/pocketbase-filters";
 import { getVisibleServerTabs } from "@/lib/server-tabs";
 import type { ContainerRecord, HostAppRecord, VolumeRecord } from "@/types/pocketbase";
 
@@ -72,6 +76,9 @@ export default function ServerDetailPage() {
 	const [containerSortDir, setContainerSortDir] = useState<SortDir>("asc");
 	const [containerSearch, setContainerSearch] = useState("");
 	const [containerStatus, setContainerStatus] = useState("all");
+	const [containerTag, setContainerTag] = useState("all");
+	const [groupByStack, setGroupByStack] = useState(false);
+	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(null);
 	const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 	const [updatesDialogOpen, setUpdatesDialogOpen] = useState(false);
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
@@ -89,6 +96,7 @@ export default function ServerDetailPage() {
 		setPolicyDialogOpen(false);
 		setSelectedApp(null);
 		setSheetAppIds(null);
+		setSelectedSheetContainer(null);
 	}
 
 	const capabilities = useCapabilities();
@@ -160,10 +168,12 @@ export default function ServerDetailPage() {
 			eqFilter("server", id),
 			containsAnyFilter(["name", "image"], containerSearch),
 			containerStatus !== "all" ? eqFilter("status", containerStatus) : "",
+			containerTag !== "all" ? containsFilter("tags", containerTag) : "",
 		]),
 		sort: `${containerSortDir === "desc" ? "-" : ""}${CONTAINER_SORT_FIELDS[containerSortKey]}`,
-		enabled: effectiveTab === "containers" && showContainers && !!id,
+		enabled: effectiveTab === "containers" && showContainers && !!id && !groupByStack,
 	});
+	const containerTagsQuery = useTags("container");
 
 	const hostAppsQuery = useHostApps(id, showHost);
 	const hostProcessesQuery = useHostProcesses(id, showHost);
@@ -203,7 +213,79 @@ export default function ServerDetailPage() {
 	const hostProcesses = hostProcessesQuery.data;
 	const overviewContainers = (overviewContainersQuery.data?.items ??
 		EMPTY_LIST) as ContainerRecord[];
-	const containers = (containersResultQuery.data?.items ?? EMPTY_LIST) as ContainerRecord[];
+	const pagedContainers = (containersResultQuery.data?.items ?? EMPTY_LIST) as ContainerRecord[];
+	const containerTags = containerTagsQuery.data?.items ?? EMPTY_LIST;
+
+	const containerStatusCounts = useMemo(() => {
+		const counts = { all: overviewContainers.length, running: 0, exited: 0, paused: 0, restarting: 0 };
+		for (const c of overviewContainers) {
+			if (c.status === "running") counts.running++;
+			else if (c.status === "exited") counts.exited++;
+			else if (c.status === "paused") counts.paused++;
+			else if (c.status === "restarting") counts.restarting++;
+		}
+		return counts;
+	}, [overviewContainers]);
+
+	const serverTagCounts = useMemo(() => {
+		const serverContainerIds = new Set(overviewContainers.map((c) => c.id));
+		const map = new Map<string, { color: string; count: number }>();
+		for (const tag of containerTags) {
+			if (!serverContainerIds.has(tag.resource_id)) continue;
+			const cur = map.get(tag.name);
+			if (cur) cur.count++;
+			else map.set(tag.name, { color: tag.color, count: 1 });
+		}
+		return map;
+	}, [overviewContainers, containerTags]);
+
+	const groupedContainers = useMemo(() => {
+		if (!groupByStack) return pagedContainers;
+		const q = containerSearch.trim().toLowerCase();
+		const containerIdsWithTag =
+			containerTag === "all"
+				? null
+				: new Set(containerTags.filter((t) => t.name === containerTag).map((t) => t.resource_id));
+		const filtered = overviewContainers.filter((c) => {
+			if (containerStatus !== "all" && c.status !== containerStatus) return false;
+			if (containerIdsWithTag && !containerIdsWithTag.has(c.id)) return false;
+			if (q && !c.name.toLowerCase().includes(q) && !c.image.toLowerCase().includes(q)) {
+				return false;
+			}
+			return true;
+		});
+		const dir = containerSortDir === "desc" ? -1 : 1;
+		return [...filtered].sort((a, b) => {
+			if (containerSortKey === "cpu") return ((a.current_cpu ?? 0) - (b.current_cpu ?? 0)) * dir;
+			if (containerSortKey === "ram") return ((a.current_ram ?? 0) - (b.current_ram ?? 0)) * dir;
+			if (containerSortKey === "status") return a.status.localeCompare(b.status) * dir;
+			if (containerSortKey === "uptime") {
+				return (a.started_at || "").localeCompare(b.started_at || "") * dir;
+			}
+			return a.name.localeCompare(b.name) * dir;
+		});
+	}, [
+		groupByStack,
+		pagedContainers,
+		overviewContainers,
+		containerSearch,
+		containerStatus,
+		containerTag,
+		containerTags,
+		containerSortKey,
+		containerSortDir,
+	]);
+
+	const visibleContainers = groupByStack ? groupedContainers : pagedContainers;
+	const stackCount = useMemo(() => {
+		const names = new Set<string>();
+		for (const c of visibleContainers) {
+			const labels = c.labels as Record<string, unknown> | undefined;
+			const project = labels?.["com.docker.compose.project"];
+			names.add(typeof project === "string" && project ? project : "__none__");
+		}
+		return names.size;
+	}, [visibleContainers]);
 	const metrics = metricsQuery.data ?? EMPTY_LIST;
 	const alerts = alertsQuery.data ?? EMPTY_LIST;
 	const healthChecks = healthQuery.data ?? EMPTY_LIST;
@@ -466,29 +548,11 @@ export default function ServerDetailPage() {
 						</div>
 					) : (
 						<>
-							<div className="flex flex-wrap items-center gap-3">
-								<Select
-									value={containerStatus}
-									onValueChange={(value) => {
-										setContainerStatus(value);
-										setContainersPage(1);
-									}}
-								>
-									<SelectTrigger className="w-36">
-										<SelectValue placeholder="Status" />
-									</SelectTrigger>
-									<SelectContent>
-										{statusOptions.map((s) => (
-											<SelectItem key={s} value={s}>
-												{s === "all" ? "All statuses" : s}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<div className="relative w-full sm:w-64">
+							<div className="flex flex-wrap items-center gap-2">
+								<div className="relative min-w-44 flex-1 sm:w-64 sm:flex-none">
 									<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 									<Input
-										placeholder="Search containers..."
+										placeholder="Filter by name or image"
 										className="pl-8"
 										value={containerSearch}
 										onChange={(e) => {
@@ -497,22 +561,150 @@ export default function ServerDetailPage() {
 										}}
 									/>
 								</div>
+
+								<div className="inline-flex flex-wrap items-center gap-1 rounded-md border bg-card p-0.5">
+									{(
+										[
+											{ value: "all", label: "All", count: containerStatusCounts.all },
+											{ value: "running", label: "Running", count: containerStatusCounts.running },
+											{ value: "exited", label: "Exited", count: containerStatusCounts.exited },
+											{ value: "paused", label: "Paused", count: containerStatusCounts.paused },
+											{
+												value: "restarting",
+												label: "Restarting",
+												count: containerStatusCounts.restarting,
+											},
+										] as const
+									).map((pill) => (
+										<button
+											key={pill.value}
+											type="button"
+											onClick={() => {
+												setContainerStatus(pill.value);
+												setContainersPage(1);
+											}}
+											className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
+												containerStatus === pill.value
+													? "bg-secondary text-foreground"
+													: "text-muted-foreground hover:text-foreground"
+											}`}
+										>
+											{pill.label}
+											{pill.count > 0 && (
+												<span className="font-mono text-[10px] text-muted-foreground">
+													{pill.count}
+												</span>
+											)}
+										</button>
+									))}
+								</div>
+
+								<TagFilterSelect
+									resourceType="container"
+									value={containerTag}
+									countsOverride={serverTagCounts}
+									onValueChange={(value) => {
+										setContainerTag(value);
+										setContainersPage(1);
+									}}
+								/>
+
+								<Button
+									variant={groupByStack ? "secondary" : "outline"}
+									size="sm"
+									onClick={() => setGroupByStack((prev) => !prev)}
+								>
+									<Layers className="mr-1.5 h-3.5 w-3.5" />
+									Group by stack
+								</Button>
+
+								<Select
+									value={containerSortKey}
+									onValueChange={(val) => handleContainerSort(val as SortKey)}
+								>
+									<SelectTrigger className="w-36">
+										<ArrowDownUp className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{CONTAINER_SORT_DROPDOWN.map((opt) => (
+											<SelectItem key={opt.key} value={opt.key}>
+												Sort: {opt.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+
+								{canManageContainers && (
+									<Button size="sm" className="ml-auto" asChild>
+										<Link to={`/containers/create?server=${id ?? ""}`}>
+											<Plus className="mr-1.5 h-4 w-4" />
+											New
+										</Link>
+									</Button>
+								)}
 							</div>
-							<ContainerTable
-								containers={containers}
-								isLoading={containersResultQuery.isLoading}
-								sortKey={containerSortKey}
-								sortDir={containerSortDir}
-								onSortChange={handleContainerSort}
-								serverStatus={server ? { [server.id]: server.status } : undefined}
-							/>
-							<PaginationControls
-								className="mt-4 flex items-center justify-between gap-3"
-								page={containersPage}
-								totalPages={containersResultQuery.data?.totalPages ?? 0}
-								totalItems={containersResultQuery.data?.totalItems ?? containers.length}
-								onPageChange={setContainersPage}
-								label="containers"
+
+							{containersResultQuery.isError && !groupByStack ? (
+								<QueryState
+									variant="error"
+									title="Couldn't load containers"
+									description="The manager didn't answer."
+									onRetry={() => void containersResultQuery.refetch()}
+									framed
+								/>
+							) : (
+								<>
+									<ContainerTable
+										containers={visibleContainers}
+										isLoading={
+											groupByStack
+												? overviewContainersQuery.isLoading
+												: containersResultQuery.isLoading
+										}
+										sortKey={containerSortKey}
+										sortDir={containerSortDir}
+										onSortChange={handleContainerSort}
+										serverStatus={server ? { [server.id]: server.status } : undefined}
+										healthChecks={canViewHealth ? healthChecks : undefined}
+										groupByStack={groupByStack}
+										onSelectContainer={setSelectedSheetContainer}
+									/>
+
+									{groupByStack ? (
+										<p className="text-xs text-muted-foreground">
+											Showing {stackCount} {stackCount === 1 ? "stack" : "stacks"} ·{" "}
+											{visibleContainers.length} containers
+										</p>
+									) : (
+										<PaginationControls
+											className="mt-4 flex items-center justify-between gap-3"
+											page={containersPage}
+											totalPages={containersResultQuery.data?.totalPages ?? 0}
+											totalItems={containersResultQuery.data?.totalItems ?? visibleContainers.length}
+											onPageChange={setContainersPage}
+											label="containers"
+										/>
+									)}
+								</>
+							)}
+
+							<ContainerSheet
+								open={selectedSheetContainer !== null}
+								onOpenChange={(nextOpen) => {
+									if (!nextOpen) setSelectedSheetContainer(null);
+								}}
+								containers={visibleContainers}
+								selectedContainer={selectedSheetContainer}
+								onSelectContainer={setSelectedSheetContainer}
+								serverNameMap={
+									new Map([[id ?? "", server ? server.name || server.hostname : (id ?? "")]])
+								}
+								serverOnlineMap={new Map([[id ?? "", !isOffline]])}
+								onTagClick={(tagName) => {
+									setContainerTag(tagName);
+									setContainersPage(1);
+								}}
 							/>
 						</>
 					)}

@@ -6,8 +6,23 @@ import { ContainerTable } from "../container-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ContainerRecord } from "@/types/pocketbase";
 
+const mocks = vi.hoisted(() => ({
+	bulkApply: vi.fn(),
+	bulkRemove: vi.fn(),
+	cascadeDialogProps: null as Record<string, unknown> | null,
+}));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: () => true,
+}));
+
 vi.mock("@/hooks/use-tags", () => ({
 	useTags: () => ({ data: { items: [] } }),
+	useTagNames: () => ({
+		data: { items: [{ name: "critical", color: "#ef4444", count: 1 }] },
+	}),
+	useBulkApplyTag: () => ({ mutate: mocks.bulkApply }),
+	useBulkRemoveTag: () => ({ mutate: mocks.bulkRemove }),
 }));
 
 vi.mock("@/hooks/use-container-actions", () => ({
@@ -29,7 +44,10 @@ vi.mock("@/hooks/use-batch", () => ({
 
 vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
 vi.mock("@/components/cascade-delete-dialog", () => ({
-	CascadeDeleteDialog: () => null,
+	CascadeDeleteDialog: (props: Record<string, unknown>) => {
+		mocks.cascadeDialogProps = props;
+		return null;
+	},
 }));
 
 const containerFixture: ContainerRecord = {
@@ -140,5 +158,44 @@ describe("ContainerTable server status", () => {
 		renderTable({ srv1: "online" }, true, { srv1: "fra-prod-01" });
 
 		expect(screen.getByText("fra-prod-01")).toBeInTheDocument();
+	});
+
+	it("opens bulk Tag popover and passes entityIds on bulk Remove", async () => {
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter>
+				<TooltipProvider>
+					<ContainerTable
+						containers={[
+							containerFixture,
+							{ ...containerFixture, id: "ctr2", name: "worker" },
+						]}
+						isLoading={false}
+						sortKey="name"
+						sortDir="asc"
+						onSortChange={vi.fn()}
+						serverStatus={{ srv1: "online" }}
+						groupByStack
+					/>
+				</TooltipProvider>
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByText("No stack")).toBeInTheDocument();
+
+		const checkboxes = screen.getAllByRole("checkbox");
+		await user.click(checkboxes[0]);
+
+		await user.click(screen.getByRole("button", { name: "Tag" }));
+		await user.click(screen.getByRole("button", { name: /critical/i }));
+		expect(mocks.bulkApply).toHaveBeenCalledWith(
+			expect.objectContaining({
+				tag: "critical",
+				resource_ids: ["ctr1", "ctr2"],
+			}),
+		);
+
+		await user.click(screen.getByRole("button", { name: "Remove" }));
+		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1", "ctr2"]);
 	});
 });
