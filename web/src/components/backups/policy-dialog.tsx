@@ -30,6 +30,8 @@ interface PolicyDialogProps {
 	hostApps: HostAppRecord[];
 	editPolicy?: BackupPolicyRecord | null;
 	initialTargetType?: "volume" | "host_app";
+	initialAppSource?: AppSource;
+	initialAppName?: string;
 }
 
 type AppSource = "systemd" | "pm2" | "process";
@@ -42,6 +44,8 @@ export function PolicyDialog({
 	hostApps,
 	editPolicy,
 	initialTargetType,
+	initialAppSource,
+	initialAppName,
 }: PolicyDialogProps) {
 	const isEdit = !!editPolicy;
 
@@ -50,9 +54,9 @@ export function PolicyDialog({
 	);
 	const [volume, setVolume] = useState(editPolicy?.volume ?? "");
 	const [appSource, setAppSource] = useState<AppSource>(
-		(editPolicy?.app_source as AppSource) || "systemd",
+		(editPolicy?.app_source as AppSource) || initialAppSource || "systemd",
 	);
-	const [appName, setAppName] = useState(editPolicy?.app_name ?? "");
+	const [appName, setAppName] = useState(editPolicy?.app_name ?? initialAppName ?? "");
 	const [pathsText, setPathsText] = useState((editPolicy?.paths ?? []).join("\n"));
 	const [excludeText, setExcludeText] = useState((editPolicy?.exclude ?? []).join("\n"));
 	const [maxBytes, setMaxBytes] = useState(
