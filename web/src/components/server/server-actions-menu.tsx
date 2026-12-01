@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { usePinnedServers } from "@/hooks/use-pinned-servers";
 import { useHasCapability } from "@/hooks/use-permissions";
-import { useDeleteServer, useInstallScript } from "@/hooks/use-servers";
+import { useDeleteServer, useInstallScript, useQuickInstallCommand } from "@/hooks/use-servers";
 import { maskCommand } from "@/lib/fleet";
 import type { ServerRecord } from "@/types/pocketbase";
 import { EditServerDialog } from "./edit-server-dialog";
@@ -31,20 +31,15 @@ export function ServerActionsMenu({ server }: ServerActionsMenuProps) {
 	const canManageServers = useHasCapability("servers.manage");
 	const canViewEvents = useHasCapability("events.view");
 	const installMode: "docker" | "binary" = server.orchestrator === "none" ? "binary" : "docker";
-	const { data: installScript, refetch: refetchInstallScript } = useInstallScript(
-		server.id,
-		installMode,
-		canManageServers && menuOpen,
-	);
+	const usesServerToken = server.status === "pending";
+	const { refetch: refetchInstallScript } = useInstallScript(server.id, installMode, false);
+	const { refetch: refetchQuickInstall } = useQuickInstallCommand(false);
 	const deleteServer = useDeleteServer();
 	const isPinned = pinned.includes(server.id);
 
 	async function copyInstallCommand() {
-		let command = installScript?.command;
-		if (!command) {
-			const res = await refetchInstallScript();
-			command = res.data?.command;
-		}
+		const res = usesServerToken ? await refetchInstallScript() : await refetchQuickInstall();
+		const command = res.data?.command;
 		if (!command) {
 			toast.error("Could not read the install command");
 			return;
