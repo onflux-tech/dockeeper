@@ -11,6 +11,12 @@ export const changelog: ChangelogEntry[] = [
 				type: "feat",
 				area: "web",
 				description:
+					"Added StackSheet inspector (Services, Compose file editor with Save and up, Logs with 1-container LogViewer and MultiLogViewer service chips, Output stream), per-stack import results (#34), explicit Down confirmation (#32), and ComposeCreatePage file upload and validation checklist.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
 					"Added the Server A Containers tab and fleet Containers view with stack grouping, ContainerSheet inspector (Logs with Since, multi-session Terminal, Info, Metrics, Environment with Paste .env, Resources), ImageUpdatesDialogs, bulk tagging, batch job cancel, and aggregated multi-container delete impact.",
 			},
 			{

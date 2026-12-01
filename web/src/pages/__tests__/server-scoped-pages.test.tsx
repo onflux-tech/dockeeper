@@ -8,8 +8,20 @@ import VolumesPage from "../volumes";
 import ComposePage from "../compose";
 
 const collectionCalls: [string, Record<string, unknown>][] = [];
+const composeStackCalls: (string | undefined)[] = [];
 
 vi.mock("@/hooks/use-realtime", () => ({ useRealtime: () => {} }));
+
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({
+		data: [{ id: "s1", name: "TakeFlow PROD", hostname: "takeflow", status: "online" }],
+		isLoading: false,
+	}),
+}));
+
+vi.mock("@/hooks/use-permissions", () => ({
+	useHasCapability: () => true,
+}));
 
 vi.mock("@/hooks/use-collection", () => ({
 	useCollection: (name: string, options: Record<string, unknown> = {}) => {
@@ -28,7 +40,16 @@ vi.mock("@/hooks/use-collection", () => ({
 }));
 
 vi.mock("@/hooks/use-compose", () => ({
-	useImportStacks: () => ({ mutate: vi.fn(), isPending: false }),
+	useComposeStacks: (serverId?: string) => {
+		composeStackCalls.push(serverId);
+		return { data: [], isLoading: false, isError: false, refetch: vi.fn() };
+	},
+	useComposeStack: () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() }),
+	useImportStacks: () => ({ mutateAsync: vi.fn(), isPending: false }),
+	useDeleteStack: () => ({ mutate: vi.fn(), isPending: false }),
+	useUpdateStack: () => ({ mutateAsync: vi.fn(), isPending: false }),
+	useValidateCompose: () => ({ mutateAsync: vi.fn(), isPending: false }),
+	streamComposeOp: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-volumes", () => ({
@@ -56,6 +77,7 @@ function filterFor(name: string): string {
 describe("server scoped pages", () => {
 	beforeEach(() => {
 		collectionCalls.length = 0;
+		composeStackCalls.length = 0;
 	});
 
 	it("locks networks to the server", () => {
@@ -75,7 +97,7 @@ describe("server scoped pages", () => {
 	it("locks compose to the server", () => {
 		renderPage(<ComposePage serverId="s1" />, "/servers/s1/compose");
 
-		expect(filterFor("compose_stacks")).toContain("server = 's1'");
+		expect(composeStackCalls).toContain("s1");
 		expect(screen.queryByText("takeflow")).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /create stack/i })).toHaveAttribute(
 			"href",
