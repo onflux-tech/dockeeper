@@ -339,4 +339,13 @@ describe("ServerOverview", () => {
 
 		expect(screen.getByText("All clear")).toBeInTheDocument();
 	});
+
+	it("shows offline connectivity badge when server is offline", () => {
+		renderOverview({
+			server: { ...baseServer, status: "offline", connectivity_status: "healthy" },
+		});
+
+		expect(screen.queryByText("connectivity ok")).toBeNull();
+		expect(screen.getByText("offline")).toBeInTheDocument();
+	});
 });

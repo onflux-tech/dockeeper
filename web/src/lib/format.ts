@@ -6,9 +6,9 @@ const DAY = 86_400;
  * Format bytes into a human-readable string (e.g. "2.1 GB").
  */
 export function formatBytes(bytes: number, decimals = 1): string {
-	if (bytes === 0) return "0 B";
-	const units = ["B", "KB", "MB", "GB", "TB"];
-	const i = Math.floor(Math.log(bytes) / Math.log(1024));
+	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+	const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+	const i = Math.min(Math.max(0, Math.floor(Math.log(bytes) / Math.log(1024))), units.length - 1);
 	const val = bytes / 1024 ** i;
 	return `${val.toFixed(decimals)} ${units[i]}`;
 }

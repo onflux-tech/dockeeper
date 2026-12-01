@@ -35,11 +35,18 @@ const mocks = vi.hoisted(() => ({
 		by_server: { abc: 128 },
 		server_by_container: {},
 	},
-	backupPolicies: [] as { id: string; server: string; enabled: boolean }[],
+	backupPolicies: [] as { id: string; server: string; enabled: boolean; schedule?: string }[],
+	backupPoliciesError: false,
+	backupPoliciesUndefined: false,
 	backupRecords: [
 		{ id: "b1", status: "failed", volume_name: "data", policy: "p1", started_at: "" },
 		{ id: "b2", status: "success", volume_name: "data", policy: "p1", started_at: "" },
 	],
+	backupRecordsError: false,
+	volumesError: false,
+	volumesUndefined: false,
+	imagesError: false,
+	imagesUndefined: false,
 	hostApps: [] as { id: string; name: string; source: string; status: string }[],
 	hostProcesses: [] as { id: string; pid: number; name: string }[],
 }));
@@ -68,13 +75,24 @@ vi.mock("@/hooks/use-record", () => ({
 }));
 
 vi.mock("@/hooks/use-collection", () => ({
-	useCollection: () => ({
-		data: { items: [], totalItems: 50, totalPages: 1 },
-		isLoading: false,
-		isPending: false,
-		isError: false,
-		refetch: vi.fn(),
-	}),
+	useCollection: (name: string) => {
+		if (name === "volumes") {
+			return {
+				data: mocks.volumesUndefined ? undefined : { items: [], totalItems: 0, totalPages: 1 },
+				isLoading: false,
+				isPending: false,
+				isError: mocks.volumesError,
+				refetch: vi.fn(),
+			};
+		}
+		return {
+			data: { items: [], totalItems: 50, totalPages: 1 },
+			isLoading: false,
+			isPending: false,
+			isError: false,
+			refetch: vi.fn(),
+		};
+	},
 }));
 
 vi.mock("@/hooks/use-realtime", () => ({
@@ -124,15 +142,15 @@ vi.mock("@/hooks/use-health-checks", () => ({
 
 vi.mock("@/hooks/use-backups", () => ({
 	useBackupPolicies: () => ({
-		data: mocks.backupPolicies,
+		data: mocks.backupPoliciesUndefined ? undefined : mocks.backupPolicies,
 		isPending: false,
-		isError: false,
+		isError: mocks.backupPoliciesError,
 		refetch: vi.fn(),
 	}),
 	useBackupRecords: () => ({
-		data: mocks.backupRecords,
+		data: mocks.backupRecordsError ? undefined : mocks.backupRecords,
 		isPending: false,
-		isError: false,
+		isError: mocks.backupRecordsError,
 		refetch: vi.fn(),
 	}),
 	useTriggerBackup: () => ({ mutate: vi.fn(), isPending: false }),
@@ -154,7 +172,12 @@ vi.mock("@/hooks/use-proxies", () => ({
 }));
 
 vi.mock("@/hooks/use-images", () => ({
-	useImagesList: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }),
+	useImagesList: () => ({
+		data: mocks.imagesUndefined ? undefined : [],
+		isPending: false,
+		isError: mocks.imagesError,
+		refetch: vi.fn(),
+	}),
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
@@ -221,6 +244,8 @@ describe("ServerDetailPage", () => {
 	beforeEach(() => {
 		mocks.status = "online";
 		mocks.agentVersion = "v0.9.0";
+		mocks.orchestrator = "docker";
+		mocks.viewScope = "auto";
 		mocks.capabilities = [
 			"containers.view",
 			"host.apps.view",
@@ -239,10 +264,18 @@ describe("ServerDetailPage", () => {
 		};
 		mocks.hostApps = [];
 		mocks.hostProcesses = [];
+		mocks.backupPolicies = [];
+		mocks.backupPoliciesError = false;
+		mocks.backupPoliciesUndefined = false;
 		mocks.backupRecords = [
 			{ id: "b1", status: "failed", volume_name: "data", policy: "p1", started_at: "" },
 			{ id: "b2", status: "success", volume_name: "data", policy: "p1", started_at: "" },
 		];
+		mocks.backupRecordsError = false;
+		mocks.volumesError = false;
+		mocks.volumesUndefined = false;
+		mocks.imagesError = false;
+		mocks.imagesUndefined = false;
 	});
 
 	it("shows the seven tabs of the prototype with their counters", () => {
@@ -313,5 +346,80 @@ describe("ServerDetailPage", () => {
 
 		await user.click(screen.getByRole("button", { name: /^Backups/ }));
 		expect(screen.getByTestId("host-backups-card")).toBeInTheDocument();
+	});
+
+	it("falls back to overview when the active tab becomes hidden by viewScope", async () => {
+		const user = userEvent.setup();
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const makeUi = () => (
+			<QueryClientProvider client={queryClient}>
+				<TooltipProvider>
+					<MemoryRouter initialEntries={["/servers/abc"]}>
+						<Routes>
+							<Route path="/servers/:id" element={<ServerDetailPage />} />
+						</Routes>
+					</MemoryRouter>
+				</TooltipProvider>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(makeUi());
+
+		await user.click(screen.getByRole("button", { name: /^Containers/ }));
+		expect(screen.getByTestId("container-table")).toBeInTheDocument();
+
+		mocks.viewScope = "server";
+		rerender(makeUi());
+
+		expect(screen.queryByRole("button", { name: /^Containers/ })).toBeNull();
+		expect(screen.getByText("Resources")).toBeInTheDocument();
+	});
+
+	it("uses AND with undefined data on storage and backups errors and shows load title", async () => {
+		const user = userEvent.setup();
+		mocks.capabilities = [...mocks.capabilities, "images.view"];
+		mocks.volumesError = true;
+		mocks.volumesUndefined = true;
+		mocks.imagesError = false;
+		mocks.imagesUndefined = false;
+		mocks.backupPolicies = [{ id: "p1", server: "abc", enabled: true, schedule: "0 2 * * *" }];
+		mocks.backupRecordsError = true;
+		mocks.backupPoliciesError = false;
+		mocks.backupPoliciesUndefined = false;
+
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const makeUi = () => (
+			<QueryClientProvider client={queryClient}>
+				<TooltipProvider>
+					<MemoryRouter initialEntries={["/servers/abc"]}>
+						<Routes>
+							<Route path="/servers/:id" element={<ServerDetailPage />} />
+						</Routes>
+					</MemoryRouter>
+				</TooltipProvider>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(makeUi());
+
+		await user.click(screen.getByRole("button", { name: /^Backups/ }));
+		expect(screen.getByTestId("host-backups-card")).toBeInTheDocument();
+
+		mocks.backupPoliciesError = true;
+		mocks.backupPoliciesUndefined = true;
+		rerender(makeUi());
+		expect(screen.getByText("Couldn't load backups")).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Storage" }));
+		expect(screen.getByText("No volumes yet")).toBeInTheDocument();
+		expect(screen.queryByText("Prune failed")).toBeNull();
+
+		mocks.imagesError = true;
+		mocks.imagesUndefined = true;
+		rerender(makeUi());
+		expect(screen.getByText("Couldn't load storage")).toBeInTheDocument();
+		expect(screen.queryByText("Prune failed")).toBeNull();
 	});
 });

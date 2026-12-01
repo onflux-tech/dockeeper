@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Archive, MoreHorizontal, Play, RotateCw, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -57,6 +58,12 @@ export function HostActionsMenu({ serverID, app, serverOnline = false }: HostAct
 	const menuDisabled = actionsDisabled && !backupAvailable;
 
 	const pendingAction = actions.find((action) => action.value === pending);
+	const disabledReason =
+		!canManage && !canBackup
+			? "Missing host.apps.manage"
+			: !serverOnline
+				? "Server is offline"
+				: "Actions available for systemd and PM2 apps";
 
 	const confirm = () => {
 		if (!pending) {
@@ -66,26 +73,28 @@ export function HostActionsMenu({ serverID, app, serverOnline = false }: HostAct
 		setPending(null);
 	};
 
+	if (menuDisabled) {
+		return (
+			<TooltipProvider>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<span className="inline-flex">
+							<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions" disabled>
+								<MoreHorizontal className="h-4 w-4" />
+							</Button>
+						</span>
+					</TooltipTrigger>
+					<TooltipContent>{disabledReason}</TooltipContent>
+				</Tooltip>
+			</TooltipProvider>
+		);
+	}
+
 	return (
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="h-8 w-8"
-						aria-label="Actions"
-						disabled={menuDisabled}
-						title={
-							menuDisabled
-								? !canManage && !canBackup
-									? "Missing host.apps.manage"
-									: !serverOnline
-										? "Server is offline"
-										: "Actions available for systemd and PM2 apps"
-								: "Actions"
-						}
-					>
+					<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Actions">
 						<MoreHorizontal className="h-4 w-4" />
 					</Button>
 				</DropdownMenuTrigger>

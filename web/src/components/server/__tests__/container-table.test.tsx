@@ -67,17 +67,23 @@ const containerFixture: ContainerRecord = {
 	current_ram_limit: 0,
 };
 
-function renderTable(serverStatus?: Record<string, string>) {
+function renderTable(
+	serverStatus?: Record<string, string>,
+	showServer = false,
+	serverNames?: Record<string, string>,
+) {
 	return render(
 		<MemoryRouter>
 			<TooltipProvider>
 				<ContainerTable
 					containers={[containerFixture]}
 					isLoading={false}
+					showServer={showServer}
 					sortKey="name"
 					sortDir="asc"
 					onSortChange={vi.fn()}
 					serverStatus={serverStatus}
+					serverNames={serverNames}
 				/>
 			</TooltipProvider>
 		</MemoryRouter>,
@@ -112,5 +118,27 @@ describe("ContainerTable server status", () => {
 		renderTable({ srv1: "degraded" });
 
 		expect(screen.getByRole("button", { name: "Actions" })).toBeEnabled();
+	});
+
+	it("disables bulk actions with offline tooltip when selected container belongs to an offline host", async () => {
+		const user = userEvent.setup();
+		renderTable({ srv1: "offline" });
+
+		const checkboxes = screen.getAllByRole("checkbox");
+		await user.click(checkboxes[1]);
+
+		for (const label of ["Start", "Stop", "Restart", "Remove"]) {
+			const button = screen.getByRole("button", { name: label });
+			expect(button).toBeDisabled();
+			await user.hover(button.parentElement as HTMLElement);
+			expect((await screen.findAllByRole("tooltip"))[0].textContent).toBe("Server is offline");
+			await user.unhover(button.parentElement as HTMLElement);
+		}
+	});
+
+	it("renders friendly server names when serverNames map is provided", () => {
+		renderTable({ srv1: "online" }, true, { srv1: "fra-prod-01" });
+
+		expect(screen.getByText("fra-prod-01")).toBeInTheDocument();
 	});
 });

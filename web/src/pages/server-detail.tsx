@@ -37,7 +37,7 @@ import { useCollection } from "@/hooks/use-collection";
 import { useHealthChecks } from "@/hooks/use-health-checks";
 import { useHostApps, useHostProcesses } from "@/hooks/use-host-inventory";
 import { useImagesList } from "@/hooks/use-images";
-import { useHasCapability, useIsSuperuser } from "@/hooks/use-permissions";
+import { useHasCapability, useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { useProxyInstances, useProxyRoutes } from "@/hooks/use-proxies";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useRecord } from "@/hooks/use-record";
@@ -56,12 +56,14 @@ import {
 } from "@/lib/container-constants";
 import { FAILURE_MESSAGES, type SourceFailure } from "@/lib/overview";
 import { andFilters, containsAnyFilter, eqFilter } from "@/lib/pocketbase-filters";
+import { getVisibleServerTabs } from "@/lib/server-tabs";
 import type { ContainerRecord, VolumeRecord } from "@/types/pocketbase";
 
 const EMPTY_LIST: never[] = [];
 
 export default function ServerDetailPage() {
 	const { id } = useParams();
+	const [prevId, setPrevId] = useState(id);
 	const [activeTab, setActiveTab] = useState<ServerTabKey>("overview");
 	const [range, setRange] = useState<TimeRange>("24h");
 	const [containersPage, setContainersPage] = useState(1);
@@ -73,6 +75,13 @@ export default function ServerDetailPage() {
 	const [volumeDialogOpen, setVolumeDialogOpen] = useState(false);
 	const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
 
+	if (id !== prevId) {
+		setPrevId(id);
+		setActiveTab("overview");
+		setContainersPage(1);
+	}
+
+	const capabilities = useCapabilities();
 	const isSuperuser = useIsSuperuser();
 	const canViewHost = useHasCapability("host.apps.view");
 	const canManageApps = useHasCapability("host.apps.manage");
@@ -99,6 +108,10 @@ export default function ServerDetailPage() {
 	const showHost = canViewHost && viewScope !== "docker";
 	const showContainers =
 		canViewContainers && viewScope !== "server" && !(viewScope === "auto" && hostOnly);
+	const visibleTabKeys = getVisibleServerTabs(capabilities, isSuperuser, viewScope, hostOnly).map(
+		(tab) => tab.key,
+	);
+	const effectiveTab: ServerTabKey = visibleTabKeys.includes(activeTab) ? activeTab : "overview";
 	const isOffline = server?.status === "offline";
 
 	const metricsQuery = useServerMetrics(id, range);
@@ -117,7 +130,7 @@ export default function ServerDetailPage() {
 			containerStatus !== "all" ? eqFilter("status", containerStatus) : "",
 		]),
 		sort: `${containerSortDir === "desc" ? "-" : ""}${CONTAINER_SORT_FIELDS[containerSortKey]}`,
-		enabled: activeTab === "containers" && showContainers && !!id,
+		enabled: effectiveTab === "containers" && showContainers && !!id,
 	});
 
 	const hostAppsQuery = useHostApps(id, showHost);
@@ -130,23 +143,23 @@ export default function ServerDetailPage() {
 	const proxyInstancesQuery = useProxyInstances({
 		server: id,
 		perPage: 50,
-		enabled: activeTab === "network" && canViewProxies && !!id,
+		enabled: effectiveTab === "network" && canViewProxies && !!id,
 	});
 	const proxyRoutesQuery = useProxyRoutes({
 		server: id,
 		perPage: 50,
-		enabled: activeTab === "network" && canViewProxies && !!id,
+		enabled: effectiveTab === "network" && canViewProxies && !!id,
 	});
 	const volumesQuery = useCollection("volumes", {
 		perPage: 200,
 		filter: eqFilter("server", id),
 		enabled:
-			(activeTab === "storage" || activeTab === "backups") &&
+			(effectiveTab === "storage" || effectiveTab === "backups") &&
 			(canViewVolumes || canViewBackups) &&
 			!!id,
 	});
-	const imagesQuery = useImagesList(activeTab === "storage" && canViewImages);
-	const settingsQuery = useSettings(activeTab === "backups" && isSuperuser);
+	const imagesQuery = useImagesList(effectiveTab === "storage" && canViewImages);
+	const settingsQuery = useSettings(effectiveTab === "backups" && isSuperuser);
 	const agentPlan = useAgentUpdatePlan(id, canManageSettings && !!id);
 	const triggerBackup = useTriggerBackup();
 
@@ -262,14 +275,24 @@ export default function ServerDetailPage() {
 	const storagePending =
 		(canViewVolumes && Boolean(volumesQuery.isPending)) ||
 		(canViewImages && Boolean(imagesQuery.isPending));
+	const storageActiveCount = (canViewVolumes ? 1 : 0) + (canViewImages ? 1 : 0);
+	const volumesFailed =
+		canViewVolumes && Boolean(volumesQuery.isError) && volumesQuery.data === undefined;
+	const imagesFailed =
+		canViewImages && Boolean(imagesQuery.isError) && imagesQuery.data === undefined;
 	const storageError =
-		(canViewVolumes && Boolean(volumesQuery.isError)) ||
-		(canViewImages && Boolean(imagesQuery.isError));
+		storageActiveCount > 0 &&
+		(!canViewVolumes || volumesFailed) &&
+		(!canViewImages || imagesFailed);
 
 	const backupsPending =
 		canViewBackups && (Boolean(policiesQuery.isPending) || Boolean(backupRecordsQuery.isPending));
 	const backupsError =
-		canViewBackups && (Boolean(policiesQuery.isError) || Boolean(backupRecordsQuery.isError));
+		canViewBackups &&
+		Boolean(policiesQuery.isError) &&
+		policiesQuery.data === undefined &&
+		Boolean(backupRecordsQuery.isError) &&
+		backupRecordsQuery.data === undefined;
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -301,11 +324,12 @@ export default function ServerDetailPage() {
 			<ServerTabs
 				serverID={id ?? ""}
 				viewScope={server?.view_scope}
-				active={activeTab}
+				hostOnly={hostOnly}
+				active={effectiveTab}
 				onChange={setActiveTab}
 			/>
 
-			{activeTab === "overview" && server ? (
+			{effectiveTab === "overview" && server ? (
 				<ServerOverview
 					server={server}
 					metrics={metrics}
@@ -357,7 +381,7 @@ export default function ServerDetailPage() {
 				/>
 			) : null}
 
-			{activeTab === "apps" && showHost ? (
+			{effectiveTab === "apps" && showHost ? (
 				<div className="flex flex-col gap-4">
 					{hostOnly ? <HostNotice /> : null}
 					<HostAppsTable
@@ -382,7 +406,7 @@ export default function ServerDetailPage() {
 				</div>
 			) : null}
 
-			{activeTab === "containers" && showContainers ? (
+			{effectiveTab === "containers" && showContainers ? (
 				<div className="flex flex-col gap-4">
 					{hostOnly ? (
 						<div className="rounded-md border border-dashed p-8 text-center">
@@ -447,7 +471,7 @@ export default function ServerDetailPage() {
 				</div>
 			) : null}
 
-			{activeTab === "processes" && showHost ? (
+			{effectiveTab === "processes" && showHost ? (
 				<div className="flex flex-col gap-4">
 					{processesPending ? (
 						<ProcessesTabState variant="loading" />
@@ -481,7 +505,7 @@ export default function ServerDetailPage() {
 				</div>
 			) : null}
 
-			{activeTab === "network" ? (
+			{effectiveTab === "network" ? (
 				!canViewProxies ? (
 					<NetworkProxyTabState variant="error" permissionDenied />
 				) : networkPending ? (
@@ -506,12 +530,13 @@ export default function ServerDetailPage() {
 				)
 			) : null}
 
-			{activeTab === "storage" ? (
+			{effectiveTab === "storage" ? (
 				storagePending ? (
 					<StorageTabState variant="loading" />
 				) : storageError ? (
 					<StorageTabState
 						variant="error"
+						errorTitle="Couldn't load storage"
 						images={serverImages}
 						errorMessage={
 							(volumesQuery.error as Error | null)?.message ||
@@ -533,7 +558,7 @@ export default function ServerDetailPage() {
 				)
 			) : null}
 
-			{activeTab === "backups" ? (
+			{effectiveTab === "backups" ? (
 				backupsPending ? (
 					<BackupsTabState variant="loading" />
 				) : backupsError ? (

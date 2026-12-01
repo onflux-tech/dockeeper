@@ -78,7 +78,7 @@ function MetricCard({
 							{title}
 						</span>
 					</div>
-					<span className="truncate font-mono text-[11px] leading-[normal] text-subtle">
+					<span className="break-words font-mono text-[11px] leading-[normal] text-subtle">
 						{subtitle}
 					</span>
 				</div>
