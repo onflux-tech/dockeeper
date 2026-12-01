@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
 	ArrowDownToLine,
@@ -82,13 +82,16 @@ export function ImageUpdatesDialog({
 		Record<string, { state: ApplyState; error?: string }>
 	>({});
 	const [historyContainer, setHistoryContainer] = useState<ContainerRecord | null>(null);
+	const prevOpenRef = useRef(false);
 
 	useEffect(() => {
-		if (!open) return;
-		setSelected(new Set(containers.filter((c) => c.update_available).map((c) => c.id)));
-		setCheckResults(null);
-		setApplyPhase("review");
-		setApplyStates({});
+		if (open && !prevOpenRef.current) {
+			setSelected(new Set(containers.filter((c) => c.update_available).map((c) => c.id)));
+			setCheckResults(null);
+			setApplyPhase("review");
+			setApplyStates({});
+		}
+		prevOpenRef.current = open;
 	}, [open, containers]);
 
 	const serverCheckResults = checkResults
@@ -373,11 +376,9 @@ export function UpdateHistoryDialog({
 						<History className="h-4 w-4 text-muted-foreground" />
 						Update history · {containerName}
 					</DialogTitle>
-					{(serverName || containerImage) && (
-						<DialogDescription>
-							{[serverName, containerImage].filter(Boolean).join(" · ")}
-						</DialogDescription>
-					)}
+					<DialogDescription className={!(serverName || containerImage) ? "sr-only" : undefined}>
+						{[serverName, containerImage].filter(Boolean).join(" · ") || "Container update history"}
+					</DialogDescription>
 				</DialogHeader>
 
 				{historyQuery.isLoading ? (

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 	canViewHostApps: true,
 	isSuperuser: false,
 	settingsPending: false,
+	containersError: false,
 	realtimeCalls: [] as Array<{ name: string; debounceMs?: number; enabled?: boolean }>,
 	metricsEnabledCalls: [] as Array<boolean | undefined>,
 	capabilities: [
@@ -94,10 +95,10 @@ vi.mock("@/hooks/use-collection", () => ({
 			};
 		}
 		return {
-			data: { items: [], totalItems: 50, totalPages: 1 },
+			data: mocks.containersError ? undefined : { items: [], totalItems: 50, totalPages: 1 },
 			isLoading: false,
 			isPending: false,
-			isError: false,
+			isError: mocks.containersError,
 			refetch: vi.fn(),
 		};
 	},
@@ -467,5 +468,34 @@ describe("ServerDetailPage", () => {
 
 		expect(screen.queryByText("No backup policies")).toBeNull();
 		expect(screen.queryByText("S3 isn't configured")).toBeNull();
+	});
+
+	it("focuses container search on / shortcut and shows error state in Containers tab", async () => {
+		const user = userEvent.setup();
+		mocks.capabilities = ["servers.view", "containers.view"];
+		mocks.containersError = false;
+		const { rerender } = renderPage("/servers/abc?tab=containers");
+
+		const searchInput = screen.getByPlaceholderText("Filter by name or image");
+		await user.keyboard("/");
+		expect(searchInput).toHaveFocus();
+
+		mocks.containersError = true;
+		rerender(
+			<QueryClientProvider
+				client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+			>
+				<TooltipProvider>
+					<MemoryRouter initialEntries={["/servers/abc?tab=containers"]}>
+						<Routes>
+							<Route path="/servers/:id" element={<ServerDetailPage />} />
+						</Routes>
+					</MemoryRouter>
+				</TooltipProvider>
+			</QueryClientProvider>,
+		);
+
+		expect(screen.getByText("Couldn't load containers")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 	});
 });

@@ -143,6 +143,81 @@ describe("ImageUpdatesDialogs", () => {
 		expect(screen.getByRole("button", { name: "Update 1" })).toBeEnabled();
 	});
 
+	it("preserves applyPhase done when containers prop updates while dialog is open", async () => {
+		const { rerender } = render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Update 1" }));
+		await waitFor(() => expect(screen.getByText("1 of 1 containers updated")).toBeInTheDocument());
+
+		rerender(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={[{ ...containers[0], update_available: false }, containers[1]]}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByText("1 of 1 containers updated")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "View history" })).toBeInTheDocument();
+	});
+
+	it("handles checkUpdates rejection without unhandled error", async () => {
+		mockCheckMutateAsync.mockRejectedValueOnce(new Error("network down"));
+
+		render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={containers}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Check again/i }));
+		await waitFor(() => expect(mockCheckMutateAsync).toHaveBeenCalled());
+		expect(screen.getByText("Image updates on TakeFlow PROD")).toBeInTheDocument();
+	});
+
+	it("renders UpdateHistoryDialog error state with Retry", () => {
+		const refetch = vi.fn();
+		mockUseUpdateHistory.mockReturnValue({
+			data: undefined,
+			isLoading: false,
+			isError: true,
+			refetch,
+		});
+
+		render(
+			<UpdateHistoryDialog
+				open={true}
+				onOpenChange={vi.fn()}
+				containerId="c1"
+				containerName="api-web-2"
+			/>,
+		);
+
+		expect(screen.getByText("Couldn't load update history.")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+		expect(refetch).toHaveBeenCalledTimes(1);
+	});
+
 	it("renders UpdateHistoryDialog with duration and error", () => {
 		render(
 			<UpdateHistoryDialog
