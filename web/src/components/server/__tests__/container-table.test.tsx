@@ -166,10 +166,7 @@ describe("ContainerTable server status", () => {
 			<MemoryRouter>
 				<TooltipProvider>
 					<ContainerTable
-						containers={[
-							containerFixture,
-							{ ...containerFixture, id: "ctr2", name: "worker" },
-						]}
+						containers={[containerFixture, { ...containerFixture, id: "ctr2", name: "worker" }]}
 						isLoading={false}
 						sortKey="name"
 						sortDir="asc"

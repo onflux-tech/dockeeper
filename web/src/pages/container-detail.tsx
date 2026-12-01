@@ -119,11 +119,7 @@ export default function ContainerDetailPage() {
 						)}
 
 						{id && container && (
-							<TagSelector
-								resourceType="container"
-								resourceId={id}
-								resourceName={container.name}
-							/>
+							<TagSelector resourceType="container" resourceId={id} resourceName={container.name} />
 						)}
 
 						{/* Desired State Drift Warning */}

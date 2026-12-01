@@ -75,9 +75,7 @@ export function ImageUpdatesDialog({
 	const applyUpdate = useApplyUpdate();
 
 	const updatable = containers.filter((c) => c.update_available);
-	const [selected, setSelected] = useState<Set<string>>(
-		() => new Set(updatable.map((c) => c.id)),
-	);
+	const [selected, setSelected] = useState<Set<string>>(() => new Set(updatable.map((c) => c.id)));
 	const [checkResults, setCheckResults] = useState<CheckResult[] | null>(null);
 	const [applyPhase, setApplyPhase] = useState<"review" | "applying" | "done">("review");
 	const [applyStates, setApplyStates] = useState<
@@ -220,9 +218,7 @@ export function ImageUpdatesDialog({
 													)}
 												</div>
 											</div>
-											{status.error && (
-												<p className="text-destructive">{status.error}</p>
-											)}
+											{status.error && <p className="text-destructive">{status.error}</p>}
 										</div>
 									);
 								})}

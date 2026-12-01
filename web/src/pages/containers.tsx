@@ -44,7 +44,9 @@ export default function ContainersPage() {
 	);
 
 	const [searchParams, setSearchParams] = useSearchParams();
-	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(null);
+	const [selectedSheetContainer, setSelectedSheetContainer] = useState<ContainerRecord | null>(
+		null,
+	);
 	const tagValue = searchParams.get("tag") ?? "all";
 
 	function setTagFilter(value: string) {

@@ -143,9 +143,7 @@ export function ContainerMetrics({
 				<Card className="p-3">
 					<span className="text-xs text-muted-foreground">CPU avg</span>
 					<div className="mt-1 text-lg font-semibold tabular-nums">{formatPercent(cpuAvg)}</div>
-					<span className="text-[11px] text-muted-foreground">
-						peak {formatPercent(cpuPeak)}
-					</span>
+					<span className="text-[11px] text-muted-foreground">peak {formatPercent(cpuPeak)}</span>
 				</Card>
 				<Card className="p-3">
 					<span className="text-xs text-muted-foreground">Memory</span>
@@ -177,176 +175,176 @@ export function ContainerMetrics({
 				</Card>
 			</div>
 			<div className="grid gap-4 md:grid-cols-2">
-			{/* CPU */}
-			<Card>
-				<CardHeader className="pb-2">
-					<CardTitle className="text-sm">CPU Usage</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<ResponsiveContainer width="100%" height={200}>
-						<AreaChart data={chartData}>
-							<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-							<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
-							<YAxis
-								domain={[0, "auto"]}
-								tick={{ fontSize: 11 }}
-								tickFormatter={formatPercent}
-								className="text-muted-foreground"
-							/>
-							<Tooltip formatter={tooltipPercent} {...tooltipStyle} />
-							<defs>
-								<linearGradient id="fillCpuC" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.cpu} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.cpu} stopOpacity={0} />
-								</linearGradient>
-							</defs>
-							<Area
-								type="monotone"
-								dataKey="cpu_percent"
-								stroke={chartColors.cpu}
-								fill="url(#fillCpuC)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="CPU"
-							/>
-						</AreaChart>
-					</ResponsiveContainer>
-				</CardContent>
-			</Card>
+				{/* CPU */}
+				<Card>
+					<CardHeader className="pb-2">
+						<CardTitle className="text-sm">CPU Usage</CardTitle>
+					</CardHeader>
+					<CardContent>
+						<ResponsiveContainer width="100%" height={200}>
+							<AreaChart data={chartData}>
+								<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+								<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
+								<YAxis
+									domain={[0, "auto"]}
+									tick={{ fontSize: 11 }}
+									tickFormatter={formatPercent}
+									className="text-muted-foreground"
+								/>
+								<Tooltip formatter={tooltipPercent} {...tooltipStyle} />
+								<defs>
+									<linearGradient id="fillCpuC" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.cpu} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.cpu} stopOpacity={0} />
+									</linearGradient>
+								</defs>
+								<Area
+									type="monotone"
+									dataKey="cpu_percent"
+									stroke={chartColors.cpu}
+									fill="url(#fillCpuC)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="CPU"
+								/>
+							</AreaChart>
+						</ResponsiveContainer>
+					</CardContent>
+				</Card>
 
-			{/* Memory */}
-			<Card>
-				<CardHeader className="pb-2">
-					<CardTitle className="text-sm">Memory Usage</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<ResponsiveContainer width="100%" height={200}>
-						<AreaChart data={chartData}>
-							<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-							<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
-							<YAxis
-								tick={{ fontSize: 11 }}
-								tickFormatter={formatBytes}
-								className="text-muted-foreground"
-							/>
-							<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
-							<defs>
-								<linearGradient id="fillMemC" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.mem} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.mem} stopOpacity={0} />
-								</linearGradient>
-							</defs>
-							<Area
-								type="monotone"
-								dataKey="mem_used"
-								stroke={chartColors.mem}
-								fill="url(#fillMemC)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="Memory"
-							/>
-						</AreaChart>
-					</ResponsiveContainer>
-				</CardContent>
-			</Card>
+				{/* Memory */}
+				<Card>
+					<CardHeader className="pb-2">
+						<CardTitle className="text-sm">Memory Usage</CardTitle>
+					</CardHeader>
+					<CardContent>
+						<ResponsiveContainer width="100%" height={200}>
+							<AreaChart data={chartData}>
+								<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+								<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
+								<YAxis
+									tick={{ fontSize: 11 }}
+									tickFormatter={formatBytes}
+									className="text-muted-foreground"
+								/>
+								<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
+								<defs>
+									<linearGradient id="fillMemC" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.mem} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.mem} stopOpacity={0} />
+									</linearGradient>
+								</defs>
+								<Area
+									type="monotone"
+									dataKey="mem_used"
+									stroke={chartColors.mem}
+									fill="url(#fillMemC)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="Memory"
+								/>
+							</AreaChart>
+						</ResponsiveContainer>
+					</CardContent>
+				</Card>
 
-			{/* Block I/O */}
-			<Card>
-				<CardHeader className="pb-2">
-					<CardTitle className="text-sm">Block I/O</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<ResponsiveContainer width="100%" height={200}>
-						<AreaChart data={chartData}>
-							<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-							<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
-							<YAxis
-								tick={{ fontSize: 11 }}
-								tickFormatter={formatBytes}
-								className="text-muted-foreground"
-							/>
-							<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
-							<defs>
-								<linearGradient id="fillBlockRead" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.blockRead} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.blockRead} stopOpacity={0} />
-								</linearGradient>
-								<linearGradient id="fillBlockWrite" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.blockWrite} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.blockWrite} stopOpacity={0} />
-								</linearGradient>
-							</defs>
-							<Area
-								type="monotone"
-								dataKey="block_read"
-								stroke={chartColors.blockRead}
-								fill="url(#fillBlockRead)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="Read"
-							/>
-							<Area
-								type="monotone"
-								dataKey="block_write"
-								stroke={chartColors.blockWrite}
-								fill="url(#fillBlockWrite)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="Write"
-							/>
-						</AreaChart>
-					</ResponsiveContainer>
-				</CardContent>
-			</Card>
+				{/* Block I/O */}
+				<Card>
+					<CardHeader className="pb-2">
+						<CardTitle className="text-sm">Block I/O</CardTitle>
+					</CardHeader>
+					<CardContent>
+						<ResponsiveContainer width="100%" height={200}>
+							<AreaChart data={chartData}>
+								<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+								<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
+								<YAxis
+									tick={{ fontSize: 11 }}
+									tickFormatter={formatBytes}
+									className="text-muted-foreground"
+								/>
+								<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
+								<defs>
+									<linearGradient id="fillBlockRead" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.blockRead} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.blockRead} stopOpacity={0} />
+									</linearGradient>
+									<linearGradient id="fillBlockWrite" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.blockWrite} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.blockWrite} stopOpacity={0} />
+									</linearGradient>
+								</defs>
+								<Area
+									type="monotone"
+									dataKey="block_read"
+									stroke={chartColors.blockRead}
+									fill="url(#fillBlockRead)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="Read"
+								/>
+								<Area
+									type="monotone"
+									dataKey="block_write"
+									stroke={chartColors.blockWrite}
+									fill="url(#fillBlockWrite)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="Write"
+								/>
+							</AreaChart>
+						</ResponsiveContainer>
+					</CardContent>
+				</Card>
 
-			{/* Network I/O */}
-			<Card>
-				<CardHeader className="pb-2">
-					<CardTitle className="text-sm">Network I/O</CardTitle>
-				</CardHeader>
-				<CardContent>
-					<ResponsiveContainer width="100%" height={200}>
-						<AreaChart data={chartData}>
-							<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-							<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
-							<YAxis
-								tick={{ fontSize: 11 }}
-								tickFormatter={formatBytes}
-								className="text-muted-foreground"
-							/>
-							<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
-							<defs>
-								<linearGradient id="fillNetRxC" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.netRx} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.netRx} stopOpacity={0} />
-								</linearGradient>
-								<linearGradient id="fillNetTxC" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="0%" stopColor={chartColors.netTx} stopOpacity={0.3} />
-									<stop offset="100%" stopColor={chartColors.netTx} stopOpacity={0} />
-								</linearGradient>
-							</defs>
-							<Area
-								type="monotone"
-								dataKey="net_rx"
-								stroke={chartColors.netRx}
-								fill="url(#fillNetRxC)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="RX"
-							/>
-							<Area
-								type="monotone"
-								dataKey="net_tx"
-								stroke={chartColors.netTx}
-								fill="url(#fillNetTxC)"
-								strokeWidth={1.5}
-								isAnimationActive={false}
-								name="TX"
-							/>
-						</AreaChart>
-					</ResponsiveContainer>
-				</CardContent>
-			</Card>
+				{/* Network I/O */}
+				<Card>
+					<CardHeader className="pb-2">
+						<CardTitle className="text-sm">Network I/O</CardTitle>
+					</CardHeader>
+					<CardContent>
+						<ResponsiveContainer width="100%" height={200}>
+							<AreaChart data={chartData}>
+								<CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+								<XAxis dataKey="time" tick={{ fontSize: 11 }} className="text-muted-foreground" />
+								<YAxis
+									tick={{ fontSize: 11 }}
+									tickFormatter={formatBytes}
+									className="text-muted-foreground"
+								/>
+								<Tooltip formatter={tooltipBytes} {...tooltipStyle} />
+								<defs>
+									<linearGradient id="fillNetRxC" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.netRx} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.netRx} stopOpacity={0} />
+									</linearGradient>
+									<linearGradient id="fillNetTxC" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0%" stopColor={chartColors.netTx} stopOpacity={0.3} />
+										<stop offset="100%" stopColor={chartColors.netTx} stopOpacity={0} />
+									</linearGradient>
+								</defs>
+								<Area
+									type="monotone"
+									dataKey="net_rx"
+									stroke={chartColors.netRx}
+									fill="url(#fillNetRxC)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="RX"
+								/>
+								<Area
+									type="monotone"
+									dataKey="net_tx"
+									stroke={chartColors.netTx}
+									fill="url(#fillNetTxC)"
+									strokeWidth={1.5}
+									isAnimationActive={false}
+									name="TX"
+								/>
+							</AreaChart>
+						</ResponsiveContainer>
+					</CardContent>
+				</Card>
 			</div>
 		</div>
 	);

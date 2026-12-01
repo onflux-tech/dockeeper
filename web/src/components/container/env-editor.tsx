@@ -292,11 +292,7 @@ export function EnvEditor({ container, isLoading, readOnly = false }: EnvEditorP
 								className="h-8 w-44 pl-7 text-xs"
 							/>
 						</div>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => setShowAllValues((prev) => !prev)}
-						>
+						<Button variant="outline" size="sm" onClick={() => setShowAllValues((prev) => !prev)}>
 							{showAllValues ? (
 								<>
 									<EyeOff className="mr-1.5 h-3.5 w-3.5" />

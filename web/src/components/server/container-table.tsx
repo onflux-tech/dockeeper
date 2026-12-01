@@ -339,10 +339,7 @@ export function ContainerTable({
 				}}
 			>
 				<TableCell>
-					<Checkbox
-						checked={selected.has(c.id)}
-						onCheckedChange={() => toggleOne(c.id)}
-					/>
+					<Checkbox checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} />
 				</TableCell>
 				<TableCell>
 					<div className="flex flex-wrap items-center gap-1.5">
@@ -360,7 +357,10 @@ export function ContainerTable({
 							{c.name}
 						</Link>
 						{c.update_available && (
-							<Badge variant="outline" className="shrink-0 gap-1 border-warning text-[10px] text-warning">
+							<Badge
+								variant="outline"
+								className="shrink-0 gap-1 border-warning text-[10px] text-warning"
+							>
 								<ArrowUpCircle className="h-2.5 w-2.5" />
 								update available
 							</Badge>

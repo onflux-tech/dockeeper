@@ -177,7 +177,12 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 				<CardTitle className="text-sm">Resource Limits</CardTitle>
 				<div className="flex items-center gap-2">
 					{dirty && (
-						<Button size="sm" variant="outline" onClick={handleDiscard} disabled={saving || readOnly}>
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={handleDiscard}
+							disabled={saving || readOnly}
+						>
 							Discard
 						</Button>
 					)}
