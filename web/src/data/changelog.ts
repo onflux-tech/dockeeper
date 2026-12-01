@@ -67,6 +67,30 @@ export const changelog: ChangelogEntry[] = [
 				description:
 					"Counted every collection in the server cascade preview, including host apps, proxies, health checks and host app backups and alerts, and deleted host app alert rules and notification logs explicitly.",
 			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt the server detail page with a server switcher and pins, resource and server action menus, overview charts, workloads, attention and schedule panels, and tab states.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Added agent update confirmation with source and target versions, live byte progress and failure feedback, plus fleet agent version updates in Settings.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Reported the agent binary total size on the agent update progress event stream.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"Disabled container table actions with an offline tooltip when the host is disconnected and aligned PageHeader search spacing with the prototype.",
+			},
 		],
 	},
 	{
