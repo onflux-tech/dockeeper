@@ -15,9 +15,9 @@ import { HostNotice } from "@/components/server/host-notice";
 import { HostProcessesTable } from "@/components/server/host-processes-table";
 import { ServerHeader } from "@/components/server/server-header";
 import { ServerOverview } from "@/components/server/server-overview";
+import { NetworkProxyTab } from "@/components/server/network-proxy-tab";
 import {
 	BackupsTabState,
-	NetworkProxyTabState,
 	ProcessesTabState,
 	ServerOfflineBanner,
 	StorageTabState,
@@ -65,6 +65,20 @@ import { getVisibleServerTabs } from "@/lib/server-tabs";
 import type { ContainerRecord, HostAppRecord, VolumeRecord } from "@/types/pocketbase";
 
 const EMPTY_LIST: never[] = [];
+
+interface QueryProgress {
+	isPending?: boolean;
+	isFetched?: boolean;
+	isError?: boolean;
+}
+
+function isFirstLoad(query: QueryProgress): boolean {
+	return Boolean(query.isPending) && !query.isFetched;
+}
+
+function hasFailed(query: QueryProgress): boolean {
+	return Boolean(query.isError) || (Boolean(query.isPending) && Boolean(query.isFetched));
+}
 
 export default function ServerDetailPage() {
 	const { id } = useParams();
@@ -200,13 +214,15 @@ export default function ServerDetailPage() {
 	const blackoutsQuery = useBlackoutWindows(canViewAlerts && !!id, 60_000);
 	const proxyInstancesQuery = useProxyInstances({
 		server: id,
-		perPage: 50,
+		perPage: 100,
 		enabled: effectiveTab === "network" && canViewProxies && !!id,
+		refetchInterval: 60_000,
 	});
 	const proxyRoutesQuery = useProxyRoutes({
 		server: id,
-		perPage: 50,
+		perPage: 100,
 		enabled: effectiveTab === "network" && canViewProxies && !!id,
+		refetchInterval: 60_000,
 	});
 	const volumesQuery = useCollection("volumes", {
 		perPage: 200,
@@ -399,10 +415,32 @@ export default function ServerDetailPage() {
 	const processesError = Boolean(hostProcessesQuery.isError) && hostProcesses.length === 0;
 
 	const networkPending =
-		canViewProxies &&
-		(Boolean(proxyInstancesQuery.isPending) || Boolean(proxyRoutesQuery.isPending));
-	const networkError =
-		canViewProxies && Boolean(proxyInstancesQuery.isError) && Boolean(proxyRoutesQuery.isError);
+		canViewProxies && (isFirstLoad(proxyInstancesQuery) || isFirstLoad(proxyRoutesQuery));
+	const instancesFailed = canViewProxies && hasFailed(proxyInstancesQuery);
+	const routesFailed = canViewProxies && hasFailed(proxyRoutesQuery);
+	const proxyInstances = proxyInstancesQuery.data?.items ?? EMPTY_LIST;
+	const proxyRoutes = proxyRoutesQuery.data?.items ?? EMPTY_LIST;
+	const networkKnown = useMemo(
+		() => ({
+			containers:
+				showContainers &&
+				overviewContainersQuery.data !== undefined &&
+				(overviewContainersQuery.data.totalItems ?? 0) <= overviewContainers.length,
+			hostApps: showHost && hostAppsQuery.hasData && hostAppsQuery.totalItems <= hostApps.length,
+			checks: canViewHealth && healthQuery.data !== undefined,
+		}),
+		[
+			showContainers,
+			overviewContainersQuery.data,
+			overviewContainers.length,
+			showHost,
+			hostAppsQuery.hasData,
+			hostAppsQuery.totalItems,
+			hostApps.length,
+			canViewHealth,
+			healthQuery.data,
+		],
+	);
 
 	const storagePending =
 		(canViewVolumes && Boolean(volumesQuery.isPending)) ||
@@ -778,27 +816,27 @@ export default function ServerDetailPage() {
 				</div>
 			) : null}
 
-			{effectiveTab === "network" ? (
-				networkPending ? (
-					<NetworkProxyTabState variant="loading" />
-				) : networkError ? (
-					<NetworkProxyTabState
-						variant="error"
-						onRetry={() => {
-							void proxyInstancesQuery.refetch();
-							void proxyRoutesQuery.refetch();
-						}}
-					/>
-				) : isOffline ? (
-					<NetworkProxyTabState
-						variant="offline"
-						server={server}
-						routes={proxyRoutesQuery.data?.items ?? []}
-						totalRoutes={proxyRoutesQuery.data?.totalItems ?? 0}
-					/>
-				) : (
-					<NetworkProxyTabState variant="empty" />
-				)
+			{effectiveTab === "network" && id ? (
+				<NetworkProxyTab
+					key={id}
+					server={server}
+					serverId={id}
+					pending={networkPending}
+					isOffline={isOffline}
+					instances={proxyInstances}
+					instancesFailed={instancesFailed}
+					routes={proxyRoutes}
+					totalRoutes={proxyRoutesQuery.data?.totalItems ?? 0}
+					routesFailed={routesFailed}
+					containers={overviewContainers}
+					hostApps={hostApps}
+					checks={healthChecks}
+					known={networkKnown}
+					onRetry={() => {
+						void proxyInstancesQuery.refetch();
+						void proxyRoutesQuery.refetch();
+					}}
+				/>
 			) : null}
 
 			{effectiveTab === "storage" ? (

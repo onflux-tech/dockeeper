@@ -39,6 +39,8 @@ export function useHostApps(serverID: string | undefined, enabled = true) {
 	});
 	return {
 		data: query.data?.items ?? ([] as HostAppRecord[]),
+		totalItems: query.data?.totalItems ?? 0,
+		hasData: query.data !== undefined,
 		isLoading: query.isLoading,
 		isPending: query.isPending,
 		isError: query.isError,

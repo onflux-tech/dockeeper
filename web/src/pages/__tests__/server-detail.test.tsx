@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const mocks = vi.hoisted(() => ({
@@ -53,8 +53,21 @@ const mocks = vi.hoisted(() => ({
 	volumesUndefined: false,
 	imagesError: false,
 	imagesUndefined: false,
-	hostApps: [] as { id: string; name: string; source: string; status: string }[],
+	hostApps: [] as { id: string; name: string; source: string; status: string; ports?: number[] }[],
+	hostAppsHasData: true,
+	hostAppsTotal: undefined as number | undefined,
 	hostProcesses: [] as { id: string; pid: number; name: string }[],
+	containersItems: [] as { id: string; name: string; status: string; server: string }[],
+	containersTotal: 50,
+	proxyInstances: { items: [], totalItems: 0 } as { items: unknown[]; totalItems: number },
+	proxyRoutes: { items: [], totalItems: 23 } as { items: unknown[]; totalItems: number },
+	proxyInstancesError: false,
+	proxyRoutesError: false,
+	proxyRoutesRefetching: false,
+	proxyRoutesLoading: false,
+	proxyCalls: [] as Array<Record<string, unknown>>,
+	proxyRefetch: vi.fn(),
+	healthChecks: [] as unknown[] | undefined,
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
@@ -95,7 +108,9 @@ vi.mock("@/hooks/use-collection", () => ({
 			};
 		}
 		return {
-			data: mocks.containersError ? undefined : { items: [], totalItems: 50, totalPages: 1 },
+			data: mocks.containersError
+				? undefined
+				: { items: mocks.containersItems, totalItems: mocks.containersTotal, totalPages: 1 },
 			isLoading: false,
 			isPending: false,
 			isError: mocks.containersError,
@@ -126,6 +141,8 @@ vi.mock("@/hooks/use-server-metrics", () => ({
 vi.mock("@/hooks/use-host-inventory", () => ({
 	useHostApps: () => ({
 		data: mocks.hostApps,
+		totalItems: mocks.hostAppsTotal ?? mocks.hostApps.length,
+		hasData: mocks.hostAppsHasData,
 		isLoading: false,
 		isPending: false,
 		isError: false,
@@ -151,7 +168,12 @@ vi.mock("@/hooks/use-alerts", () => ({
 }));
 
 vi.mock("@/hooks/use-health-checks", () => ({
-	useHealthChecks: () => ({ data: [], isPending: false, isError: false, refetch: vi.fn() }),
+	useHealthChecks: () => ({
+		data: mocks.healthChecks,
+		isPending: false,
+		isError: false,
+		refetch: vi.fn(),
+	}),
 }));
 
 vi.mock("@/hooks/use-backups", () => ({
@@ -171,18 +193,50 @@ vi.mock("@/hooks/use-backups", () => ({
 }));
 
 vi.mock("@/hooks/use-proxies", () => ({
-	useProxyInstances: () => ({
-		data: { items: [], totalItems: 0 },
-		isPending: false,
-		isError: false,
-		refetch: vi.fn(),
-	}),
-	useProxyRoutes: () => ({
-		data: { items: [], totalItems: 23 },
-		isPending: false,
-		isError: false,
-		refetch: vi.fn(),
-	}),
+	useProxyInstances: (options: Record<string, unknown>) => {
+		mocks.proxyCalls.push({ kind: "instances", ...options });
+		return {
+			data: mocks.proxyInstancesError ? undefined : mocks.proxyInstances,
+			isPending: false,
+			isError: mocks.proxyInstancesError,
+			refetch: mocks.proxyRefetch,
+		};
+	},
+	useProxyRoutes: (options: Record<string, unknown>) => {
+		mocks.proxyCalls.push({ kind: "routes", ...options });
+		if (mocks.proxyRoutesLoading) {
+			return {
+				data: undefined,
+				isPending: true,
+				isFetched: false,
+				isError: false,
+				refetch: mocks.proxyRefetch,
+			};
+		}
+		if (mocks.proxyRoutesRefetching) {
+			return {
+				data: undefined,
+				isPending: true,
+				isFetched: true,
+				isError: false,
+				refetch: mocks.proxyRefetch,
+			};
+		}
+		return {
+			data: mocks.proxyRoutesError ? undefined : mocks.proxyRoutes,
+			isPending: false,
+			isError: mocks.proxyRoutesError,
+			refetch: mocks.proxyRefetch,
+		};
+	},
+}));
+
+vi.mock("@/hooks/use-connectivity-history", () => ({
+	useConnectivityHistory: () => ({ data: [], isError: false, isPending: false }),
+}));
+
+vi.mock("@/components/health-checks/health-check-dialog", () => ({
+	HealthCheckDialog: () => null,
 }));
 
 vi.mock("@/hooks/use-images", () => ({
@@ -242,7 +296,16 @@ vi.mock("@/components/server/host-notice", () => ({ HostNotice: () => null }));
 
 import ServerDetailPage from "../server-detail";
 
-function renderPage(initialEntry = "/servers/abc") {
+function JumpToServer({ to }: { to: string }) {
+	const navigate = useNavigate();
+	return (
+		<button type="button" onClick={() => navigate(to)}>
+			jump to another server
+		</button>
+	);
+}
+
+function renderPage(initialEntry = "/servers/abc", jumpTo?: string) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -250,6 +313,7 @@ function renderPage(initialEntry = "/servers/abc") {
 		<QueryClientProvider client={queryClient}>
 			<TooltipProvider>
 				<MemoryRouter initialEntries={[initialEntry]}>
+					{jumpTo ? <JumpToServer to={jumpTo} /> : null}
 					<Routes>
 						<Route path="/servers/:id" element={<ServerDetailPage />} />
 					</Routes>
@@ -287,7 +351,21 @@ describe("ServerDetailPage", () => {
 			agent_runtime: "host",
 		};
 		mocks.hostApps = [];
+		mocks.hostAppsHasData = true;
+		mocks.hostAppsTotal = undefined;
 		mocks.hostProcesses = [];
+		mocks.containersError = false;
+		mocks.containersItems = [];
+		mocks.containersTotal = 50;
+		mocks.proxyInstances = { items: [], totalItems: 0 };
+		mocks.proxyRoutes = { items: [], totalItems: 23 };
+		mocks.proxyInstancesError = false;
+		mocks.proxyRoutesError = false;
+		mocks.proxyRoutesRefetching = false;
+		mocks.proxyRoutesLoading = false;
+		mocks.proxyCalls = [];
+		mocks.proxyRefetch = vi.fn();
+		mocks.healthChecks = [];
 		mocks.backupPolicies = [];
 		mocks.backupPoliciesError = false;
 		mocks.backupPoliciesUndefined = false;
@@ -511,5 +589,219 @@ describe("ServerDetailPage", () => {
 
 		expect(screen.getByText("Couldn't load containers")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+	});
+	describe("network and proxy tab", () => {
+		const instance = {
+			id: "i1",
+			server: "abc",
+			kind: "nginx",
+			source: "systemd",
+			app: "nginx.service",
+			version: "",
+			config_path: "/etc/nginx/nginx.conf",
+			admin_url: "",
+			status: "healthy",
+			app_state: "running",
+			last_seen: new Date().toISOString(),
+			routes_count: 1,
+		};
+		const route = {
+			id: "r1",
+			instance: "i1",
+			server: "abc",
+			name: "shop",
+			hosts: ["shop.example.test"],
+			paths: ["/"],
+			upstreams: ["web-1:80"],
+			tls: true,
+			middlewares: [],
+			status: "healthy",
+			provider: "nginx",
+		};
+		const container = {
+			id: "c1",
+			server: "abc",
+			name: "web-1",
+			status: "running",
+			ports: null,
+			networks: null,
+			compose_service: "",
+		};
+
+		function withRoutes() {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutes = { items: [route], totalItems: 1 };
+			mocks.containersItems = [container];
+			mocks.containersTotal = 1;
+		}
+
+		it("renders the strip, the panel and the resolved upstream for a server with routes", () => {
+			withRoutes();
+			mocks.capabilities = [...mocks.capabilities, "health.view", "health.manage"];
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByRole("region", { name: "Connectivity" })).toBeInTheDocument();
+			const table = screen.getByRole("table", { name: "Proxy routes" });
+			expect(within(table).getByText("web-1")).not.toHaveClass("font-mono");
+			expect(within(table).getByRole("button", { name: "Add check" })).toBeInTheDocument();
+		});
+
+		it("loads up to one hundred routes and instances and refreshes every minute", () => {
+			withRoutes();
+			renderPage("/servers/abc?tab=network");
+
+			const calls = mocks.proxyCalls.filter((call) => call.perPage === 100);
+			expect(new Set(calls.map((call) => call.kind))).toEqual(new Set(["instances", "routes"]));
+			for (const call of calls) {
+				expect(call).toMatchObject({ server: "abc", perPage: 100, refetchInterval: 60_000 });
+			}
+		});
+
+		it("stays on the empty state, with the strip, when the server counts routes it did not return", () => {
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByText("No proxy detected")).toBeInTheDocument();
+			expect(screen.getByRole("region", { name: "Connectivity" })).toBeInTheDocument();
+		});
+
+		it("shows the error state with the strip and retries both queries", async () => {
+			const user = userEvent.setup();
+			mocks.proxyInstancesError = true;
+			mocks.proxyRoutesError = true;
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByText("Couldn't load proxy routes")).toBeInTheDocument();
+			expect(screen.getByRole("region", { name: "Connectivity" })).toBeInTheDocument();
+			await user.click(screen.getByRole("button", { name: "Retry" }));
+			expect(mocks.proxyRefetch).toHaveBeenCalledTimes(2);
+		});
+
+		it("keeps the panel and warns when only the instances failed", () => {
+			withRoutes();
+			mocks.proxyInstancesError = true;
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByText("Some proxy data couldn't be loaded")).toBeInTheDocument();
+			const row = within(screen.getByRole("table", { name: "Proxy routes" })).getAllByRole(
+				"row",
+			)[1];
+			expect(within(row as HTMLElement).getByText("Unknown")).toBeInTheDocument();
+		});
+
+		it("keeps the tab on screen while a failed query without data is fetched again", () => {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutesRefetching = true;
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByRole("region", { name: "Connectivity" })).toBeInTheDocument();
+			expect(screen.getByText("Some proxy data couldn't be loaded")).toBeInTheDocument();
+			expect(screen.getByText("Couldn't load the routes of these proxies")).toBeInTheDocument();
+		});
+
+		it("waits for the first load before saying there is no proxy", () => {
+			mocks.proxyRoutesLoading = true;
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.queryByText("No proxy detected")).not.toBeInTheDocument();
+			expect(screen.queryByRole("region", { name: "Connectivity" })).not.toBeInTheDocument();
+		});
+
+		it("starts the tab afresh on another server", async () => {
+			const user = userEvent.setup();
+			withRoutes();
+			renderPage("/servers/abc?tab=network", "/servers/def?tab=network");
+			const filter = () => screen.getByRole("textbox", { name: "Filter by host or upstream" });
+
+			await user.type(filter(), "shop");
+			await user.click(screen.getByRole("button", { name: "jump to another server" }));
+
+			expect(filter()).toHaveValue("");
+		});
+
+		it("shows the offline state with the last known route status", () => {
+			withRoutes();
+			mocks.status = "offline";
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.queryByRole("region", { name: "Connectivity" })).not.toBeInTheDocument();
+			expect(screen.getByText("Active")).toBeInTheDocument();
+		});
+
+		it("does not resolve upstreams against a truncated list of containers", () => {
+			withRoutes();
+			mocks.containersTotal = 600;
+			renderPage("/servers/abc?tab=network");
+
+			expect(within(screen.getByRole("table")).getByText("web-1:80")).toHaveClass("font-mono");
+		});
+
+		it("does not resolve host apps when the inventory could not be read", () => {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutes = {
+				items: [{ ...route, upstreams: ["127.0.0.1:8081"] }],
+				totalItems: 1,
+			};
+			mocks.hostApps = [
+				{ id: "h1", name: "api.service", source: "systemd", status: "running", ports: [8081] },
+			];
+			mocks.hostAppsHasData = false;
+			renderPage("/servers/abc?tab=network");
+
+			expect(within(screen.getByRole("table")).getByText("127.0.0.1:8081")).toHaveClass(
+				"font-mono",
+			);
+		});
+
+		it("does not resolve host apps from a truncated inventory", () => {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutes = {
+				items: [{ ...route, upstreams: ["127.0.0.1:8081"] }],
+				totalItems: 1,
+			};
+			mocks.hostApps = [
+				{ id: "h1", name: "api.service", source: "systemd", status: "running", ports: [8081] },
+			];
+			mocks.hostAppsTotal = 300;
+			renderPage("/servers/abc?tab=network");
+
+			expect(within(screen.getByRole("table")).getByText("127.0.0.1:8081")).toHaveClass(
+				"font-mono",
+			);
+		});
+
+		it("keeps the instances and explains the missing routes when only the routes failed", () => {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutesError = true;
+			renderPage("/servers/abc?tab=network");
+
+			expect(screen.getByText("Some proxy data couldn't be loaded")).toBeInTheDocument();
+			expect(screen.getByText("Couldn't load the routes of these proxies")).toBeInTheDocument();
+		});
+
+		it("resolves host apps once the inventory is known", () => {
+			mocks.proxyInstances = { items: [instance], totalItems: 1 };
+			mocks.proxyRoutes = {
+				items: [{ ...route, upstreams: ["127.0.0.1:8081"] }],
+				totalItems: 1,
+			};
+			mocks.hostApps = [
+				{ id: "h1", name: "api.service", source: "systemd", status: "running", ports: [8081] },
+			];
+			renderPage("/servers/abc?tab=network");
+
+			expect(within(screen.getByRole("table")).getByText("api")).toBeInTheDocument();
+			expect(within(screen.getByRole("table")).getByText(":8081")).toHaveClass("font-mono");
+		});
+
+		it("shows no check state without the health checks", () => {
+			withRoutes();
+			mocks.healthChecks = undefined;
+			mocks.capabilities = [...mocks.capabilities, "health.view", "health.manage"];
+			renderPage("/servers/abc?tab=network");
+
+			const table = screen.getByRole("table", { name: "Proxy routes" });
+			expect(within(table).queryByRole("button", { name: "Add check" })).not.toBeInTheDocument();
+			expect(within(table).getByTitle("Health checks unavailable")).toBeInTheDocument();
+		});
 	});
 });
