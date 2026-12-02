@@ -5,6 +5,7 @@ export interface AdminData {
 	updated: string;
 	is_superuser: boolean;
 	capabilities: string[];
+	groups?: string[];
 }
 
 export interface AuthResponse {

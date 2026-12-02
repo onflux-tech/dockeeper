@@ -172,7 +172,7 @@ function SidebarFooter({
 	const { admin, logout } = useAuthStore();
 	const navigate = useNavigate();
 	const initials = admin?.email ? admin.email.substring(0, 2).toUpperCase() : "DK";
-	const role = admin?.is_superuser ? "Administrator" : "Member";
+	const role = admin?.groups?.[0] ?? (admin?.is_superuser ? "Administrator" : "Member");
 
 	return (
 		<div className={cn("mt-auto flex flex-col gap-1", collapsed && "items-center")}>
@@ -219,7 +219,7 @@ function SidebarFooter({
 									<span className="block truncate text-[13px] font-medium text-foreground">
 										{admin?.email}
 									</span>
-									<span className="block text-[11px] text-subtle">{role}</span>
+									<span className="block truncate text-[11px] text-subtle">{role}</span>
 								</span>
 								<ChevronsUpDown className="size-3.5 text-subtle" />
 							</>
