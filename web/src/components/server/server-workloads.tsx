@@ -215,7 +215,10 @@ export function ServerWorkloads({
 														{row.name}
 													</span>
 												)}
-												<span className="truncate font-mono text-[11px] leading-[normal] text-subtle">
+												<span
+													className="line-clamp-1 font-mono break-all text-[11px] leading-[normal] text-subtle"
+													title={row.sub}
+												>
 													{row.sub}
 												</span>
 											</div>

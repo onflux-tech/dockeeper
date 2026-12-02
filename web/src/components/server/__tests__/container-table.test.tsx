@@ -109,6 +109,17 @@ function renderTable(
 	);
 }
 
+describe("ContainerTable image column", () => {
+	it("lets the image shrink to the column and keeps the full reference on hover", () => {
+		renderTable();
+
+		const image = screen.getByTitle("ghcr.io/app/api:2.8.1");
+		expect(image).toHaveClass("line-clamp-1", "break-all", "whitespace-normal", "min-w-36");
+		expect(image).toHaveTextContent("ghcr.io/app/api:2.8.1");
+		expect(image.closest("td")?.className).not.toMatch(/(?:^|\s)(?:w-|max-w-)/);
+	});
+});
+
 describe("ContainerTable server status", () => {
 	it("disables the row actions and explains why when the server is offline", async () => {
 		const user = userEvent.setup();

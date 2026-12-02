@@ -380,6 +380,15 @@ describe("ServerOverview", () => {
 		expect(bars[0]).not.toHaveAttribute("data-active");
 	});
 
+	it("lets a long image reference shrink without resizing the workload columns", () => {
+		const image = `pgvector/pgvector:0.8.5-pg15-trixie@sha256:${"a1".repeat(32)}`;
+		renderOverview({ containers: [{ ...sampleContainer, image }] });
+
+		const sub = screen.getByTitle(`${image} · data`);
+		expect(sub).toHaveClass("line-clamp-1", "break-all");
+		expect(sub.closest("td")?.className).not.toMatch(/(?:^|\s)(?:w-|max-w-)/);
+	});
+
 	it("renders interactive row hover classes and subtle action icons on top workloads", () => {
 		const { container } = renderOverview();
 
