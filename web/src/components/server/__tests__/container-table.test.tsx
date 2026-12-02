@@ -172,6 +172,7 @@ describe("ContainerTable server status", () => {
 						sortDir="asc"
 						onSortChange={vi.fn()}
 						serverStatus={{ srv1: "online" }}
+						serverNames={{ srv1: "FERNANDES" }}
 						groupByStack
 					/>
 				</TooltipProvider>
@@ -194,5 +195,27 @@ describe("ContainerTable server status", () => {
 
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1", "ctr2"]);
+		expect(mocks.cascadeDialogProps?.items).toEqual([
+			expect.objectContaining({ id: "ctr1", serverName: "FERNANDES" }),
+			expect.objectContaining({ id: "ctr2", name: "worker", serverName: "FERNANDES" }),
+		]);
+	});
+
+	it("passes the server name and status of a single container to the remove dialog", async () => {
+		const user = userEvent.setup();
+		renderTable({ srv1: "online" }, false, { srv1: "FERNANDES" });
+
+		await user.click(screen.getByRole("button", { name: "Actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /Remove/ }));
+
+		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1"]);
+		expect(mocks.cascadeDialogProps?.serverName).toBe("FERNANDES");
+		expect(mocks.cascadeDialogProps?.items).toEqual([
+			expect.objectContaining({
+				id: "ctr1",
+				serverName: "FERNANDES",
+				status: containerFixture.status,
+			}),
+		]);
 	});
 });

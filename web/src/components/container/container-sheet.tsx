@@ -543,6 +543,7 @@ export function ContainerSheet({
 						entityType="container"
 						entityId={activeContainer.id}
 						entityName={activeContainer.name}
+						serverName={serverName}
 						onConfirm={(cascadeOptions: ContainerCascadeOptions) => {
 							removeCascade.mutate({ containerId: activeContainer.id, cascadeOptions });
 							setRemoveOpen(false);

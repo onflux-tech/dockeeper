@@ -696,6 +696,7 @@ export default function ServerDetailPage() {
 										sortDir={containerSortDir}
 										onSortChange={handleContainerSort}
 										serverStatus={server ? { [server.id]: server.status } : undefined}
+										serverNames={server ? { [server.id]: server.name } : undefined}
 										healthChecks={canViewHealth ? healthChecks : undefined}
 										groupByStack={groupByStack}
 										onSelectContainer={setSelectedSheetContainer}
