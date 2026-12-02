@@ -368,13 +368,16 @@ export interface ProxyInstanceRecord extends BaseRecord {
 
 export interface ProxyRouteRecord extends BaseRecord {
 	instance: string;
+	instance_kind?: string;
+	instance_source?: string;
+	instance_app?: string;
 	server: string;
 	name: string;
-	hosts: string[];
-	paths: string[];
-	upstreams: string[];
+	hosts: string[] | null;
+	paths: string[] | null;
+	upstreams: string[] | null;
 	tls: boolean;
-	middlewares: string[];
+	middlewares: string[] | null;
 	status: "healthy" | "degraded" | "unknown";
 	provider: string;
 }
