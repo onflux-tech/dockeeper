@@ -64,7 +64,7 @@ const HOSTNAME =
 	/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
 function parseToken(token: string): ParsedUpstream {
-	if (/^unix:/i.test(token) || token.includes("$")) {
+	if (/^unix:|^[\w-]+@internal$/i.test(token) || token.includes("$")) {
 		return { raw: token, host: "", port: null, resolvable: false };
 	}
 
