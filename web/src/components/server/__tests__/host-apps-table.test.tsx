@@ -96,6 +96,8 @@ const healthCheck: HealthCheckRecord = {
 	consecutive_successes: 1,
 	last_check_at: "",
 	next_check_at: "",
+	last_success_ms: 0,
+	last_status_code: 0,
 };
 
 function renderTable(ui: React.ReactElement) {

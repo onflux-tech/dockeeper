@@ -186,6 +186,8 @@ const healthChecks: HealthCheckRecord[] = [
 		consecutive_successes: 3,
 		last_check_at: "2026-12-01T16:44:30Z",
 		next_check_at: "2026-12-01T16:45:00Z",
+		last_success_ms: 0,
+		last_status_code: 0,
 	},
 ];
 
