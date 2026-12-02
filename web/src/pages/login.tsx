@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Navigate } from "react-router";
-import { Loader2 } from "lucide-react";
+import { Link, Navigate } from "react-router";
+import { BookOpen, CircleAlert, Info, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuthStore } from "@/stores/auth-store";
-import { ApiRequestError, authApi } from "@/lib/api";
+import { PasswordInput } from "@/components/ui/password-input";
 import { DockeeperLogo } from "@/components/dockeeper-logo";
+import { useHealth } from "@/hooks/use-settings";
+import { ApiRequestError, authApi } from "@/lib/api";
+import { useAuthStore } from "@/stores/auth-store";
 
 const loginSchema = z.object({
 	email: z.email("Enter a valid email address"),
@@ -18,10 +19,45 @@ const loginSchema = z.object({
 
 type LoginForm = z.infer<typeof loginSchema>;
 
+const MIN_NEW_PASSWORD = 8;
+
+const fieldClassName =
+	"h-10 rounded-lg bg-background px-3 text-sm focus-visible:ring-0 focus-visible:aria-invalid:border-destructive";
+
+interface LoginFailure {
+	message: string;
+	wrongCredentials: boolean;
+}
+
+function describeFailure(err: unknown, firstRun: boolean): LoginFailure {
+	if (err instanceof ApiRequestError) {
+		if (err.status === 429) {
+			return { message: "Too many attempts. Try again later.", wrongCredentials: false };
+		}
+		if (!firstRun && (err.status === 400 || err.status === 401)) {
+			return { message: "Wrong email or password.", wrongCredentials: true };
+		}
+		return { message: err.message, wrongCredentials: false };
+	}
+	return { message: "An unexpected error occurred", wrongCredentials: false };
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+	return (
+		<p className="flex items-start gap-2 text-xs/[17px] text-subtle">
+			<Info className="mt-px size-[13px] shrink-0" aria-hidden />
+			<span>{children}</span>
+		</p>
+	);
+}
+
 export default function LoginPage() {
 	const { isAuthenticated, login } = useAuthStore();
-	const [error, setError] = useState<string | null>(null);
+	const [failure, setFailure] = useState<LoginFailure | null>(null);
 	const [needsSetup, setNeedsSetup] = useState(false);
+	const errorId = useId();
+	const { data: health } = useHealth();
+	const version = health?.version;
 
 	useEffect(() => {
 		authApi
@@ -33,6 +69,7 @@ export default function LoginPage() {
 	const {
 		register,
 		handleSubmit,
+		setError,
 		formState: { errors, isSubmitting },
 	} = useForm<LoginForm>({
 		resolver: zodResolver(loginSchema),
@@ -43,93 +80,122 @@ export default function LoginPage() {
 	}
 
 	const onSubmit = async (data: LoginForm) => {
-		setError(null);
+		setFailure(null);
+		if (needsSetup && data.password.length < MIN_NEW_PASSWORD) {
+			setError("password", { message: "Use at least 8 characters." });
+			return;
+		}
 		try {
 			await login(data.email, data.password);
 		} catch (err) {
-			if (err instanceof ApiRequestError) {
-				setError(err.status === 429 ? "Too many attempts. Try again later." : err.message);
-			} else {
-				setError("An unexpected error occurred");
-			}
+			setFailure(describeFailure(err, needsSetup));
 		}
 	};
 
+	const submitLabel = needsSetup ? "Create account" : "Sign in";
+	const passwordInvalid = !!errors.password || !!failure?.wrongCredentials;
+
 	return (
-		<div
-			className="flex min-h-screen items-center justify-center p-4"
-			style={
-				{
-					"--primary": "oklch(0.723 0.219 149.579)",
-					"--primary-foreground": "oklch(0.982 0.018 155.826)",
-					"--ring": "oklch(0.723 0.219 149.579)",
-				} as React.CSSProperties
-			}
-		>
-			<Card className="w-full max-w-sm">
-				<CardHeader className="text-center">
-					<div className="mx-auto mb-2">
-						<DockeeperLogo size={48} />
-					</div>
-					<CardTitle className="text-2xl">Dockeeper</CardTitle>
-					<CardDescription>
+		<div className="flex min-h-screen flex-col items-center justify-center gap-[28px] bg-background px-4 py-8">
+			<div className="flex items-center gap-[10px]">
+				<DockeeperLogo size={28} aria-hidden />
+				<span className="text-[22px] font-semibold tracking-[-0.4px] text-foreground">
+					dockeeper
+				</span>
+			</div>
+
+			<div className="flex w-full max-w-[400px] flex-col gap-[20px] rounded-[14px] border border-border bg-card p-[28px]">
+				<div className="flex flex-col gap-[6px]">
+					{needsSetup && (
+						<span className="inline-flex w-fit items-center gap-[5px] rounded-md bg-primary/12 px-2 py-[3px] text-[11px] font-semibold text-primary">
+							<Sparkles className="size-3" aria-hidden />
+							First run
+						</span>
+					)}
+					<h1 className="text-xl font-semibold tracking-[-0.3px] text-foreground">
+						{needsSetup ? "Create the admin account" : "Sign in"}
+					</h1>
+					<p className="text-[13px] text-muted-foreground">
 						{needsSetup
-							? "Create your admin account to get started"
+							? "Nobody has signed in to this manager yet."
 							: "Sign in to manage your containers"}
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-						{error && (
-							<div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-								{error}
-							</div>
+					</p>
+				</div>
+
+				<form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-[20px]" noValidate>
+					{failure && (
+						<div
+							id={errorId}
+							role="alert"
+							className="flex items-center gap-[10px] rounded-lg border border-destructive/25 bg-destructive/8 px-3 py-2.5 text-[13px] text-foreground"
+						>
+							<CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />
+							<span>{failure.message}</span>
+						</div>
+					)}
+
+					<div className="flex flex-col gap-[6px]">
+						<label htmlFor="email" className="text-[13px] font-medium text-muted-foreground">
+							Email
+						</label>
+						<Input
+							id="email"
+							type="email"
+							placeholder="admin@example.com"
+							autoComplete="email"
+							className={fieldClassName}
+							aria-invalid={!!errors.email}
+							{...register("email")}
+						/>
+						{errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+					</div>
+
+					<div className="flex flex-col gap-[6px]">
+						<label htmlFor="password" className="text-[13px] font-medium text-muted-foreground">
+							Password
+						</label>
+						<PasswordInput
+							id="password"
+							placeholder={needsSetup ? "choose a strong password" : undefined}
+							autoComplete={needsSetup ? "new-password" : "current-password"}
+							className={fieldClassName}
+							aria-invalid={passwordInvalid}
+							aria-describedby={failure ? errorId : undefined}
+							{...register("password")}
+						/>
+						{errors.password && (
+							<p className="text-xs text-destructive">{errors.password.message}</p>
 						)}
+					</div>
 
-						<div className="flex flex-col gap-1.5">
-							<label htmlFor="email" className="text-sm font-medium">
-								Email
-							</label>
-							<Input
-								id="email"
-								type="email"
-								placeholder="admin@example.com"
-								autoComplete="email"
-								aria-invalid={!!errors.email}
-								{...register("email")}
-							/>
-							{errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-						</div>
+					<Button type="submit" disabled={isSubmitting} aria-label={submitLabel} className="w-full">
+						{isSubmitting ? <Loader2 className="animate-spin" aria-hidden /> : submitLabel}
+					</Button>
 
-						<div className="flex flex-col gap-1.5">
-							<label htmlFor="password" className="text-sm font-medium">
-								Password
-							</label>
-							<Input
-								id="password"
-								type="password"
-								placeholder="••••••••"
-								autoComplete="current-password"
-								aria-invalid={!!errors.password}
-								{...register("password")}
-							/>
-							{errors.password && (
-								<p className="text-xs text-destructive">{errors.password.message}</p>
-							)}
-						</div>
+					{failure?.wrongCredentials && (
+						<Note>After too many failed tries, sign-in pauses for a while.</Note>
+					)}
+					{needsSetup && (
+						<Note>This account can do everything. Add more people later in Settings › Users.</Note>
+					)}
+				</form>
+			</div>
 
-						<Button type="submit" disabled={isSubmitting} className="mt-1 w-full">
-							{isSubmitting ? (
-								<Loader2 className="animate-spin" />
-							) : needsSetup ? (
-								"Create account"
-							) : (
-								"Sign in"
-							)}
-						</Button>
-					</form>
-				</CardContent>
-			</Card>
+			<div className="flex items-center gap-[14px] text-xs">
+				{version ? (
+					<>
+						<span className="text-subtle">Dockeeper {version}</span>
+						<span className="size-[3px] rounded-full bg-border-strong" aria-hidden />
+					</>
+				) : null}
+				<Link
+					to="/docs"
+					className="inline-flex items-center gap-[5px] text-muted-foreground transition-colors hover:text-foreground"
+				>
+					<BookOpen className="size-3" aria-hidden />
+					API docs
+				</Link>
+			</div>
 		</div>
 	);
 }
