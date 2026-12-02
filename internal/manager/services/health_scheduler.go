@@ -277,7 +277,7 @@ func (s *HealthScheduler) executeCheck(ctx context.Context, checkID string) {
 	_ = s.store.LogCheckResult(checkID, statusCode, responseMs, success, errMsg, now)
 
 	if success {
-		s.handleSuccess(rec, checkID)
+		s.handleSuccess(rec, checkID, statusCode, responseMs)
 	} else {
 		s.handleFailure(ctx, rec, checkID, statusCode, responseMs, errMsg)
 	}
@@ -295,7 +295,7 @@ func (s *HealthScheduler) handleOffline(rec *core.Record, checkID string) {
 	}
 	nextCheck := now.Add(time.Duration(interval) * time.Second)
 
-	_ = s.store.UpdateCheckStatus(checkID, "unknown", 0, 0, now, nextCheck)
+	_ = s.store.UpdateCheckStatus(checkID, "unknown", 0, 0, now, nextCheck, nil)
 }
 
 func (s *HealthScheduler) buildCheckCommand(rec *core.Record, timeoutSec int) (*agentpb.ChannelCommand, string, bool) {
@@ -401,7 +401,7 @@ func healthCheckHeaders(rec *core.Record) map[string]string {
 	return headers
 }
 
-func (s *HealthScheduler) handleSuccess(rec *core.Record, checkID string) {
+func (s *HealthScheduler) handleSuccess(rec *core.Record, checkID string, statusCode int, responseMs int64) {
 	currentStatus := rec.GetString("status")
 	successThreshold := rec.GetInt("success_threshold")
 	if successThreshold <= 0 {
@@ -415,13 +415,14 @@ func (s *HealthScheduler) handleSuccess(rec *core.Record, checkID string) {
 		interval = 30
 	}
 	nextCheck := now.Add(time.Duration(interval) * time.Second)
+	response := &store.CheckResponse{StatusCode: statusCode, SuccessMs: &responseMs}
 
 	if consecutiveSuccesses < successThreshold {
-		_ = s.store.UpdateCheckStatus(checkID, currentStatus, 0, consecutiveSuccesses, now, nextCheck)
+		_ = s.store.UpdateCheckStatus(checkID, currentStatus, 0, consecutiveSuccesses, now, nextCheck, response)
 		return
 	}
 
-	_ = s.store.UpdateCheckStatus(checkID, "healthy", 0, 0, now, nextCheck)
+	_ = s.store.UpdateCheckStatus(checkID, "healthy", 0, 0, now, nextCheck, response)
 	if currentStatus == "unhealthy" {
 		eventType, severity := healthEventTypes(rec, true)
 		s.publishHealthEvent(eventType, severity, rec, now, nil)
@@ -444,8 +445,13 @@ func (s *HealthScheduler) handleFailure(ctx context.Context, rec *core.Record, c
 
 	_ = s.store.LogCheckResult(checkID, statusCode, responseTimeMs, false, errMsg, now)
 
+	var response *store.CheckResponse
+	if statusCode > 0 {
+		response = &store.CheckResponse{StatusCode: statusCode}
+	}
+
 	if consecutiveFailures >= failureThreshold {
-		_ = s.store.UpdateCheckStatus(checkID, "unhealthy", consecutiveFailures, 0, now, nextCheck)
+		_ = s.store.UpdateCheckStatus(checkID, "unhealthy", consecutiveFailures, 0, now, nextCheck, response)
 
 		eventType, severity := healthEventTypes(rec, false)
 		s.publishHealthEvent(eventType, severity, rec, now, map[string]any{
@@ -458,7 +464,7 @@ func (s *HealthScheduler) handleFailure(ctx context.Context, rec *core.Record, c
 			s.tryRestart(ctx, rec, checkID, consecutiveFailures)
 		}
 	} else {
-		_ = s.store.UpdateCheckStatus(checkID, rec.GetString("status"), consecutiveFailures, 0, now, nextCheck)
+		_ = s.store.UpdateCheckStatus(checkID, rec.GetString("status"), consecutiveFailures, 0, now, nextCheck, response)
 	}
 }
 

@@ -124,8 +124,13 @@ func (s *HealthStore) DeleteCheck(id string) error {
 	return s.app.Delete(rec)
 }
 
+type CheckResponse struct {
+	StatusCode int
+	SuccessMs  *int64
+}
+
 // UpdateCheckStatus updates status, consecutive counters, and timing fields.
-func (s *HealthStore) UpdateCheckStatus(id, status string, consecutiveFailures, consecutiveSuccesses int, lastCheckAt, nextCheckAt time.Time) error {
+func (s *HealthStore) UpdateCheckStatus(id, status string, consecutiveFailures, consecutiveSuccesses int, lastCheckAt, nextCheckAt time.Time, response *CheckResponse) error {
 	rec, err := s.app.FindRecordById(constants.CollHealthChecks, id)
 	if err != nil {
 		return fmt.Errorf("check not found: %w", err)
@@ -135,6 +140,14 @@ func (s *HealthStore) UpdateCheckStatus(id, status string, consecutiveFailures, 
 	rec.Set("consecutive_successes", consecutiveSuccesses)
 	rec.Set("last_check_at", lastCheckAt.Format(time.RFC3339))
 	rec.Set("next_check_at", nextCheckAt.Format(time.RFC3339))
+	if response != nil {
+		if response.StatusCode > 0 {
+			rec.Set("last_status_code", response.StatusCode)
+		}
+		if response.SuccessMs != nil {
+			rec.Set("last_success_ms", *response.SuccessMs)
+		}
+	}
 	return s.app.Save(rec)
 }
 
