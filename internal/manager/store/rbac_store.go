@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -198,6 +200,30 @@ func (s *RBACStore) GetUserCapabilities(userID string) ([]string, error) {
 	})
 
 	return result, nil
+}
+
+// GetUserGroupNames returns the sorted names of the groups a user belongs to.
+func (s *RBACStore) GetUserGroupNames(userID string) ([]string, error) {
+	members, err := s.app.FindRecordsByFilter(
+		constants.CollGroupMembers,
+		"user = {:userId}",
+		"", 0, 0,
+		dbx.Params{"userId": userID},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load group memberships: %w", err)
+	}
+
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		group, err := s.app.FindRecordById(constants.CollGroups, m.GetString("group"))
+		if err != nil {
+			continue
+		}
+		names = append(names, group.GetString("name"))
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 // CountAdminGroupMembers returns the number of users in the Administrators group.
