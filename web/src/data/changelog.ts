@@ -50,6 +50,12 @@ export const changelog: ChangelogEntry[] = [
 					"Rebuilt the remove container dialog to the redesign layout so long volume names no longer overflow the modal, with the server name, a per-container list on bulk removal and an impact table.",
 			},
 			{
+				type: "fix",
+				area: "web",
+				description:
+					"Long image names, such as digest pinned references, no longer widen the container and top workload tables and push the row actions out of view, and the image updates, update history and confirmation dialogs keep them inside the box.",
+			},
+			{
 				type: "feat",
 				area: "web",
 				description:
