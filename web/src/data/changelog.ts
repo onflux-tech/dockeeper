@@ -8,6 +8,12 @@ export const changelog: ChangelogEntry[] = [
 		summary: "Work in progress.",
 		changes: [
 			{
+				type: "fix",
+				area: "web",
+				description:
+					"Rebuilt the remove container dialog to the redesign layout so long volume names no longer overflow the modal, with the server name, a per-container list on bulk removal and an impact table.",
+			},
+			{
 				type: "feat",
 				area: "web",
 				description:

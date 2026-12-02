@@ -53,6 +53,7 @@ import {
 import {
 	CascadeDeleteDialog,
 	type ContainerCascadeOptions,
+	type RemoveContainerItem,
 } from "@/components/cascade-delete-dialog";
 import { BatchProgressDialog } from "@/components/batch-progress-dialog";
 import { TagBadge } from "@/components/tag-badge";
@@ -111,7 +112,11 @@ export function ContainerTable({
 	onSelectContainer,
 }: ContainerTableProps) {
 	const [selected, setSelected] = useState<Set<string>>(new Set());
-	const [removeTarget, setRemoveTarget] = useState<{ ids: string[]; name: string } | null>(null);
+	const [removeTarget, setRemoveTarget] = useState<{
+		ids: string[];
+		name: string;
+		items: RemoveContainerItem[];
+	} | null>(null);
 	const [updateTarget, setUpdateTarget] = useState<string | null>(null);
 	const [bulkLoading, setBulkLoading] = useState(false);
 	const [collapsedStacks, setCollapsedStacks] = useState<Set<string>>(new Set());
@@ -178,11 +183,27 @@ export function ContainerTable({
 		});
 	}
 
+	function removeItem(container: ContainerRecord): RemoveContainerItem {
+		return {
+			id: container.id,
+			name: container.name,
+			serverName: serverNames?.[container.server],
+			status: container.status,
+		};
+	}
+
 	// ── Bulk action via batch API ───────────────────────────────────────
 	async function handleBulk(action: "start" | "stop" | "restart" | "remove") {
 		const ids = [...selected];
 		if (action === "remove") {
-			setRemoveTarget({ ids, name: `${ids.length} containers` });
+			setRemoveTarget({
+				ids,
+				name: `${ids.length} containers`,
+				items: ids.flatMap((id) => {
+					const container = containers.find((item) => item.id === id);
+					return container ? [removeItem(container)] : [];
+				}),
+			});
 			return;
 		}
 		setBulkLoading(true);
@@ -419,7 +440,7 @@ export function ContainerTable({
 						actions={actions}
 						serverOnline={!isServerOffline(c, serverStatus)}
 						canManage={canManageContainers}
-						onRemove={() => setRemoveTarget({ ids: [c.id], name: c.name })}
+						onRemove={() => setRemoveTarget({ ids: [c.id], name: c.name, items: [removeItem(c)] })}
 						onUpdate={() => setUpdateTarget(c.id)}
 					/>
 				</TableCell>
@@ -699,6 +720,8 @@ export function ContainerTable({
 					entityId={removeTarget.ids[0]}
 					entityIds={removeTarget.ids}
 					entityName={removeTarget.name}
+					serverName={removeTarget.items[0]?.serverName}
+					items={removeTarget.items}
 					onConfirm={confirmRemove}
 				/>
 			)}
