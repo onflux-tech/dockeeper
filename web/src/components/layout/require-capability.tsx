@@ -43,10 +43,10 @@ function AccessDenied({ capability }: { capability: string }) {
 	const page = capabilityPageName(capability);
 	const request = accessRequest(email, opened, capability, groups);
 
-	const facts: { label: string; value: string }[] = [
-		{ label: "Needs", value: capability },
+	const facts: { label: string; value: string; mono?: boolean }[] = [
+		{ label: "Needs", value: capability, mono: true },
 		{ label: "Your group", value: groups.length > 0 ? groups.join(", ") : "No group" },
-		{ label: "Link you opened", value: opened },
+		{ label: "Link you opened", value: opened, mono: true },
 	];
 
 	async function copyRequest() {
@@ -86,7 +86,14 @@ function AccessDenied({ capability }: { capability: string }) {
 							)}
 						>
 							<dt className="w-[120px] shrink-0 text-xs text-muted-foreground">{fact.label}</dt>
-							<dd className="min-w-0 flex-1 text-[13px] break-all text-foreground">{fact.value}</dd>
+							<dd
+								className={cn(
+									"min-w-0 flex-1 text-[13px] break-all text-foreground",
+									fact.mono && "font-mono",
+								)}
+							>
+								{fact.value}
+							</dd>
 						</div>
 					))}
 				</dl>
@@ -98,11 +105,11 @@ function AccessDenied({ capability }: { capability: string }) {
 				</p>
 
 				<div className="flex flex-wrap items-center gap-[8px]">
-					<Button onClick={() => void copyRequest()}>
+					<Button className="px-3.5 has-[>svg]:px-3.5" onClick={() => void copyRequest()}>
 						<Copy aria-hidden />
 						Copy access request
 					</Button>
-					<Button variant="ghost" asChild>
+					<Button variant="ghost" className="px-3.5 has-[>svg]:px-3.5" asChild>
 						<Link to="/">
 							<ArrowLeft aria-hidden />
 							Go to Overview
@@ -126,7 +133,7 @@ function AccessDenied({ capability }: { capability: string }) {
 					<button
 						type="button"
 						onClick={() => void logout()}
-						className="font-medium text-muted-foreground transition-colors hover:text-foreground"
+						className="rounded-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
 					>
 						Sign out
 					</button>

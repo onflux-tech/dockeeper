@@ -13,8 +13,9 @@ function PasswordInput({ className, ...props }: Omit<React.ComponentProps<typeof
 				{...props}
 				type={visible ? "text" : "password"}
 				className={cn(
-					"pr-10 focus-visible:ring-0 focus-visible:aria-invalid:border-destructive",
+					"focus-visible:ring-0 focus-visible:aria-invalid:border-destructive",
 					className,
+					"pr-10",
 				)}
 			/>
 			<button

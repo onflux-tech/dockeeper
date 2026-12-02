@@ -266,7 +266,11 @@ describe("LoginPage", () => {
 
 			expect(await screen.findByText("Use at least 8 characters.")).toBeInTheDocument();
 			expect(mocks.setup).not.toHaveBeenCalled();
-			expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+			const password = screen.getByLabelText("Password");
+			expect(password).toHaveAttribute("aria-invalid", "true");
+			expect(password).toHaveFocus();
+			const message = screen.getByText("Use at least 8 characters.");
+			expect(password.getAttribute("aria-describedby")).toBe(message.id);
 		});
 
 		it("shows the attempts message for a 429 on first run too", async () => {
