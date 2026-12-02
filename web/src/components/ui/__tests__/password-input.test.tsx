@@ -68,9 +68,10 @@ describe("PasswordInput", () => {
 	});
 
 	it("reserves room for the toggle and lets the error border win over the focus one", () => {
-		render(<PasswordInput aria-label="Password" className="h-10" />);
+		render(<PasswordInput aria-label="Password" className="h-10 px-3" />);
 		const input = screen.getByLabelText("Password");
 		expect(input.className).toContain("pr-10");
+		expect(input.className).toContain("px-3");
 		expect(input.className).toContain("h-10");
 		expect(input.className).toContain("focus-visible:aria-invalid:border-destructive");
 		expect(input.className).toContain("focus-visible:ring-0");

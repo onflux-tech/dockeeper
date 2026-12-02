@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -85,6 +85,8 @@ describe("RequireCapability", () => {
 			),
 		).toBeInTheDocument();
 		expect(screen.getByText("Needs").nextElementSibling).toHaveTextContent("settings.view");
+		expect(screen.getByText("Needs").nextElementSibling?.className).toContain("font-mono");
+		expect(screen.getByText("Your group").nextElementSibling?.className).not.toContain("font-mono");
 		expect(screen.getByText("Your group").nextElementSibling).toHaveTextContent("Operators");
 		expect(screen.getByText("Link you opened").nextElementSibling).toHaveTextContent(
 			"/settings?tab=system",
@@ -203,6 +205,39 @@ describe("RequireCapability", () => {
 			expect(screen.queryByRole("textbox", { name: "Access request" })).not.toBeInTheDocument(),
 		);
 		expect(toastMock.success).toHaveBeenCalledWith("Access request copied");
+	});
+
+	it("keeps the manual text in step with the link that is open", async () => {
+		setAdmin({ groups: ["Operators"] });
+		const user = userEvent.setup();
+		setClipboard(undefined);
+		render(
+			<MemoryRouter initialEntries={["/settings?tab=a"]}>
+				<Link to="/settings?tab=b">other tab</Link>
+				<Routes>
+					<Route
+						path="/settings"
+						element={
+							<RequireCapability capability="settings.view">
+								<div>secret page</div>
+							</RequireCapability>
+						}
+					/>
+				</Routes>
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Copy access request" }));
+		const box = (await screen.findByRole("textbox", {
+			name: "Access request",
+		})) as HTMLTextAreaElement;
+		expect(box.value).toContain("/settings?tab=a.");
+
+		await user.click(screen.getByRole("link", { name: "other tab" }));
+
+		expect(
+			(screen.getByRole("textbox", { name: "Access request" }) as HTMLTextAreaElement).value,
+		).toContain("/settings?tab=b.");
 	});
 
 	it("goes back to the overview", async () => {

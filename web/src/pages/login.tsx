@@ -56,6 +56,7 @@ export default function LoginPage() {
 	const [failure, setFailure] = useState<LoginFailure | null>(null);
 	const [needsSetup, setNeedsSetup] = useState(false);
 	const errorId = useId();
+	const passwordErrorId = useId();
 	const { data: health } = useHealth();
 	const version = health?.version;
 
@@ -82,7 +83,7 @@ export default function LoginPage() {
 	const onSubmit = async (data: LoginForm) => {
 		setFailure(null);
 		if (needsSetup && data.password.length < MIN_NEW_PASSWORD) {
-			setError("password", { message: "Use at least 8 characters." });
+			setError("password", { message: "Use at least 8 characters." }, { shouldFocus: true });
 			return;
 		}
 		try {
@@ -94,6 +95,10 @@ export default function LoginPage() {
 
 	const submitLabel = needsSetup ? "Create account" : "Sign in";
 	const passwordInvalid = !!errors.password || !!failure?.wrongCredentials;
+	const passwordDescribedBy =
+		[failure ? errorId : null, errors.password ? passwordErrorId : null]
+			.filter(Boolean)
+			.join(" ") || undefined;
 
 	return (
 		<div className="flex min-h-screen flex-col items-center justify-center gap-[28px] bg-background px-4 py-8">
@@ -160,11 +165,13 @@ export default function LoginPage() {
 							autoComplete={needsSetup ? "new-password" : "current-password"}
 							className={fieldClassName}
 							aria-invalid={passwordInvalid}
-							aria-describedby={failure ? errorId : undefined}
+							aria-describedby={passwordDescribedBy}
 							{...register("password")}
 						/>
 						{errors.password && (
-							<p className="text-xs text-destructive">{errors.password.message}</p>
+							<p id={passwordErrorId} className="text-xs text-destructive">
+								{errors.password.message}
+							</p>
 						)}
 					</div>
 
@@ -185,12 +192,12 @@ export default function LoginPage() {
 				{version ? (
 					<>
 						<span className="text-subtle">Dockeeper {version}</span>
-						<span className="size-[3px] rounded-full bg-border-strong" aria-hidden />
+						<span className="size-[3px] rounded-full bg-subtle" aria-hidden />
 					</>
 				) : null}
 				<Link
 					to="/docs"
-					className="inline-flex items-center gap-[5px] text-muted-foreground transition-colors hover:text-foreground"
+					className="inline-flex items-center gap-[5px] rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
 				>
 					<BookOpen className="size-3" aria-hidden />
 					API docs
