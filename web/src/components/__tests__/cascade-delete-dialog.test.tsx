@@ -58,7 +58,7 @@ function renderSingle(extra: Record<string, unknown> = {}) {
 			entityType="container"
 			entityId="c1"
 			entityName="aurora-erp"
-			serverName="FERNANDES"
+			serverName="srv-a"
 			onConfirm={onConfirm}
 			{...extra}
 		/>,
@@ -82,7 +82,7 @@ describe("CascadeDeleteDialog single container", () => {
 		renderSingle();
 		expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 		expect(screen.getByText("Remove aurora-erp?")).toBeInTheDocument();
-		expect(screen.getByText("FERNANDES")).toBeInTheDocument();
+		expect(screen.getByText("srv-a")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Remove container" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 	});
@@ -98,7 +98,7 @@ describe("CascadeDeleteDialog single container", () => {
 		expect(value.className).not.toContain("break-all");
 		const name = within(value).getByText(HASH);
 		expect(name.className).toContain("break-all");
-		expect(screen.getByText("Remove aurora-erp?").className).toContain("break-all");
+		expect(screen.getByText("Remove aurora-erp?").className).toContain("break-words");
 	});
 
 	it("renders the impact rows from the preview", () => {
@@ -171,6 +171,16 @@ describe("CascadeDeleteDialog single container", () => {
 		});
 		expect(backups).toBeDisabled();
 		expect(backups.closest("[data-slot=option-row]")?.className).toContain("opacity-45");
+		expect(backups.className).toContain("disabled:opacity-100");
+		expect(screen.getByText("Delete backup data for removed volumes").className).toContain(
+			"break-words",
+		);
+	});
+
+	it("pads the footer buttons like the prototype", () => {
+		renderSingle();
+		expect(screen.getByRole("button", { name: "Cancel" }).className).toContain("px-3.5");
+		expect(screen.getByRole("button", { name: "Remove container" }).className).toContain("px-3.5");
 	});
 
 	it("shows Retry and blocks the confirm when the preview fails", () => {
@@ -257,7 +267,7 @@ describe("CascadeDeleteDialog bulk container preview", () => {
 	});
 
 	const items = [
-		{ id: "c1", name: "portal-web", serverName: "FERNANDES", status: "exited" },
+		{ id: "c1", name: "portal-web", serverName: "srv-a", status: "exited" },
 		{ id: "c2", name: "checkout-worker", serverName: "ams-edge-01", status: "exited" },
 		{ id: "c3", name: "n8n-main", serverName: "ams-edge-01", status: "restarting" },
 	];
@@ -297,8 +307,10 @@ describe("CascadeDeleteDialog bulk container preview", () => {
 		mockBulkPreview.mockReturnValue(ready(containerPreview()));
 		renderBulk();
 		expect(screen.getByText("Remove 3 containers?")).toBeInTheDocument();
-		expect(screen.getByText("FERNANDES · ams-edge-01")).toBeInTheDocument();
+		expect(screen.getByText("srv-a · ams-edge-01")).toBeInTheDocument();
 		expect(screen.getByText("portal-web")).toBeInTheDocument();
+		expect(screen.getByText("portal-web").className).toContain("break-all");
+		expect(screen.getByRole("list", { name: "Containers to remove" })).toBeInTheDocument();
 		expect(screen.getByText("ams-edge-01 · exited")).toBeInTheDocument();
 		expect(screen.getByText("ams-edge-01 · restarting")).toBeInTheDocument();
 	});

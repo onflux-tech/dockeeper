@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ContainerRecord } from "@/types/pocketbase";
 
 const mocks = vi.hoisted(() => ({
+	batchSubmit: vi.fn(),
 	bulkApply: vi.fn(),
 	bulkRemove: vi.fn(),
 	cascadeDialogProps: null as Record<string, unknown> | null,
@@ -39,7 +40,7 @@ vi.mock("@/hooks/use-container-actions", () => ({
 }));
 
 vi.mock("@/hooks/use-batch", () => ({
-	useBatchSubmit: () => ({ mutateAsync: vi.fn() }),
+	useBatchSubmit: () => ({ mutateAsync: mocks.batchSubmit }),
 }));
 
 vi.mock("@/components/batch-progress-dialog", () => ({ BatchProgressDialog: () => null }));
@@ -172,7 +173,7 @@ describe("ContainerTable server status", () => {
 						sortDir="asc"
 						onSortChange={vi.fn()}
 						serverStatus={{ srv1: "online" }}
-						serverNames={{ srv1: "FERNANDES" }}
+						serverNames={{ srv1: "srv-a" }}
 						groupByStack
 					/>
 				</TooltipProvider>
@@ -196,31 +197,31 @@ describe("ContainerTable server status", () => {
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1", "ctr2"]);
 		expect(mocks.cascadeDialogProps?.items).toEqual([
-			expect.objectContaining({ id: "ctr1", serverName: "FERNANDES" }),
-			expect.objectContaining({ id: "ctr2", name: "worker", serverName: "FERNANDES" }),
+			expect.objectContaining({ id: "ctr1", serverName: "srv-a" }),
+			expect.objectContaining({ id: "ctr2", name: "worker", serverName: "srv-a" }),
 		]);
 	});
 
 	it("passes the server name and status of a single container to the remove dialog", async () => {
 		const user = userEvent.setup();
-		renderTable({ srv1: "online" }, false, { srv1: "FERNANDES" });
+		renderTable({ srv1: "online" }, false, { srv1: "srv-a" });
 
 		await user.click(screen.getByRole("button", { name: "Actions" }));
 		await user.click(await screen.findByRole("menuitem", { name: /Remove/ }));
 
 		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1"]);
-		expect(mocks.cascadeDialogProps?.serverName).toBe("FERNANDES");
+		expect(mocks.cascadeDialogProps?.serverName).toBe("srv-a");
 		expect(mocks.cascadeDialogProps?.items).toEqual([
 			expect.objectContaining({
 				id: "ctr1",
-				serverName: "FERNANDES",
+				serverName: "srv-a",
 				status: containerFixture.status,
 			}),
 		]);
 	});
 	it("names the container instead of counting when a single one is selected for removal", async () => {
 		const user = userEvent.setup();
-		renderTable({ srv1: "online" }, false, { srv1: "FERNANDES" });
+		renderTable({ srv1: "online" }, false, { srv1: "srv-a" });
 
 		await user.click(screen.getAllByRole("checkbox")[1]);
 		await user.click(screen.getByRole("button", { name: "Remove" }));
@@ -243,7 +244,7 @@ describe("ContainerTable server status", () => {
 						sortDir="asc"
 						onSortChange={vi.fn()}
 						serverStatus={{ srv1: "online" }}
-						serverNames={{ srv1: "FERNANDES" }}
+						serverNames={{ srv1: "srv-a" }}
 					/>
 				</TooltipProvider>
 			</MemoryRouter>
@@ -262,5 +263,34 @@ describe("ContainerTable server status", () => {
 
 		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr3"]);
 		expect(mocks.cascadeDialogProps?.items).toEqual([expect.objectContaining({ id: "ctr3" })]);
+	});
+	it("sends only the visible rows when a bulk action runs after the page changed", async () => {
+		const user = userEvent.setup();
+		mocks.batchSubmit.mockResolvedValue({ job_id: "job1" });
+		const worker = { ...containerFixture, id: "ctr2", name: "worker" };
+		const tree = (rows: ContainerRecord[]) => (
+			<MemoryRouter>
+				<TooltipProvider>
+					<ContainerTable
+						containers={rows}
+						isLoading={false}
+						sortKey="name"
+						sortDir="asc"
+						onSortChange={vi.fn()}
+						serverStatus={{ srv1: "online" }}
+					/>
+				</TooltipProvider>
+			</MemoryRouter>
+		);
+		const { rerender } = render(tree([containerFixture, worker]));
+
+		await user.click(screen.getAllByRole("checkbox")[0]);
+		rerender(tree([worker]));
+		await user.click(screen.getByRole("button", { name: "Start" }));
+
+		expect(mocks.batchSubmit).toHaveBeenCalledWith({
+			action: "start",
+			container_ids: ["ctr2"],
+		});
 	});
 });
