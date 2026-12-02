@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { CascadeDeleteDialog } from "../cascade-delete-dialog";
 
 const mockSinglePreview = vi.fn();
@@ -18,79 +18,273 @@ vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: () => true,
 }));
 
-describe("CascadeDeleteDialog bulk container preview", () => {
+const HASH = "a0d0bb598dc03caebddef9ab9876b4ac7ec29e563dbcce4ec6339d2b7533577";
+
+function containerPreview(overrides: Record<string, unknown> = {}) {
+	return {
+		entity: { id: "c1", name: "aurora-erp", type: "container" },
+		impact: {
+			alert_rules: { deletable: 1, protected: 0 },
+			volumes: {
+				deletable: 1,
+				protected: 0,
+				items: [{ id: "v1", name: HASH, eligible: true, reason: "" }],
+			},
+			notification_logs: { deletable: 12, protected: 0 },
+			backup_policies: { deletable: 0, protected: 0 },
+			terminal_sessions: { deletable: 4, protected: 0 },
+			metrics_records: { deletable: 8640, protected: 0 },
+			...overrides,
+		},
+	};
+}
+
+function ready(data: unknown) {
+	return { data, isLoading: false, isError: false, refetch: vi.fn() };
+}
+
+function rowValue(label: string) {
+	const key = screen.getByText(label, { selector: "span" });
+	return key.nextElementSibling as HTMLElement;
+}
+
+function renderSingle(extra: Record<string, unknown> = {}) {
+	const onConfirm = vi.fn();
+	const onOpenChange = vi.fn();
+	render(
+		<CascadeDeleteDialog
+			open={true}
+			onOpenChange={onOpenChange}
+			entityType="container"
+			entityId="c1"
+			entityName="aurora-erp"
+			serverName="FERNANDES"
+			onConfirm={onConfirm}
+			{...extra}
+		/>,
+	);
+	return { onConfirm, onOpenChange };
+}
+
+describe("CascadeDeleteDialog single container", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockSinglePreview.mockReturnValue({
+		mockBulkPreview.mockReturnValue({
 			data: undefined,
 			isLoading: false,
 			isError: false,
 			refetch: vi.fn(),
 		});
+		mockSinglePreview.mockReturnValue(ready(containerPreview()));
 	});
 
-	it("uses useContainerCascadePreviews when entityIds has multiple containers", () => {
-		mockBulkPreview.mockReturnValue({
-			data: {
-				entity: { id: "c1,c2", name: "2 containers", type: "container" },
-				impact: {
-					alert_rules: { deletable: 3, protected: 0 },
+	it("shows the title, the server subtitle and the destructive confirm", () => {
+		renderSingle();
+		expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+		expect(screen.getByText("Remove aurora-erp?")).toBeInTheDocument();
+		expect(screen.getByText("FERNANDES")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Remove container" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+	});
+
+	it("keeps a 64 character volume name inside the card", () => {
+		renderSingle();
+		const card = screen.getByRole("alertdialog");
+		expect(card.className).toContain("overflow-x-hidden");
+		expect(card.className).toContain("grid-cols-1");
+		const value = rowValue("Volumes");
+		expect(value.className).toContain("min-w-0");
+		const name = within(value).getByText(HASH);
+		expect(name.className).toContain("break-all");
+	});
+
+	it("renders the impact rows from the preview", () => {
+		renderSingle();
+		expect(rowValue("Alert rules")).toHaveTextContent("1 to delete");
+		expect(rowValue("Metrics records")).toHaveTextContent("8,640 to delete");
+		expect(rowValue("Notification logs")).toHaveTextContent("12");
+		expect(rowValue("Terminal sessions")).toHaveTextContent("4 to delete");
+		expect(screen.queryByText("Backup policies")).not.toBeInTheDocument();
+	});
+
+	it("marks a protected volume as kept with the reason", () => {
+		mockSinglePreview.mockReturnValue(
+			ready(
+				containerPreview({
 					volumes: {
-						deletable: 1,
-						protected: 0,
-						items: [{ id: "v1", name: "pgdata", eligible: true, reason: "" }],
+						deletable: 0,
+						protected: 1,
+						items: [
+							{ id: "v1", name: "prod-uploads", eligible: false, reason: "in use by api-web-1" },
+						],
 					},
-					notification_logs: { deletable: 2, protected: 0 },
-					backup_policies: { deletable: 1, protected: 0 },
-					terminal_sessions: { deletable: 0, protected: 0 },
-					metrics_records: { deletable: 15, protected: 0 },
-				},
-			},
+				}),
+			),
+		);
+		renderSingle();
+		expect(rowValue("Volumes")).toHaveTextContent("prod-uploads");
+		expect(rowValue("Volumes")).toHaveTextContent("in use by api-web-1");
+		expect(rowValue("Volumes")).toHaveTextContent("kept");
+	});
+
+	it("does not throw when Go serializes nil slices as null", () => {
+		mockSinglePreview.mockReturnValue(
+			ready(
+				containerPreview({
+					volumes: { deletable: 0, protected: 0, items: null },
+					terminal_sessions: undefined,
+				}),
+			),
+		);
+		expect(() => renderSingle()).not.toThrow();
+		expect(screen.getByText("Remove aurora-erp?")).toBeInTheDocument();
+	});
+
+	it("starts with only alert rules checked and sends the cascade options", () => {
+		const { onConfirm } = renderSingle();
+		const alerts = screen.getByRole("checkbox", { name: /Delete alert rules/ });
+		const volumes = screen.getByRole("checkbox", { name: /Remove exclusive volumes from host/ });
+		const notifications = screen.getByRole("checkbox", { name: /Delete notification logs/ });
+		expect(alerts).toBeChecked();
+		expect(volumes).not.toBeChecked();
+		expect(notifications).not.toBeChecked();
+
+		fireEvent.click(volumes);
+		fireEvent.click(notifications);
+		fireEvent.click(screen.getByRole("button", { name: "Remove container" }));
+
+		expect(onConfirm).toHaveBeenCalledWith({
+			remove_alerts: true,
+			remove_volumes: true,
+			remove_backups: false,
+			remove_notification_logs: true,
+		});
+	});
+
+	it("dims and disables options that have nothing to act on", () => {
+		renderSingle();
+		const backups = screen.getByRole("checkbox", {
+			name: /Delete backup data for removed volumes/,
+		});
+		expect(backups).toBeDisabled();
+		expect(backups.closest("[data-slot=option-row]")?.className).toContain("opacity-45");
+	});
+
+	it("shows Retry and blocks the confirm when the preview fails", () => {
+		mockSinglePreview.mockReturnValue({
+			data: undefined,
 			isLoading: false,
-			isError: false,
+			isError: true,
 			refetch: vi.fn(),
 		});
+		renderSingle();
+		expect(screen.getByText("Couldn't load removal impact.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Remove container" })).toBeDisabled();
+	});
 
+	it("closes with the X button", () => {
+		const { onOpenChange } = renderSingle();
+		fireEvent.click(screen.getByRole("button", { name: "Close" }));
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+});
+
+describe("CascadeDeleteDialog bulk container preview", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockSinglePreview.mockReturnValue(ready(undefined));
+	});
+
+	const items = [
+		{ id: "c1", name: "portal-web", serverName: "FERNANDES", status: "exited" },
+		{ id: "c2", name: "checkout-worker", serverName: "ams-edge-01", status: "exited" },
+		{ id: "c3", name: "n8n-main", serverName: "ams-edge-01", status: "restarting" },
+	];
+
+	function renderBulk() {
 		render(
 			<CascadeDeleteDialog
 				open={true}
 				onOpenChange={vi.fn()}
 				entityType="container"
 				entityId="c1"
-				entityIds={["c1", "c2"]}
-				entityName="2 containers"
+				entityIds={["c1", "c2", "c3"]}
+				entityName="3 containers"
+				items={items}
 				onConfirm={vi.fn()}
 			/>,
 		);
+	}
 
-		expect(mockBulkPreview).toHaveBeenCalledWith(["c1", "c2"], true);
-		expect(screen.getByText("Alert rules")).toBeInTheDocument();
-		expect(screen.getByText(/3\s*to delete/i)).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Remove" })).not.toBeDisabled();
+	it("uses the summed preview of every container, not only the first", () => {
+		mockBulkPreview.mockReturnValue(
+			ready(
+				containerPreview({
+					alert_rules: { deletable: 3, protected: 0 },
+					volumes: { deletable: 2, protected: 0, items: [] },
+				}),
+			),
+		);
+		renderBulk();
+		expect(mockBulkPreview).toHaveBeenCalledWith(["c1", "c2", "c3"], true);
+		expect(rowValue("Alert rules")).toHaveTextContent("3 to delete");
+		expect(rowValue("Volumes")).toHaveTextContent("2 exclusive");
+		expect(screen.getByRole("button", { name: "Remove 3" })).not.toBeDisabled();
 	});
 
-	it("blocks Remove and shows Retry when bulk preview fails", () => {
+	it("lists the selected containers with server and status", () => {
+		mockBulkPreview.mockReturnValue(ready(containerPreview()));
+		renderBulk();
+		expect(screen.getByText("Remove 3 containers?")).toBeInTheDocument();
+		expect(screen.getByText("FERNANDES · ams-edge-01")).toBeInTheDocument();
+		expect(screen.getByText("portal-web")).toBeInTheDocument();
+		expect(screen.getByText("ams-edge-01 · exited")).toBeInTheDocument();
+		expect(screen.getByText("ams-edge-01 · restarting")).toBeInTheDocument();
+	});
+
+	it("blocks Remove and shows Retry when the bulk preview fails", () => {
 		mockBulkPreview.mockReturnValue({
 			data: undefined,
 			isLoading: false,
 			isError: true,
 			refetch: vi.fn(),
 		});
+		renderBulk();
+		expect(screen.getByText("Couldn't load removal impact.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Remove 3" })).toBeDisabled();
+	});
+});
 
+describe("CascadeDeleteDialog volume", () => {
+	it("keeps the cascade option and the confirm copy", () => {
+		mockBulkPreview.mockReturnValue(ready(undefined));
+		mockSinglePreview.mockReturnValue(
+			ready({
+				entity: { id: "v1", name: HASH, type: "volume" },
+				impact: {
+					backup_policies: { deletable: 0, protected: 0 },
+					backup_records: { deletable: 2, protected: 0 },
+				},
+				in_use_by: null,
+			}),
+		);
+		const onConfirm = vi.fn();
 		render(
 			<CascadeDeleteDialog
 				open={true}
 				onOpenChange={vi.fn()}
-				entityType="container"
-				entityId="c1"
-				entityIds={["c1", "c2"]}
-				entityName="2 containers"
-				onConfirm={vi.fn()}
+				entityType="volume"
+				entityId="v1"
+				entityName={HASH}
+				onConfirm={onConfirm}
 			/>,
 		);
-
-		expect(screen.getByText("Couldn't load removal impact.")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+		expect(screen.getByRole("alertdialog").className).toContain("overflow-x-hidden");
+		const keep = screen.getByRole("checkbox", { name: /Preserve backup records/ });
+		expect(keep).toBeChecked();
+		fireEvent.click(screen.getByRole("button", { name: "Remove volume" }));
+		expect(onConfirm).toHaveBeenCalledWith({ keep_backup_records: true });
 	});
 });
