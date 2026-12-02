@@ -150,6 +150,15 @@ func TestTriggerRestoreUsesRecordedKey(t *testing.T) {
 	require.NotNil(t, restore)
 	require.Equal(t, oldKey, restore.GetS3().GetKey())
 
+	require.Eventually(t, func() bool {
+		record, findErr := app.FindRecordById("backup_records", recordID)
+		if findErr != nil {
+			return false
+		}
+		var progress map[string]any
+		return record.UnmarshalJSONField("progress", &progress) == nil && progress["status"] == "done"
+	}, 5*time.Second, 20*time.Millisecond)
+
 	reloaded, err := app.FindRecordById("backup_records", recordID)
 	require.NoError(t, err)
 	require.Equal(t, oldKey, reloaded.GetString("s3_key"))
