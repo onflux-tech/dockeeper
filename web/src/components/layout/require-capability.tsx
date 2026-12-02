@@ -35,7 +35,7 @@ function AccessDenied({ capability }: { capability: string }) {
 	const admin = useAuthStore((s) => s.admin);
 	const logout = useAuthStore((s) => s.logout);
 	const location = useLocation();
-	const [manualText, setManualText] = useState<string | null>(null);
+	const [showManual, setShowManual] = useState(false);
 
 	const email = admin?.email ?? "";
 	const groups = admin?.groups ?? [];
@@ -52,10 +52,10 @@ function AccessDenied({ capability }: { capability: string }) {
 	async function copyRequest() {
 		try {
 			await navigator.clipboard.writeText(request);
-			setManualText(null);
+			setShowManual(false);
 			toast.success("Access request copied");
 		} catch {
-			setManualText(request);
+			setShowManual(true);
 			toast.error("Couldn't copy. Select the text and copy it manually.");
 		}
 	}
@@ -110,12 +110,12 @@ function AccessDenied({ capability }: { capability: string }) {
 					</Button>
 				</div>
 
-				{manualText !== null && (
+				{showManual && (
 					<textarea
 						readOnly
 						rows={4}
 						aria-label="Access request"
-						value={manualText}
+						value={request}
 						onFocus={(event) => event.currentTarget.select()}
 						className="w-full resize-none rounded-lg border border-border bg-background p-3 text-[13px]/[20px] text-foreground outline-none focus-visible:border-ring"
 					/>
