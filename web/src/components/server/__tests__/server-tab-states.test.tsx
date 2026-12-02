@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -119,7 +119,7 @@ describe("Server tab states", () => {
 		const lockState = screen
 			.getByText("You can't see proxy routes")
 			.closest("[data-slot='query-state']");
-		expect(lockState?.querySelector("span.bg-elevated")).toHaveClass("border-0", "bg-elevated");
+		expect(lockState?.querySelector("span.bg-secondary")).toHaveClass("border-0", "bg-secondary");
 
 		rerender(
 			<MemoryRouter>
@@ -136,6 +136,30 @@ describe("Server tab states", () => {
 		expect(screen.getByText("No probe since 14:01")).toBeInTheDocument();
 		expect(screen.getByText("checkout.takeflow.app")).toBeInTheDocument();
 		expect(screen.getByText("Routes as of 14:01 · 23 total")).toBeInTheDocument();
+	});
+
+	it("shows the last known status of each offline route and tolerates a missing host list", () => {
+		const routes = [
+			{ id: "r1", name: "alpha", hosts: ["alpha.example.test"], status: "healthy" },
+			{ id: "r2", name: "beta", hosts: ["beta.example.test"], status: "degraded" },
+			{ id: "r3", name: "gamma-redirect", hosts: null, status: "unknown" },
+			{ id: "r4", name: "delta", hosts: ["delta.example.test"], status: "paused" },
+		] as unknown as ProxyRouteRecord[];
+
+		wrap(
+			<NetworkProxyTabState
+				variant="offline"
+				server={offlineServer}
+				routes={routes}
+				totalRoutes={3}
+			/>,
+		);
+
+		const row = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+		expect(within(row("alpha.example.test")).getByText("Active")).toBeInTheDocument();
+		expect(within(row("beta.example.test")).getByText("Degraded")).toBeInTheDocument();
+		expect(within(row("gamma-redirect")).getByText("Unknown")).toBeInTheDocument();
+		expect(within(row("delta.example.test")).getByText("Unknown")).toBeInTheDocument();
 	});
 
 	it("renders all four states of Storage", () => {

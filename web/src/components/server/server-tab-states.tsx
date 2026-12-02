@@ -224,6 +224,12 @@ export function ProcessesTabState({
 
 const PROXY_KINDS = ["traefik", "nginx", "caddy", "haproxy", "envoy"];
 
+const OFFLINE_ROUTE_STATUS: Record<ProxyRouteRecord["status"], string> = {
+	healthy: "Active",
+	degraded: "Degraded",
+	unknown: "Unknown",
+};
+
 export function NetworkProxyTabState({
 	variant,
 	server,
@@ -302,7 +308,7 @@ export function NetworkProxyTabState({
 					<QueryState
 						variant="empty"
 						icon={Lock}
-						iconTileClassName="border-0 bg-elevated"
+						iconTileClassName="border-0 bg-secondary"
 						title="You can't see proxy routes"
 						description="Your role is missing proxies.view. Connectivity stays visible."
 						action={
@@ -381,7 +387,9 @@ export function NetworkProxyTabState({
 							</span>
 							<span className="flex-1" />
 							<span className="size-1.5 rounded-full bg-subtle" />
-							<span className="text-[11px] text-muted-foreground">Active</span>
+							<span className="text-[11px] text-muted-foreground">
+								{OFFLINE_ROUTE_STATUS[route.status] ?? "Unknown"}
+							</span>
 						</div>
 					))}
 				</div>
