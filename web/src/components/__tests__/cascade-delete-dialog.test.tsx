@@ -177,10 +177,12 @@ describe("CascadeDeleteDialog single container", () => {
 		);
 	});
 
-	it("pads the footer buttons like the prototype", () => {
+	it("pads the destructive button like the prototype and lets the title column shrink", () => {
 		renderSingle();
-		expect(screen.getByRole("button", { name: "Cancel" }).className).toContain("px-3.5");
-		expect(screen.getByRole("button", { name: "Remove container" }).className).toContain("px-3.5");
+		expect(screen.getByRole("button", { name: "Remove container" }).className).toContain(
+			"has-[>svg]:px-3.5",
+		);
+		expect(screen.getByText("Remove aurora-erp?").parentElement?.className).toContain("min-w-0");
 	});
 
 	it("shows Retry and blocks the confirm when the preview fails", () => {
