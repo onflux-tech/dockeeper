@@ -189,9 +189,7 @@ export default function ComposePage({ serverId }: { serverId?: string }) {
 			<PageHeader
 				title="Compose Stacks"
 				subtitle={
-					!stacksQuery.isLoading ? (
-						<Badge variant="secondary">{totalItems}</Badge>
-					) : undefined
+					!stacksQuery.isLoading ? <Badge variant="secondary">{totalItems}</Badge> : undefined
 				}
 				actions={
 					canManage ? (
@@ -264,9 +262,7 @@ export default function ComposePage({ serverId }: { serverId?: string }) {
 												{entry.status}
 											</Badge>
 										</div>
-										{entry.error && (
-											<p className="mt-0.5 text-destructive">{entry.error}</p>
-										)}
+										{entry.error && <p className="mt-0.5 text-destructive">{entry.error}</p>}
 									</div>
 									<span className="text-muted-foreground">
 										{entry.services_count} service{entry.services_count === 1 ? "" : "s"}
@@ -507,7 +503,11 @@ export default function ComposePage({ serverId }: { serverId?: string }) {
 						setDownTarget(null);
 						setSelectedStack(target);
 						setSheetOpen(true);
-						setInitialOp((prev) => ({ stackId: target.id, op: "down", nonce: (prev?.nonce ?? 0) + 1 }));
+						setInitialOp((prev) => ({
+							stackId: target.id,
+							op: "down",
+							nonce: (prev?.nonce ?? 0) + 1,
+						}));
 					}}
 				/>
 			)}

@@ -36,7 +36,12 @@ vi.mock("@/hooks/use-permissions", () => ({
 }));
 
 vi.mock("@/hooks/use-collection", () => ({
-	useCollection: () => ({ data: { items: [] }, isLoading: false, isError: false, refetch: vi.fn() }),
+	useCollection: () => ({
+		data: { items: [] },
+		isLoading: false,
+		isError: false,
+		refetch: vi.fn(),
+	}),
 }));
 
 const servers: ServerRecord[] = [
