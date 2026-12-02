@@ -115,19 +115,26 @@ describe("server resource routes", () => {
 	it("blocks a role without the resource capability", async () => {
 		setAdmin([]);
 		renderAt("/servers/s1/networks");
-		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("heading", { name: "You can't open Network" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("No group")).toBeInTheDocument();
 	});
 
 	it("blocks a role without the compose capability", async () => {
 		setAdmin([]);
 		renderAt("/servers/s1/compose");
-		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("heading", { name: "You can't open Stacks" }),
+		).toBeInTheDocument();
 	});
 
 	it("blocks a role without the proxies capability", async () => {
 		setAdmin([]);
 		renderAt("/servers/s1/proxies");
-		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("heading", { name: "You can't open Proxies" }),
+		).toBeInTheDocument();
 	});
 
 	it("renders the servers page on the create route for a manager", async () => {
@@ -139,7 +146,10 @@ describe("server resource routes", () => {
 	it("blocks the create route without servers.manage", async () => {
 		setAdmin(["servers.view"]);
 		renderAt("/servers/create");
-		expect(await screen.findByText("Access Denied")).toBeInTheDocument();
+		expect(
+			await screen.findByRole("heading", { name: "You can't open Servers" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("servers.manage", { selector: "dd" })).toBeInTheDocument();
 	});
 
 	it("remounts proxies when only the query changes", async () => {
