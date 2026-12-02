@@ -75,7 +75,7 @@ func handleSetup(e *core.RequestEvent) error {
 
 	slog.Info("admin account created", "email", body.Email)
 
-	return respondWithTokens(e, admin, true, nil)
+	return respondWithTokens(e, admin, true, nil, []string{})
 }
 
 // POST /api/dk/auth/login — authenticate with email and password.
@@ -118,7 +118,7 @@ func handleLogin(rbacStore *store.RBACStore) func(e *core.RequestEvent) error {
 			caps, _ := rbacStore.GetUserCapabilities(dkUser.Id)
 
 			slog.Info("user logged in", "email", body.Email, "ip", e.RealIP())
-			return respondWithTokens(e, dkUser, false, caps)
+			return respondWithTokens(e, dkUser, false, caps, userGroupNames(rbacStore, dkUser.Id))
 		}
 
 		// Fallback: try _superusers (admin users).
@@ -139,7 +139,7 @@ func handleLogin(rbacStore *store.RBACStore) func(e *core.RequestEvent) error {
 
 		slog.Info("admin logged in", "email", body.Email, "ip", e.RealIP())
 
-		return respondWithTokens(e, admin, true, nil)
+		return respondWithTokens(e, admin, true, nil, userGroupNames(rbacStore, admin.Id))
 	}
 }
 
@@ -151,7 +151,7 @@ func handleRefresh(rbacStore *store.RBACStore) func(e *core.RequestEvent) error 
 		if !isSuperuser {
 			caps, _ = rbacStore.GetUserCapabilities(e.Auth.Id)
 		}
-		return respondWithTokens(e, e.Auth, isSuperuser, caps)
+		return respondWithTokens(e, e.Auth, isSuperuser, caps, userGroupNames(rbacStore, e.Auth.Id))
 	}
 }
 
@@ -193,6 +193,7 @@ func handleMe(rbacStore *store.RBACStore) func(e *core.RequestEvent) error {
 			"updated":      e.Auth.GetDateTime("updated"),
 			"is_superuser": isSuperuser,
 			"capabilities": caps,
+			"groups":       userGroupNames(rbacStore, e.Auth.Id),
 		})
 	}
 }
@@ -237,7 +238,7 @@ func handleStatus(e *core.RequestEvent) error {
 }
 
 // respondWithTokens generates access + refresh tokens and returns the auth response.
-func respondWithTokens(e *core.RequestEvent, user *core.Record, isSuperuser bool, caps []string) error {
+func respondWithTokens(e *core.RequestEvent, user *core.Record, isSuperuser bool, caps []string, groups []string) error {
 	accessToken, err := user.NewStaticAuthToken(accessTokenDuration)
 	if err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{
@@ -258,6 +259,9 @@ func respondWithTokens(e *core.RequestEvent, user *core.Record, isSuperuser bool
 	if caps == nil {
 		caps = []string{}
 	}
+	if groups == nil {
+		groups = []string{}
+	}
 
 	return e.JSON(http.StatusOK, map[string]any{
 		"token":   accessToken,
@@ -269,6 +273,16 @@ func respondWithTokens(e *core.RequestEvent, user *core.Record, isSuperuser bool
 			"updated":      user.GetDateTime("updated"),
 			"is_superuser": isSuperuser,
 			"capabilities": caps,
+			"groups":       groups,
 		},
 	})
+}
+
+func userGroupNames(rbacStore *store.RBACStore, userID string) []string {
+	names, err := rbacStore.GetUserGroupNames(userID)
+	if err != nil {
+		slog.Warn("failed to load user groups", "user_id", userID, "error", err)
+		return []string{}
+	}
+	return names
 }
