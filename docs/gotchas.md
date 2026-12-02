@@ -47,7 +47,7 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 ## Collection do PocketBase é superuser-only por padrão
 
 **Sintoma:** a página abre para um `dk_users`, mas a lista mostra “No X found” ou o realtime não entrega nada; a chamada `/api/collections/<nome>/records` responde 403.
-**Causa:** as base collections são criadas sem `ListRule`/`ViewRule` (`migrations/01_collections.go`), e o PocketBase nega list/view a não-superuser quando a regra é `nil`. O token de `dk_users` não bypassa. Hoje `networks` e `volumes` têm `@request.auth.collectionName = "dk_users"`; as demais collections continuam nil. A collection `settings` guarda `s3_secret_key` e deve continuar nil.
+**Causa:** as base collections são criadas sem `ListRule`/`ViewRule` (`migrations/01_collections.go`), e o PocketBase nega list/view a não-superuser quando a regra é `nil`. O token de `dk_users` não bypassa. Hoje `networks`, `volumes` e `server_connectivity_raw` têm `@request.auth.collectionName = "dk_users"`; as demais collections continuam nil. `containers` e `host_apps` continuam superuser-only: a aba Network & proxy não os lê para o status da rota de um `dk_users`, e sim o `app_state` que o manager resolve em `/api/dk/proxies` (veja “Status de rota de proxy”, último parágrafo); no frontend, o estado “não sei” (flags `known`) degrada o upstream para o texto cru e esconde Disabled e Add check. A collection `settings` guarda `s3_secret_key` e deve continuar nil.
 **Correção:** para abrir leitura, defina `ListRule`/`ViewRule` numa migration nova, sempre nomeando a collection (`@request.auth.collectionName = "dk_users"`); `@request.auth.id != ""` também aceita a collection `users` pública do PocketBase. Escrita continua nil e passa pelas rotas `*.manage`. Não abra `settings` sem antes mover ou criptografar as credenciais S3.
 
 ## Frontend embutido desatualizado
@@ -187,6 +187,56 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Sintoma:** uma rota nginx/HAProxy aparece `degraded` com o upstream saudável, ou `unknown` com o serviço no ar.
 **Causa:** o coletor de proxies proba o upstream por TCP a partir do host do agent, não do namespace do proxy. Nome de container que só resolve na rede Docker vira `unknown`; um upstream alcançável apenas de dentro da rede, ou bloqueado por firewall para o host, vira `degraded`. Membros `backup`/`down` (nginx) e `backup`/`disabled` (HAProxy) são ignorados de propósito.
 **Correção:** trate o status como sinal de alcançabilidade do agent. Rota de vhost sem `proxy_pass` (redirect, estático) é `unknown` e não rebaixa a instância; a instância só é `degraded` se alguma rota verificada caiu, e só é `healthy` se ao menos uma rota foi verificada. Não volte a fixar `healthy` nem inclua rota `unknown` na agregação.
+
+`App stopped` não vem desse status: o manager resolve `app_state` (`running`, `stopped`, `unknown`) por instância em `GET /api/dk/proxies/instances`, lendo `host_apps` (systemd, process) ou `containers` (docker, com fallback por imagem no Traefik). Erro de consulta ou falta de registro é `unknown`, nunca `stopped`.
+
+## Id de rota e instância de proxy muda a cada report
+
+**Sintoma:** a cada minuto o dialog de uma rota fecha ou perde o foco, as linhas piscam `Unknown` ou o filtro por kind fica vazio.
+**Causa:** `ProxyStore.Replace` recria os records de `proxy_instances` e `proxy_routes` a cada report do agent (60 s), então o `id` do PocketBase não identifica a rota entre dois polls.
+**Correção:** no frontend use as chaves estáveis de `web/src/lib/proxy-routes.ts` (`instanceKey = kind|source|app`; `routeKey = instanceKey|name|paths|hosts|upstreams|n`) para seleção, foco e `key` de lista. Não junte duas respostas de polls diferentes por `record.id`: `GET /api/dk/proxies/routes` devolve `instance_kind`, `instance_source` e `instance_app` lidos na mesma transação, e a UI casa a instância por essa identidade. Dialogs abertos ficam fora dos retornos antecipados de loading, vazio e offline. Não guarde `record.id` de rota ou instância em estado de UI.
+
+## Query com polling que falhou sem dados volta a `pending`
+
+**Sintoma:** com `refetchInterval`, a aba inteira volta ao esqueleto de carregamento a cada ciclo depois de um erro.
+**Causa:** o React Query devolve `status: "pending"` ao refazer uma query em erro que não tem `data`; `isError` fica falso durante a busca.
+**Correção:** primeiro carregamento é `isPending && !isFetched`; falha é `isError || (isPending && isFetched)`.
+
+## Classe Tailwind de token inexistente falha em silêncio
+
+**Sintoma:** fundo, hover ou borda aparecem transparentes; lint, tipos e testes de classe passam.
+**Causa:** o Tailwind não gera CSS para uma cor que não está em `@theme inline` (`web/src/index.css`), como `bg-elevated`.
+**Correção:** use só os tokens da tabela hex → token do `design-export/README.md` e confirme o CSS computado no navegador.
+
+## Alvo do probe de internet duplicado no frontend
+
+**Sintoma:** a faixa de conectividade mostra “TCP 1.1.1.1:443” mesmo depois de o agent mudar o alvo do probe.
+**Causa:** o agent sonda `1.1.1.1:443` em `internal/agent/collector/connectivity.go` e não reporta o alvo; `INTERNET_PROBE_TARGET` em `web/src/lib/connectivity-history.ts` é uma cópia fixa.
+**Correção:** ao mudar o alvo no agent, mude a constante do frontend e o teste que a fixa no mesmo commit; se o alvo virar configurável, o agent precisa reportá-lo em `connectivity_details`.
+
+## Aba Network & proxy: elemento `sr-only` estoura o scroll do documento
+
+**Sintoma:** em viewport estreita a página inteira rola na horizontal (`documentElement.scrollWidth` maior que a janela) embora a tabela role dentro do card.
+**Causa:** `sr-only` é `position: absolute`; se nenhum ancestral é posicionado, o containing block é a viewport e o `overflow-x-auto` do wrapper não recorta o elemento.
+**Correção:** torne o wrapper de scroll `relative` (`relative overflow-x-auto`) sempre que a tabela tiver texto `sr-only` dentro. Confirme medindo `document.documentElement.scrollWidth` em 390 px, e não só o container da tabela.
+
+## Conteúdo longo alarga o Dialog em vez de truncar
+
+**Sintoma:** com título ou host longo, o diálogo rola na horizontal e o X e os botões ficam cortados, mesmo com `truncate` no título.
+**Causa:** `DialogContent` é um grid sem colunas declaradas; o item de grid tem `min-width: auto` e cresce com o conteúdo.
+**Correção:** declare `grid-cols-[minmax(0,1fr)]` no `DialogContent` e dê `title` ao texto cortado. Teste de UI com um host de 40 caracteres ou mais.
+
+## Devolver foco rola a tabela que tem `scroll-padding`
+
+**Sintoma:** ao fechar um diálogo, a tabela rolada na horizontal volta para o começo e a coluna que estava à vista some.
+**Causa:** o contêiner usa `scroll-pl-*` para o Tab não parar sob a coluna fixa, e `element.focus()` num botão dessa coluna rola para tirá-lo da área reservada.
+**Correção:** devolva o foco com `focus({ preventScroll: true })`. `scroll-margin` no alvo não substitui o `scroll-padding`: o Chrome não rola um elemento que está só encoberto.
+
+## Teste com goroutine do manager precisa esperar o fim
+
+**Sintoma:** `go test ./internal/manager/services` dá panic de nil pointer em outro teste do pacote, de vez em quando.
+**Causa:** o teste dispara um backup ou restore e retorna antes da goroutine terminar; ela grava depois que o app de teste foi destruído.
+**Correção:** espere o estado final com `require.Eventually` (status ou `progress.status`) antes de retornar.
 
 ## Badge de update não aparece em frota com agent antigo
 

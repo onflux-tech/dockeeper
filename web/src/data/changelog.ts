@@ -11,6 +11,30 @@ export const changelog: ChangelogEntry[] = [
 				type: "feat",
 				area: "web",
 				description:
+					"Added the Network and proxy tab on server detail with a connectivity strip (internet, DNS and gateway sparklines, HTTP and TCP check ratio) and a proxy routes panel with instance chips, filter, route status, health check summary, an Add check shortcut and a route detail dialog.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"The Network and proxy tab no longer says no proxy was detected on servers that do report proxy routes.",
+			},
+			{
+				type: "fix",
+				area: "web",
+				description:
+					"The health check form lists the containers of the chosen server, so the Container field no longer comes up empty on large fleets.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Proxy instances now report whether their app is running, health checks keep the last successful latency and status code, and the connectivity samples are readable by dashboard users. Without superuser access the Network and proxy tab shows routes and connectivity, but not resolved upstream names or health check shortcuts.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
 					"Rebuilt the sign in, first run and access denied screens to the redesign, with a show password toggle, clearer error messages, the manager version and API docs link in the footer, and an access denied page that names the missing capability, your group and the link you opened, with a button to copy an access request. The sidebar now shows your group name and the auth endpoints return it.",
 			},
 			{

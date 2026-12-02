@@ -80,6 +80,8 @@ No processo completo, antes do `/review`:
 | 2026-11-30 | Server detail e agent update: não exportar constantes fora de `.tsx` para evitar warnings do react-refresh; usar o mesmo filtro de status entre badge da aba e lista de pendências. |
 | 2026-12-01 | Compose stacks: listagem/detalhe via `/api/dk/compose` e `useServers()` para `dk_users`, `compose_stacks` em `query-invalidation.ts`, `StackSheet` com confirmação explícita no `Down` e resultado por stack no import. |
 | 2026-12-02 | Auth: campo novo da sessão (`groups`) precisa sair em `/me` e dentro de `admin` em login, setup e refresh, porque a store grava `res.admin` a cada refresh; testes de rota do setup precisam de um `TestApp` com um só superuser trocado para `core.DefaultInstallerEmail`, já que o app de teste nasce com superusers. |
+| 2026-12-02 | Aba Network & proxy: o QA de UI mede `document.documentElement.scrollWidth` em 390 px, não só o container da tabela, porque `sr-only` absoluto escapa do `overflow-x-auto` sem ancestral posicionado; id de rota/instância de proxy muda a cada report e a UI usa chaves estáveis (veja `docs/gotchas.md`). |
+| 2026-12-02 | Gate do 31a: a régua visual precisa preservar a família de fonte (`font-['Geist_Mono']` no HTML exportado) e o QA confere o CSS computado, porque classe de token inexistente falha em silêncio; teste com estado de query fixo não vê a volta a `pending` do polling. |
 
 ## Cadência
 
