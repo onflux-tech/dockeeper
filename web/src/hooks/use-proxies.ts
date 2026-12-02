@@ -17,6 +17,7 @@ export interface UseProxiesOptions {
 	kind?: string;
 	search?: string;
 	enabled?: boolean;
+	refetchInterval?: number | false;
 }
 
 function authHeaders(): Record<string, string> {
@@ -51,6 +52,7 @@ export function useProxyInstances(options: UseProxiesOptions = {}) {
 		queryKey: ["proxy-instances", params],
 		queryFn: () => fetchJson(`/api/dk/proxies/instances?${params}`),
 		enabled: options.enabled !== false,
+		refetchInterval: options.refetchInterval,
 	});
 }
 
@@ -60,5 +62,6 @@ export function useProxyRoutes(options: UseProxiesOptions = {}) {
 		queryKey: ["proxy-routes", params],
 		queryFn: () => fetchJson(`/api/dk/proxies/routes?${params}`),
 		enabled: options.enabled !== false,
+		refetchInterval: options.refetchInterval,
 	});
 }

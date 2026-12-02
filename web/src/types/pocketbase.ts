@@ -138,6 +138,19 @@ export interface TemperatureSensor {
 	celsius: number;
 }
 
+export interface ServerConnectivityRawRecord extends BaseRecord {
+	server: string;
+	timestamp: string;
+	internet_ok: boolean;
+	internet_ms: number;
+	dns_ok: boolean;
+	dns_ms: number;
+	gateway_ok: boolean;
+	gateway_ms: number;
+	gateway_method: string;
+	error: string;
+}
+
 export interface ServerMetricsRawRecord extends BaseRecord {
 	server: string;
 	timestamp: string;
@@ -348,6 +361,7 @@ export interface ProxyInstanceRecord extends BaseRecord {
 	config_path: string;
 	admin_url: string;
 	status: "healthy" | "degraded" | "unknown";
+	app_state?: "running" | "stopped" | "unknown";
 	last_seen: string;
 	routes_count?: number;
 }
@@ -395,10 +409,12 @@ export interface HealthCheckRecord extends BaseRecord {
 	consecutive_successes: number;
 	last_check_at: string;
 	next_check_at: string;
+	last_success_ms: number;
+	last_status_code: number;
 }
 
 export interface HealthCheckLogRecord extends BaseRecord {
-	check: string;
+	health_check: string;
 	status_code: number;
 	response_time_ms: number;
 	success: boolean;
@@ -488,6 +504,7 @@ export interface Collections {
 	volumes: VolumeRecord;
 	compose_stacks: ComposeStackRecord;
 	server_metrics_raw: ServerMetricsRawRecord;
+	server_connectivity_raw: ServerConnectivityRawRecord;
 	server_metrics_hourly: ServerMetricsAggRecord;
 	server_metrics_daily: ServerMetricsAggRecord;
 	container_metrics_raw: ContainerMetricsRawRecord;
