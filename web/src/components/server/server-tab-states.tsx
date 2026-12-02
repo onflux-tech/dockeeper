@@ -377,7 +377,7 @@ export function NetworkProxyTabState({
 							className="flex h-[32px] items-center gap-2 border-t border-border px-3 text-[12px]"
 						>
 							<span className="truncate font-medium text-foreground">
-								{route.hosts[0] || route.name}
+								{route.hosts?.[0] || route.name}
 							</span>
 							<span className="flex-1" />
 							<span className="size-1.5 rounded-full bg-subtle" />
