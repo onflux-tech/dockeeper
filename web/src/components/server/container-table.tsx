@@ -111,7 +111,7 @@ export function ContainerTable({
 	groupByStack = false,
 	onSelectContainer,
 }: ContainerTableProps) {
-	const [pickedIds, setSelected] = useState<Set<string>>(new Set());
+	const [pickedIds, setPickedIds] = useState<Set<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<{
 		ids: string[];
 		name: string;
@@ -173,14 +173,14 @@ export function ContainerTable({
 
 	function toggleAll() {
 		if (allSelected) {
-			setSelected(new Set());
+			setPickedIds(new Set());
 		} else {
-			setSelected(new Set(processed.map((c) => c.id)));
+			setPickedIds(new Set(processed.map((c) => c.id)));
 		}
 	}
 
 	function toggleOne(id: string) {
-		setSelected((prev) => {
+		setPickedIds((prev) => {
 			const next = new Set(prev);
 			if (next.has(id)) next.delete(id);
 			else next.add(id);
@@ -218,7 +218,7 @@ export function ContainerTable({
 			setBatchJobId(result.job_id);
 			setBatchAction(action);
 			setBatchDialogOpen(true);
-			setSelected(new Set());
+			setPickedIds(new Set());
 		} catch {
 			toast.error(`Failed to submit batch ${action}`);
 		} finally {
@@ -246,7 +246,7 @@ export function ContainerTable({
 				toast.warning(`Remove: ${succeeded} succeeded, ${failed} failed`);
 			}
 		}
-		setSelected(new Set());
+		setPickedIds(new Set());
 		setRemoveTarget(null);
 	}
 
@@ -590,7 +590,7 @@ export function ContainerTable({
 							</PopoverContent>
 						</Popover>
 					)}
-					<Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+					<Button size="sm" variant="ghost" onClick={() => setPickedIds(new Set())}>
 						Clear
 					</Button>
 				</div>

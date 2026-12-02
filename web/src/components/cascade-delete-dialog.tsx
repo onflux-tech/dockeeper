@@ -494,6 +494,7 @@ function OptionRow({
 		>
 			<Checkbox
 				id={id}
+				className="disabled:opacity-100"
 				checked={checked && !disabled}
 				disabled={disabled}
 				onCheckedChange={(value) => onCheckedChange(value === true)}
@@ -592,7 +593,7 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 					<Trash2 className="size-4 text-destructive" />
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<AlertDialogTitle className="text-[17px] leading-snug font-semibold break-all">
+					<AlertDialogTitle className="text-[17px] leading-snug font-semibold break-words">
 						{title}
 					</AlertDialogTitle>
 					<AlertDialogDescription className={cn("text-xs text-subtle", !subtitle && "sr-only")}>
@@ -611,7 +612,10 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 			</div>
 
 			{isBulkContainers && items.length > 0 ? (
-				<ul className="flex max-h-44 flex-col overflow-x-hidden overflow-y-auto rounded-lg border border-border">
+				<ul
+					aria-label="Containers to remove"
+					className="flex max-h-44 flex-col overflow-x-hidden overflow-y-auto rounded-lg border border-border"
+				>
 					{items.map((item) => (
 						<li
 							key={item.id}
