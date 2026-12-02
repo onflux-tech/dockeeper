@@ -232,6 +232,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** `DialogContent` é um grid sem colunas declaradas; o item de grid tem `min-width: auto` e cresce com o conteúdo.
 **Correção:** declare `grid-cols-[minmax(0,1fr)]` no `DialogContent` e dê `title` ao texto cortado. Teste de UI com um host de 40 caracteres ou mais.
 
+## Nome longo alarga a tabela em vez de truncar
+
+**Sintoma:** uma referência de imagem com `@sha256:` faz a tabela rolar na horizontal e esconde os botões de ação; num diálogo de confirmação, o texto e os botões saem da caixa.
+**Causa:** com layout automático, `truncate` não limita a largura de uma célula; em texto corrido, uma palavra sem espaço não quebra.
+**Correção:** num elemento dentro da célula, `line-clamp-1 break-all` e `title` (mais `whitespace-normal`, porque o `TableCell` aplica `nowrap`). Isso reduz só a largura mínima do texto: com nomes curtos as colunas não mudam. `w-full max-w-0` ou largura percentual na célula redistribuem as colunas mesmo sem nome longo. Em texto corrido de diálogo use `wrap-anywhere` (as descrições já trazem do componente); dentro de `ScrollArea` do Radix, `truncate` não limita. O jsdom não calcula layout: meça no navegador com uma referência de 100 caracteres, abrindo também os diálogos.
+
 ## Devolver foco rola a tabela que tem `scroll-padding`
 
 **Sintoma:** ao fechar um diálogo, a tabela rolada na horizontal volta para o começo e a coluna que estava à vista some.
