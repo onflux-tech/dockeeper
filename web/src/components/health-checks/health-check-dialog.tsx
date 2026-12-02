@@ -29,10 +29,12 @@ export interface HealthCheckDialogProps {
 	check?: HealthCheckRecord;
 	serverID?: string;
 	initialTargetType?: "container" | "host_app";
+	initialContainer?: string;
 	initialAppSource?: "systemd" | "pm2" | "process";
 	initialAppName?: string;
 	initialPort?: number;
 	initialName?: string;
+	returnFocusTo?: () => HTMLElement | null;
 }
 
 export function HealthCheckDialog({
@@ -41,19 +43,17 @@ export function HealthCheckDialog({
 	check,
 	serverID,
 	initialTargetType,
+	initialContainer,
 	initialAppSource,
 	initialAppName,
 	initialPort,
 	initialName,
+	returnFocusTo,
 }: HealthCheckDialogProps) {
 	const canViewServers = useHasCapability("servers.view");
 	const canViewContainers = useHasCapability("containers.view");
 	const canViewHostApps = useHasCapability("host.apps.view");
 	const { data: servers } = useServers(open && canViewServers);
-	const { data: containers } = useCollection("containers", {
-		perPage: 500,
-		enabled: open && canViewContainers,
-	});
 	const createMut = useCreateHealthCheck();
 	const updateMut = useUpdateHealthCheck();
 
@@ -64,7 +64,7 @@ export function HealthCheckDialog({
 	const [targetType, setTargetType] = useState<"container" | "host_app">(
 		check?.target_type ?? initialTargetType ?? "container",
 	);
-	const [container, setContainer] = useState(check?.container ?? "");
+	const [container, setContainer] = useState(check?.container ?? initialContainer ?? "");
 	const [appSource, setAppSource] = useState<"systemd" | "pm2" | "process">(
 		check?.app_source ?? initialAppSource ?? "systemd",
 	);
@@ -96,6 +96,12 @@ export function HealthCheckDialog({
 		check?.restart_window_minutes?.toString() ?? "60",
 	);
 	const [enabled, setEnabled] = useState(check?.enabled ?? true);
+
+	const { data: containers } = useCollection("containers", {
+		perPage: 500,
+		filter: eqFilter("server", server),
+		enabled: open && canViewContainers,
+	});
 
 	const { data: hostApps } = useCollection("host_apps", {
 		perPage: 200,
@@ -159,7 +165,15 @@ export function HealthCheckDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+			<DialogContent
+				className="sm:max-w-lg max-h-[85vh] overflow-y-auto"
+				onCloseAutoFocus={(event) => {
+					const target = returnFocusTo?.();
+					if (!target) return;
+					event.preventDefault();
+					target.focus({ preventScroll: true });
+				}}
+			>
 				<DialogHeader>
 					<DialogTitle>{isEdit ? "Edit Health Check" : "New Health Check"}</DialogTitle>
 				</DialogHeader>
