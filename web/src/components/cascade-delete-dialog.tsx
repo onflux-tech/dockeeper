@@ -702,13 +702,11 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 			) : null}
 
 			<AlertDialogFooter className="flex-row justify-end gap-2 pt-1">
-				<AlertDialogCancel variant="ghost" className="h-9 px-3.5">
-					Cancel
-				</AlertDialogCancel>
+				<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
 				<AlertDialogAction
 					onClick={handleConfirm}
 					variant="destructive"
-					className="h-9 px-3.5 has-[>svg]:px-3.5"
+					className="has-[>svg]:px-3.5"
 					disabled={isLoading || isError}
 				>
 					<Trash2 />

@@ -293,4 +293,32 @@ describe("ContainerTable server status", () => {
 			container_ids: ["ctr2"],
 		});
 	});
+	it("applies a bulk tag only to the visible rows after the page changed", async () => {
+		const user = userEvent.setup();
+		const worker = { ...containerFixture, id: "ctr2", name: "worker" };
+		const tree = (rows: ContainerRecord[]) => (
+			<MemoryRouter>
+				<TooltipProvider>
+					<ContainerTable
+						containers={rows}
+						isLoading={false}
+						sortKey="name"
+						sortDir="asc"
+						onSortChange={vi.fn()}
+						serverStatus={{ srv1: "online" }}
+					/>
+				</TooltipProvider>
+			</MemoryRouter>
+		);
+		const { rerender } = render(tree([containerFixture, worker]));
+
+		await user.click(screen.getAllByRole("checkbox")[0]);
+		rerender(tree([worker]));
+		await user.click(screen.getByRole("button", { name: "Tag" }));
+		await user.click(screen.getByRole("button", { name: /critical/i }));
+
+		expect(mocks.bulkApply).toHaveBeenLastCalledWith(
+			expect.objectContaining({ tag: "critical", resource_ids: ["ctr2"] }),
+		);
+	});
 });
