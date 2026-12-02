@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { ContainerSheet } from "../container-sheet";
 import type { ContainerRecord } from "@/types/pocketbase";
@@ -55,7 +56,8 @@ vi.mock("@/components/tag-selector", () => ({
 }));
 
 vi.mock("@/components/cascade-delete-dialog", () => ({
-	CascadeDeleteDialog: () => null,
+	CascadeDeleteDialog: ({ open, serverName }: { open: boolean; serverName?: string }) =>
+		open ? <div data-testid="remove-dialog" data-server-name={serverName} /> : null,
 }));
 
 vi.mock("@/components/server/image-updates-dialogs", () => ({
@@ -194,5 +196,30 @@ describe("ContainerSheet", () => {
 
 		expect(screen.getByText("Couldn't load postgres-main")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+	});
+	it("passes the server name to the remove dialog", async () => {
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter>
+				<ContainerSheet
+					open={true}
+					onOpenChange={vi.fn()}
+					containers={containers}
+					selectedContainer={containers[0]}
+					onSelectContainer={vi.fn()}
+					serverNameMap={new Map([["s1", "TakeFlow PROD"]])}
+					serverOnlineMap={new Map([["s1", true]])}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.queryByTestId("remove-dialog")).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "More actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /Remove/ }));
+
+		expect(screen.getByTestId("remove-dialog")).toHaveAttribute(
+			"data-server-name",
+			"TakeFlow PROD",
+		);
 	});
 });

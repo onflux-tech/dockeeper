@@ -44,6 +44,7 @@
 	--color-info-foreground: var(--info-foreground);
 	--color-subtle: var(--subtle);
 	--color-border-strong: var(--border-strong);
+	--color-control: var(--control);
 	--color-accent-soft: var(--accent-soft);
 	--color-log-1: var(--log-1);
 	--color-log-2: var(--log-2);
@@ -110,6 +111,7 @@
 	--info-foreground: #0b0d0c;
 	--subtle: #808a84;
 	--border-strong: #2e3833;
+	--control: #4a5650;
 	--accent-soft: #3ddc841f;
 	--log-1: oklch(0.65 0.2 240);
 	--log-2: oklch(0.65 0.2 155);
@@ -165,6 +167,7 @@
 	--info-foreground: #0b0d0c;
 	--subtle: #808a84;
 	--border-strong: #2e3833;
+	--control: #4a5650;
 	--accent-soft: #3ddc841f;
 	--log-1: oklch(0.65 0.2 240);
 	--log-2: oklch(0.65 0.2 155);

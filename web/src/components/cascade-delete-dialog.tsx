@@ -342,10 +342,11 @@ function keptLine(policies: BackupPolicyRecord[] | undefined, canViewBackups: bo
 function volumeRowContent(
 	volumes: ResourceCountWithItems | undefined,
 	removeVolumes: boolean,
+	summarize: boolean,
 ): React.ReactNode {
 	const items = volumes?.items ?? [];
 	const fate = removeVolumes ? "will be removed" : "kept";
-	if (items.length > 0) {
+	if (items.length > 0 && !summarize) {
 		return (
 			<div className="flex flex-col gap-1">
 				{items.map((item) => (
@@ -376,6 +377,7 @@ interface ImpactRowData {
 function containerImpactRows(
 	preview: ContainerCascadePreview,
 	removeVolumes: boolean,
+	summarizeVolumes: boolean,
 ): ImpactRowData[] {
 	const { impact } = preview;
 	const rows: ImpactRowData[] = [];
@@ -395,7 +397,10 @@ function containerImpactRows(
 		(volumes?.protected ?? 0) > 0 ||
 		(volumes?.items ?? []).length > 0
 	) {
-		rows.push({ label: "Volumes", content: volumeRowContent(volumes, removeVolumes) });
+		rows.push({
+			label: "Volumes",
+			content: volumeRowContent(volumes, removeVolumes, summarizeVolumes),
+		});
 	}
 	if ((impact.backup_policies?.deletable ?? 0) > 0) {
 		rows.push({
@@ -450,7 +455,7 @@ function ImpactTable({ rows }: { rows: ImpactRowData[] }) {
 					className="flex min-h-8 items-start gap-2.5 border-t border-border px-3 py-1.5 first:border-t-0"
 				>
 					<span className="w-[112px] shrink-0 text-xs text-muted-foreground">{label}</span>
-					<div className="min-w-0 flex-1 text-xs break-all text-foreground">{content}</div>
+					<div className="min-w-0 flex-1 text-xs break-words text-foreground">{content}</div>
 				</div>
 			))}
 		</div>
@@ -568,7 +573,7 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 		entityType === "volume" && preview ? (preview as VolumeCascadePreview) : null;
 
 	const impactRows = containerPreview
-		? containerImpactRows(containerPreview, removeVolumes)
+		? containerImpactRows(containerPreview, removeVolumes, isBulkContainers)
 		: volumePreview
 			? volumeImpactRows(volumePreview)
 			: [];
@@ -634,6 +639,14 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 				<ImpactTable rows={impactRows} />
 			)}
 
+			{!isLoading && !isError && containerPreview && impactRows.length === 0 ? (
+				<p className="text-[13px] leading-5 text-muted-foreground">
+					{isBulkContainers
+						? "Docker removes these containers. Nothing else is attached to them."
+						: "Docker removes the container. Nothing else is attached to it."}
+				</p>
+			) : null}
+
 			{containerPreview && showContainerOptions ? (
 				<div className="flex flex-col gap-2">
 					<OptionRow
@@ -685,10 +698,13 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 			) : null}
 
 			<AlertDialogFooter className="flex-row justify-end gap-2 pt-1">
-				<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
+				<AlertDialogCancel variant="ghost" className="h-9 px-3.5">
+					Cancel
+				</AlertDialogCancel>
 				<AlertDialogAction
 					onClick={handleConfirm}
 					variant="destructive"
+					className="h-9 px-3.5 has-[>svg]:px-3.5"
 					disabled={isLoading || isError}
 				>
 					<Trash2 />

@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
 	MoreHorizontal,
@@ -111,7 +111,7 @@ export function ContainerTable({
 	groupByStack = false,
 	onSelectContainer,
 }: ContainerTableProps) {
-	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const [pickedIds, setSelected] = useState<Set<string>>(new Set());
 	const [removeTarget, setRemoveTarget] = useState<{
 		ids: string[];
 		name: string;
@@ -159,6 +159,11 @@ export function ContainerTable({
 	// ── Data is pre-sorted and pre-filtered by parent ───────────────────
 	const processed = containers;
 
+	const selected = useMemo(() => {
+		const visible = new Set(containers.map((c) => c.id));
+		return new Set([...pickedIds].filter((id) => visible.has(id)));
+	}, [pickedIds, containers]);
+
 	// ── Selection helpers ────────────────────────────────────────────────
 	const allSelected = processed.length > 0 && processed.every((c) => selected.has(c.id));
 
@@ -196,13 +201,11 @@ export function ContainerTable({
 	async function handleBulk(action: "start" | "stop" | "restart" | "remove") {
 		const ids = [...selected];
 		if (action === "remove") {
+			const items = containers.filter((c) => selected.has(c.id)).map(removeItem);
 			setRemoveTarget({
-				ids,
-				name: `${ids.length} containers`,
-				items: ids.flatMap((id) => {
-					const container = containers.find((item) => item.id === id);
-					return container ? [removeItem(container)] : [];
-				}),
+				ids: items.map((item) => item.id),
+				name: items.length === 1 ? items[0].name : `${items.length} containers`,
+				items,
 			});
 			return;
 		}
