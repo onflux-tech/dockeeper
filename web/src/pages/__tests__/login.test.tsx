@@ -195,6 +195,16 @@ describe("LoginPage", () => {
 			await waitFor(() => expect(screen.getByText("home")).toBeInTheDocument());
 		});
 
+		it("accepts a short password when signing in", async () => {
+			const user = userEvent.setup();
+			renderLogin();
+
+			await fillAndSubmit(user, "Sign in", "ana@example.com", "short");
+
+			await waitFor(() => expect(mocks.login).toHaveBeenCalledWith("ana@example.com", "short"));
+			expect(screen.queryByText("Use at least 8 characters.")).not.toBeInTheDocument();
+		});
+
 		it("toggles the password visibility", async () => {
 			const user = userEvent.setup();
 			renderLogin();
@@ -256,6 +266,31 @@ describe("LoginPage", () => {
 
 			expect(await screen.findByText("Use at least 8 characters.")).toBeInTheDocument();
 			expect(mocks.setup).not.toHaveBeenCalled();
+			expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+		});
+
+		it("shows the attempts message for a 429 on first run too", async () => {
+			mocks.setup.mockRejectedValue(new ApiRequestError("rate limited", 429));
+			const user = userEvent.setup();
+			renderLogin();
+			await screen.findByRole("button", { name: "Create account" });
+
+			await fillAndSubmit(user, "Create account", "root@example.com", "a strong password");
+
+			expect(await screen.findByRole("alert")).toHaveTextContent(
+				"Too many attempts. Try again later.",
+			);
+		});
+
+		it("shows the generic message when setup cannot reach the server", async () => {
+			mocks.setup.mockRejectedValue(new TypeError("Failed to fetch"));
+			const user = userEvent.setup();
+			renderLogin();
+			await screen.findByRole("button", { name: "Create account" });
+
+			await fillAndSubmit(user, "Create account", "root@example.com", "a strong password");
+
+			expect(await screen.findByRole("alert")).toHaveTextContent("An unexpected error occurred");
 		});
 
 		it("shows the server message of a failed setup without the sign in wording", async () => {

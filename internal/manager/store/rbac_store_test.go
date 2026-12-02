@@ -94,6 +94,18 @@ func TestGetUserGroupNamesSortsSeveralGroupsByName(t *testing.T) {
 	require.Equal(t, []string{"Administrators", "Operators", "Viewers"}, names)
 }
 
+func TestGetUserGroupNamesSortsIgnoringCase(t *testing.T) {
+	f := newRBACGroupFixture(t)
+	f.addMember(t, f.addGroup(t, "Zeta").Id, "user1")
+	f.addMember(t, f.addGroup(t, "ops").Id, "user1")
+	f.addMember(t, f.addGroup(t, "Alpha").Id, "user1")
+
+	names, err := NewRBACStore(f.app).GetUserGroupNames("user1")
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"Alpha", "ops", "Zeta"}, names)
+}
+
 func TestGetUserGroupNamesSkipsAMembershipWhoseGroupWasRemoved(t *testing.T) {
 	f := newRBACGroupFixture(t)
 	f.addMember(t, f.addGroup(t, "Operators").Id, "user1")

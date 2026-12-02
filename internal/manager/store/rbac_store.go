@@ -1,9 +1,13 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -202,7 +206,6 @@ func (s *RBACStore) GetUserCapabilities(userID string) ([]string, error) {
 	return result, nil
 }
 
-// GetUserGroupNames returns the sorted names of the groups a user belongs to.
 func (s *RBACStore) GetUserGroupNames(userID string) ([]string, error) {
 	members, err := s.app.FindRecordsByFilter(
 		constants.CollGroupMembers,
@@ -218,11 +221,20 @@ func (s *RBACStore) GetUserGroupNames(userID string) ([]string, error) {
 	for _, m := range members {
 		group, err := s.app.FindRecordById(constants.CollGroups, m.GetString("group"))
 		if err != nil {
+			if !errors.Is(err, sql.ErrNoRows) {
+				slog.Warn("failed to load group of a membership", "group_id", m.GetString("group"), "error", err)
+			}
 			continue
 		}
 		names = append(names, group.GetString("name"))
 	}
-	sort.Strings(names)
+	sort.SliceStable(names, func(i, j int) bool {
+		li, lj := strings.ToLower(names[i]), strings.ToLower(names[j])
+		if li != lj {
+			return li < lj
+		}
+		return names[i] < names[j]
+	})
 	return names, nil
 }
 

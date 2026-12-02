@@ -183,6 +183,25 @@ func TestAuthLoginOfASuperuserReportsItsGroupsAndAnEmptyListWithoutOne(t *testin
 	require.Contains(t, plainRec.Body.String(), `"groups":[]`)
 }
 
+func TestAuthMeAndRefreshOfASeededSuperuserReportTheirGroups(t *testing.T) {
+	f := newAuthRouteFixture(t)
+	seeded := core.NewRecord(mustCollection(t, f.app, core.CollectionNameSuperusers))
+	seeded.SetEmail("seeded-admin@example.com")
+	seeded.SetPassword(authRoutePassword)
+	require.NoError(t, f.app.Save(seeded))
+	f.join(t, seeded, "Administrators")
+	token, err := seeded.NewStaticAuthToken(time.Hour)
+	require.NoError(t, err)
+
+	me := f.do(http.MethodGet, "/api/dk/auth/me", token, "")
+	require.Equal(t, http.StatusOK, me.Code)
+	require.Equal(t, []string{"Administrators"}, decodeAuthGroups(t, me).Groups)
+
+	refresh := f.do(http.MethodPost, "/api/dk/auth/refresh", token, "")
+	require.Equal(t, http.StatusOK, refresh.Code)
+	require.Equal(t, []string{"Administrators"}, decodeAuthGroups(t, refresh).Admin.Groups)
+}
+
 func TestAuthSetupReturnsAnEmptyGroupList(t *testing.T) {
 	f := newAuthRouteFixture(t)
 	existing, err := f.app.FindAllRecords(core.CollectionNameSuperusers)

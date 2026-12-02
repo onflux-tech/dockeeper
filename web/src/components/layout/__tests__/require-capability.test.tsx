@@ -185,6 +185,26 @@ describe("RequireCapability", () => {
 		expect(screen.getByRole("textbox", { name: "Access request" })).toHaveValue(expectedRequest);
 	});
 
+	it("hides the manual text once a later copy works", async () => {
+		setAdmin({ groups: ["Operators"] });
+		const user = userEvent.setup();
+		const writeText = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("denied"))
+			.mockResolvedValueOnce(undefined);
+		setClipboard({ writeText });
+		renderAt("/settings?tab=system");
+
+		await user.click(screen.getByRole("button", { name: "Copy access request" }));
+		expect(await screen.findByRole("textbox", { name: "Access request" })).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Copy access request" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("textbox", { name: "Access request" })).not.toBeInTheDocument(),
+		);
+		expect(toastMock.success).toHaveBeenCalledWith("Access request copied");
+	});
+
 	it("goes back to the overview", async () => {
 		setAdmin();
 		const user = userEvent.setup();
