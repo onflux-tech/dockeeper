@@ -15,6 +15,12 @@ export const changelog: ChangelogEntry[] = [
 			},
 			{
 				type: "fix",
+				area: "agent",
+				description:
+					"Traefik routes read from the API now report their upstreams and middlewares, and a malformed upstream URL no longer carries its credentials to the manager. Update the agent on each server to get them.",
+			},
+			{
+				type: "fix",
 				area: "web",
 				description:
 					"The Network and proxy tab no longer says no proxy was detected on servers that do report proxy routes.",

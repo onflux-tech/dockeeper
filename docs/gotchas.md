@@ -190,6 +190,12 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 
 `App stopped` não vem desse status: o manager resolve `app_state` (`running`, `stopped`, `unknown`) por instância em `GET /api/dk/proxies/instances`, lendo `host_apps` (systemd, process) ou `containers` (docker, com fallback por imagem no Traefik). Erro de consulta ou falta de registro é `unknown`, nunca `stopped`.
 
+## Parser de API externa testado só com struct Go
+
+**Sintoma:** o coletor passa nos testes e, num servidor real, os campos chegam vazios (rotas do Traefik sem upstream nem middleware).
+**Causa:** o teste monta as structs em Go e nunca decodifica o JSON da API; a tag errada (`servers` na raiz em vez de `loadBalancer.servers`) passa despercebida.
+**Correção:** o teste do coletor serve o JSON com `httptest` no formato dos fixtures oficiais do produto (para o Traefik, `pkg/api/testdata/`). O `service` de um router pode vir sem o sufixo `@provider`; `noop@internal` não é upstream.
+
 ## Id de rota e instância de proxy muda a cada report
 
 **Sintoma:** a cada minuto o dialog de uma rota fecha ou perde o foco, as linhas piscam `Unknown` ou o filtro por kind fica vazio.
