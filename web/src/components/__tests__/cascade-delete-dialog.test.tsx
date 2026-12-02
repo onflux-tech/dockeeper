@@ -94,8 +94,11 @@ describe("CascadeDeleteDialog single container", () => {
 		expect(card.className).toContain("grid-cols-1");
 		const value = rowValue("Volumes");
 		expect(value.className).toContain("min-w-0");
+		expect(value.className).toContain("break-words");
+		expect(value.className).not.toContain("break-all");
 		const name = within(value).getByText(HASH);
 		expect(name.className).toContain("break-all");
+		expect(screen.getByText("Remove aurora-erp?").className).toContain("break-all");
 	});
 
 	it("renders the impact rows from the preview", () => {
@@ -188,6 +191,63 @@ describe("CascadeDeleteDialog single container", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Close" }));
 		expect(onOpenChange).toHaveBeenCalledWith(false);
 	});
+
+	it("closes with Escape", () => {
+		const { onOpenChange } = renderSingle();
+		fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+
+	it("shows an option without anything to act on as off and keeps the default payload", () => {
+		mockSinglePreview.mockReturnValue(
+			ready(containerPreview({ alert_rules: { deletable: 0, protected: 0 } })),
+		);
+		const { onConfirm } = renderSingle();
+		const alerts = screen.getByRole("checkbox", { name: /Delete alert rules/ });
+		expect(alerts).toBeDisabled();
+		expect(alerts).not.toBeChecked();
+		expect(alerts.closest("[data-slot=option-row]")?.className).toContain("opacity-45");
+		expect(screen.getByText("Delete alert rules")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Remove container" }));
+
+		expect(onConfirm).toHaveBeenCalledWith({
+			remove_alerts: true,
+			remove_volumes: false,
+			remove_backups: false,
+			remove_notification_logs: false,
+		});
+	});
+
+	it("draws the empty option box with the prototype contour", () => {
+		renderSingle();
+		const volumes = screen.getByRole("checkbox", { name: /Remove exclusive volumes from host/ });
+		expect(volumes.className).toContain("border-[1.5px]");
+		expect(volumes.className).toContain("border-control");
+	});
+
+	it("explains what happens when nothing is attached to the container", () => {
+		mockSinglePreview.mockReturnValue(
+			ready(
+				containerPreview({
+					alert_rules: { deletable: 0, protected: 0 },
+					volumes: { deletable: 0, protected: 0, items: [] },
+					notification_logs: { deletable: 0, protected: 0 },
+					terminal_sessions: { deletable: 0, protected: 0 },
+					metrics_records: { deletable: 0, protected: 0 },
+				}),
+			),
+		);
+		renderSingle();
+		expect(
+			screen.getByText("Docker removes the container. Nothing else is attached to it."),
+		).toBeInTheDocument();
+	});
+
+	it("keeps the impact cells from breaking words in the middle", () => {
+		renderSingle();
+		expect(rowValue("Alert rules").className).not.toContain("break-all");
+	});
 });
 
 describe("CascadeDeleteDialog bulk container preview", () => {
@@ -243,6 +303,48 @@ describe("CascadeDeleteDialog bulk container preview", () => {
 		expect(screen.getByText("ams-edge-01 · restarting")).toBeInTheDocument();
 	});
 
+	it("sums the volumes of the lot in one line without listing every hash", () => {
+		mockBulkPreview.mockReturnValue(
+			ready(
+				containerPreview({
+					volumes: {
+						deletable: 2,
+						protected: 1,
+						items: [
+							{ id: "v1", name: HASH, eligible: true, reason: "" },
+							{ id: "v2", name: "b".repeat(64), eligible: true, reason: "" },
+							{ id: "v3", name: "shared-data", eligible: false, reason: "in use by api" },
+						],
+					},
+				}),
+			),
+		);
+		renderBulk();
+		expect(rowValue("Volumes")).toHaveTextContent("2 exclusive · kept · 1 in use · kept");
+		expect(screen.queryByText(HASH)).not.toBeInTheDocument();
+		expect(screen.queryByText("shared-data")).not.toBeInTheDocument();
+	});
+
+	it("says the exclusive volumes of the lot will be removed once the option is checked", () => {
+		mockBulkPreview.mockReturnValue(
+			ready(
+				containerPreview({
+					volumes: {
+						deletable: 2,
+						protected: 0,
+						items: [
+							{ id: "v1", name: HASH, eligible: true, reason: "" },
+							{ id: "v2", name: "b".repeat(64), eligible: true, reason: "" },
+						],
+					},
+				}),
+			),
+		);
+		renderBulk();
+		fireEvent.click(screen.getByRole("checkbox", { name: /Remove exclusive volumes from host/ }));
+		expect(rowValue("Volumes")).toHaveTextContent("2 exclusive · will be removed");
+	});
+
 	it("blocks Remove and shows Retry when the bulk preview fails", () => {
 		mockBulkPreview.mockReturnValue({
 			data: undefined,
@@ -258,6 +360,34 @@ describe("CascadeDeleteDialog bulk container preview", () => {
 });
 
 describe("CascadeDeleteDialog volume", () => {
+	it("titles the dialog with the volume and lists the impact rows", () => {
+		mockBulkPreview.mockReturnValue(ready(undefined));
+		mockSinglePreview.mockReturnValue(
+			ready({
+				entity: { id: "v1", name: "pg-data", type: "volume" },
+				impact: {
+					backup_policies: { deletable: 1, protected: 0 },
+					backup_records: { deletable: 3, protected: 0 },
+				},
+				in_use_by: ["api-web-1", "api-web-2"],
+			}),
+		);
+		render(
+			<CascadeDeleteDialog
+				open={true}
+				onOpenChange={vi.fn()}
+				entityType="volume"
+				entityId="v1"
+				entityName="pg-data"
+				onConfirm={vi.fn()}
+			/>,
+		);
+		expect(screen.getByText("Remove pg-data?")).toBeInTheDocument();
+		expect(rowValue("In use by")).toHaveTextContent("api-web-1, api-web-2");
+		expect(rowValue("Backup policies")).toHaveTextContent("1 to delete");
+		expect(rowValue("Backup records")).toHaveTextContent("3 to delete");
+	});
+
 	it("keeps the cascade option and the confirm copy", () => {
 		mockBulkPreview.mockReturnValue(ready(undefined));
 		mockSinglePreview.mockReturnValue(

@@ -77,6 +77,7 @@ export default function ContainerDetailPage() {
 	const [metricRange, setMetricRange] = useState<ContainerMetricRange>("1h");
 
 	const { data: container, isLoading, isError, refetch } = useRecord("containers", id);
+	const { data: server } = useRecord("servers", container?.server);
 	const { data: metricsData, isLoading: loadingMetrics } = useContainerMetrics(id, metricRange);
 
 	useRealtime("containers");
@@ -291,6 +292,7 @@ export default function ContainerDetailPage() {
 					entityType="container"
 					entityId={id}
 					entityName={container?.name ?? "Container"}
+					serverName={server?.name}
 					onConfirm={(cascadeOptions: ContainerCascadeOptions) => {
 						removeCascade.mutate(
 							{ containerId: id, cascadeOptions },

@@ -218,4 +218,49 @@ describe("ContainerTable server status", () => {
 			}),
 		]);
 	});
+	it("names the container instead of counting when a single one is selected for removal", async () => {
+		const user = userEvent.setup();
+		renderTable({ srv1: "online" }, false, { srv1: "FERNANDES" });
+
+		await user.click(screen.getAllByRole("checkbox")[1]);
+		await user.click(screen.getByRole("button", { name: "Remove" }));
+
+		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr1"]);
+		expect(mocks.cascadeDialogProps?.entityName).toBe("api");
+	});
+
+	it("drops the selection of rows that are no longer on screen before removing", async () => {
+		const user = userEvent.setup();
+		const worker = { ...containerFixture, id: "ctr2", name: "worker" };
+		const queue = { ...containerFixture, id: "ctr3", name: "queue" };
+		const tree = (rows: ContainerRecord[]) => (
+			<MemoryRouter>
+				<TooltipProvider>
+					<ContainerTable
+						containers={rows}
+						isLoading={false}
+						sortKey="name"
+						sortDir="asc"
+						onSortChange={vi.fn()}
+						serverStatus={{ srv1: "online" }}
+						serverNames={{ srv1: "FERNANDES" }}
+					/>
+				</TooltipProvider>
+			</MemoryRouter>
+		);
+		const { rerender } = render(tree([containerFixture, worker]));
+
+		await user.click(screen.getAllByRole("checkbox")[0]);
+		expect(screen.getByText("2 selected")).toBeInTheDocument();
+
+		rerender(tree([queue]));
+		expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+
+		await user.click(screen.getAllByRole("checkbox")[1]);
+		expect(screen.getByText("1 selected")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Remove" }));
+
+		expect(mocks.cascadeDialogProps?.entityIds).toEqual(["ctr3"]);
+		expect(mocks.cascadeDialogProps?.items).toEqual([expect.objectContaining({ id: "ctr3" })]);
+	});
 });

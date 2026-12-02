@@ -225,7 +225,9 @@ vi.mock("@/components/server/edit-server-dialog", () => ({ EditServerDialog: () 
 vi.mock("@/components/volumes/create-volume-dialog", () => ({ CreateVolumeDialog: () => null }));
 vi.mock("@/components/backups/policy-dialog", () => ({ PolicyDialog: () => null }));
 vi.mock("@/components/server/container-table", () => ({
-	ContainerTable: () => <div data-testid="container-table" />,
+	ContainerTable: ({ serverNames }: { serverNames?: Record<string, string> }) => (
+		<div data-testid="container-table" data-server-names={JSON.stringify(serverNames ?? null)} />
+	),
 }));
 vi.mock("@/components/server/host-apps-table", () => ({
 	HostAppsTable: () => <div data-testid="host-apps-table" />,
@@ -315,6 +317,18 @@ describe("ServerDetailPage", () => {
 		expect(screen.getByText("Top workloads")).toBeInTheDocument();
 		expect(screen.getByText("Needs attention")).toBeInTheDocument();
 		expect(screen.getByText("Up next")).toBeInTheDocument();
+	});
+
+	it("gives the container table the name of the server for the remove dialog", async () => {
+		const user = userEvent.setup();
+		renderPage();
+
+		await user.click(screen.getByRole("button", { name: /^Containers/ }));
+
+		expect(screen.getByTestId("container-table")).toHaveAttribute(
+			"data-server-names",
+			JSON.stringify({ abc: "srv" }),
+		);
 	});
 
 	it("hides the tab whose capability is missing", () => {
