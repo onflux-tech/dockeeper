@@ -3,6 +3,8 @@ package services
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"testing"
 
@@ -10,10 +12,12 @@ import (
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
 	"github.com/onflux-tech/dockeeper/internal/manager/events"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
+	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
 
 func newHealthSchedulerTestApp(t *testing.T) (*tests.TestApp, string) {
@@ -69,6 +73,8 @@ func newHealthSchedulerTestApp(t *testing.T) (*tests.TestApp, string) {
 		&core.NumberField{Name: "restart_window_minutes"},
 		&core.DateField{Name: "last_check_at"},
 		&core.DateField{Name: "next_check_at"},
+		&core.NumberField{Name: "last_success_ms", OnlyInt: true},
+		&core.NumberField{Name: "last_status_code", OnlyInt: true},
 	)
 	require.NoError(t, app.Save(checks))
 
@@ -165,13 +171,13 @@ func TestSuccessThresholdDelaysHealthy(t *testing.T) {
 	defer bus.Close()
 	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, bus)
 
-	scheduler.handleSuccess(check, check.Id)
+	scheduler.handleSuccess(check, check.Id, 200, 42)
 	reloaded, err := app.FindRecordById("health_checks", check.Id)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", reloaded.GetString("status"))
 	require.Equal(t, 1, reloaded.GetInt("consecutive_successes"))
 
-	scheduler.handleSuccess(reloaded, check.Id)
+	scheduler.handleSuccess(reloaded, check.Id, 200, 42)
 	reloaded, err = app.FindRecordById("health_checks", check.Id)
 	require.NoError(t, err)
 	require.Equal(t, "healthy", reloaded.GetString("status"))
@@ -301,6 +307,8 @@ func TestOfflineServerMarksCheckUnknown(t *testing.T) {
 	check.Set("auto_restart", true)
 	check.Set("enabled", true)
 	check.Set("interval_seconds", 30)
+	check.Set("last_success_ms", 77)
+	check.Set("last_status_code", 200)
 	require.NoError(t, app.Save(check))
 
 	bus := events.NewBus()
@@ -317,6 +325,8 @@ func TestOfflineServerMarksCheckUnknown(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "unknown", reloaded.GetString("status"))
 	assert.Equal(t, 0, reloaded.GetInt("consecutive_failures"))
+	assert.Equal(t, 77, reloaded.GetInt("last_success_ms"))
+	assert.Equal(t, 200, reloaded.GetInt("last_status_code"))
 	require.False(t, reloaded.GetDateTime("last_check_at").IsZero())
 	require.False(t, reloaded.GetDateTime("next_check_at").IsZero())
 
@@ -343,14 +353,170 @@ func TestContainerSuccessThresholdDelaysHealthy(t *testing.T) {
 	require.NoError(t, app.Save(check))
 
 	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, nil)
-	scheduler.handleSuccess(check, check.Id)
+	scheduler.handleSuccess(check, check.Id, 200, 42)
 	reloaded, err := app.FindRecordById("health_checks", check.Id)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", reloaded.GetString("status"))
 	require.Equal(t, 1, reloaded.GetInt("consecutive_successes"))
 
-	scheduler.handleSuccess(reloaded, check.Id)
+	scheduler.handleSuccess(reloaded, check.Id, 200, 42)
 	reloaded, err = app.FindRecordById("health_checks", check.Id)
 	require.NoError(t, err)
 	require.Equal(t, "healthy", reloaded.GetString("status"))
+}
+
+func healthCheckWithLastResponse(t *testing.T, app *tests.TestApp, serverID string, failureThreshold int) *core.Record {
+	t.Helper()
+
+	check := newHostAppHealthCheck(t, app, serverID)
+	check.Set("failure_threshold", failureThreshold)
+	check.Set("success_threshold", 1)
+	check.Set("status", "healthy")
+	check.Set("last_success_ms", 40)
+	check.Set("last_status_code", 200)
+	require.NoError(t, app.Save(check))
+	return check
+}
+
+func TestHandleSuccessStoresLastResponse(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+	check := newHostAppHealthCheck(t, app, serverID)
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, nil)
+
+	scheduler.handleSuccess(check, check.Id, 201, 133)
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	require.Equal(t, 133, reloaded.GetInt("last_success_ms"))
+	require.Equal(t, 201, reloaded.GetInt("last_status_code"))
+}
+
+func TestHandleSuccessBelowThresholdStillStoresLastResponse(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+	check := newHostAppHealthCheck(t, app, serverID)
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, nil)
+
+	scheduler.handleSuccess(check, check.Id, 200, 55)
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	require.Equal(t, "unknown", reloaded.GetString("status"))
+	require.Equal(t, 55, reloaded.GetInt("last_success_ms"))
+	require.Equal(t, 200, reloaded.GetInt("last_status_code"))
+}
+
+func TestHandleFailureWithStatusCodeKeepsLastSuccessMs(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+	check := healthCheckWithLastResponse(t, app, serverID, 1)
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, events.NewBus())
+
+	scheduler.handleFailure(context.Background(), check, check.Id, 502, 3003, "bad gateway")
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	require.Equal(t, "unhealthy", reloaded.GetString("status"))
+	require.Equal(t, 40, reloaded.GetInt("last_success_ms"))
+	require.Equal(t, 502, reloaded.GetInt("last_status_code"))
+}
+
+func TestHandleFailureBelowThresholdKeepsHealthyLastSuccessMs(t *testing.T) {
+	app, serverID := newHealthSchedulerTestApp(t)
+	check := healthCheckWithLastResponse(t, app, serverID, 3)
+	scheduler := NewHealthScheduler(app, store.NewHealthStore(app), nil, nil)
+
+	scheduler.handleFailure(context.Background(), check, check.Id, 503, 3003, "unavailable")
+
+	reloaded, err := app.FindRecordById("health_checks", check.Id)
+	require.NoError(t, err)
+	require.Equal(t, "healthy", reloaded.GetString("status"))
+	require.Equal(t, 1, reloaded.GetInt("consecutive_failures"))
+	require.Equal(t, 40, reloaded.GetInt("last_success_ms"))
+	require.Equal(t, 503, reloaded.GetInt("last_status_code"))
+}
+
+type scriptedAgentStream struct {
+	grpc.ServerStream
+	agent *channel.AgentChannel
+	reply func() (*agentpb.ChannelCommandResult, error)
+}
+
+func (s *scriptedAgentStream) Send(msg *agentpb.OpenChannelResponse) error {
+	result, err := s.reply()
+	if err != nil {
+		return err
+	}
+	result.RequestId = msg.GetCommand().GetRequestId()
+	s.agent.DeliverCommandResult(result)
+	return nil
+}
+
+func (s *scriptedAgentStream) Recv() (*agentpb.OpenChannelRequest, error) {
+	return nil, io.EOF
+}
+
+func connectScriptedAgent(app core.App, serverID string, reply func() (*agentpb.ChannelCommandResult, error)) *channel.Registry {
+	stream := &scriptedAgentStream{reply: reply}
+	stream.agent = channel.NewAgentChannel(serverID, stream)
+	registry := channel.NewRegistry(app, nil)
+	registry.Register(serverID, stream.agent)
+	return registry
+}
+
+func hostHealthReply(success bool, statusCode int32, responseMs uint32) func() (*agentpb.ChannelCommandResult, error) {
+	return func() (*agentpb.ChannelCommandResult, error) {
+		return &agentpb.ChannelCommandResult{Result: &agentpb.ChannelCommandResult_HostHealthCheck{
+			HostHealthCheck: &agentpb.HostHealthCheckResult{Success: success, StatusCode: statusCode, ResponseTimeMs: responseMs},
+		}}, nil
+	}
+}
+
+func TestExecuteCheckStoresTheLastResponse(t *testing.T) {
+	cases := []struct {
+		name          string
+		reply         func() (*agentpb.ChannelCommandResult, error)
+		withHostApp   bool
+		wantSuccessMs int
+		wantCode      int
+	}{
+		{"success", hostHealthReply(true, 204, 87), true, 87, 204},
+		{"failure with a status code", hostHealthReply(false, 500, 15), true, 40, 500},
+		{"channel error", func() (*agentpb.ChannelCommandResult, error) { return nil, errors.New("closed") }, true, 40, 200},
+		{"agent error", func() (*agentpb.ChannelCommandResult, error) {
+			return &agentpb.ChannelCommandResult{Result: &agentpb.ChannelCommandResult_Error{
+				Error: &agentpb.ChannelCommandError{Message: "denied"},
+			}}, nil
+		}, true, 40, 200},
+		{"unexpected result type", func() (*agentpb.ChannelCommandResult, error) {
+			return &agentpb.ChannelCommandResult{Result: &agentpb.ChannelCommandResult_HealthCheck{
+				HealthCheck: &agentpb.ExecuteHealthCheckResponse{Success: true},
+			}}, nil
+		}, true, 40, 200},
+		{"command cannot be built", hostHealthReply(true, 204, 87), false, 40, 200},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, serverID := newHealthSchedulerTestApp(t)
+			check := healthCheckWithLastResponse(t, app, serverID, 3)
+			if tc.withHostApp {
+				hostApps, err := app.FindCollectionByNameOrId("host_apps")
+				require.NoError(t, err)
+				hostApp := core.NewRecord(hostApps)
+				hostApp.Set("server", serverID)
+				hostApp.Set("source", "systemd")
+				hostApp.Set("name", "nginx.service")
+				require.NoError(t, app.Save(hostApp))
+			}
+			registry := connectScriptedAgent(app, serverID, tc.reply)
+			scheduler := NewHealthScheduler(app, store.NewHealthStore(app), registry, nil)
+
+			scheduler.executeCheck(context.Background(), check.Id)
+
+			reloaded, err := app.FindRecordById("health_checks", check.Id)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSuccessMs, reloaded.GetInt("last_success_ms"))
+			require.Equal(t, tc.wantCode, reloaded.GetInt("last_status_code"))
+			require.False(t, reloaded.GetDateTime("last_check_at").IsZero())
+		})
+	}
 }
