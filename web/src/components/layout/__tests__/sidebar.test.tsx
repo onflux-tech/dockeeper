@@ -26,7 +26,7 @@ vi.mock("@/hooks/use-alerts", () => ({
 	})),
 }));
 
-function setAdmin(capabilities: string[], isSuperuser = false) {
+function setAdmin(capabilities: string[], isSuperuser = false, groups?: string[]) {
 	useAuthStore.setState({
 		isAuthenticated: true,
 		isLoading: false,
@@ -37,6 +37,7 @@ function setAdmin(capabilities: string[], isSuperuser = false) {
 			updated: "",
 			is_superuser: isSuperuser,
 			capabilities,
+			groups,
 		},
 	});
 }
@@ -132,6 +133,39 @@ describe("sidebar", () => {
 		expect(screen.queryByText("Servers")).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+	});
+
+	it("labels the user with the first group", () => {
+		setAdmin(["servers.view"], false, ["Operators", "Viewers"]);
+		renderSidebar(false);
+		expect(screen.getByText("Operators")).toBeInTheDocument();
+		expect(screen.queryByText("Member")).not.toBeInTheDocument();
+	});
+
+	it("prefers the group over the superuser label", () => {
+		setAdmin(["servers.view"], true, ["Administrators"]);
+		renderSidebar(false);
+		expect(screen.getByText("Administrators")).toBeInTheDocument();
+		expect(screen.queryByText("Administrator")).not.toBeInTheDocument();
+	});
+
+	it("falls back to Administrator for a superuser without a group", () => {
+		setAdmin(["servers.view"], true, []);
+		renderSidebar(false);
+		expect(screen.getByText("Administrator")).toBeInTheDocument();
+	});
+
+	it("falls back to Member for a user without a group or with a stored session that has none", () => {
+		setAdmin(["servers.view"], false);
+		renderSidebar(false);
+		expect(screen.getByText("Member")).toBeInTheDocument();
+	});
+
+	it("truncates a long group name", () => {
+		setAdmin(["servers.view"], false, ["A very long group name that does not fit the sidebar"]);
+		renderSidebar(false);
+		const label = screen.getByText("A very long group name that does not fit the sidebar");
+		expect(label.className).toContain("truncate");
 	});
 
 	it("labels the collapse button", () => {
