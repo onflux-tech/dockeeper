@@ -179,6 +179,12 @@ describe("parseUpstreams", () => {
 		]);
 	});
 
+	it("keeps a Traefik internal service as text instead of reading it as a host", () => {
+		expect(parseUpstreams(["api@internal"])).toEqual([
+			{ raw: "api@internal", host: "", port: null, resolvable: false },
+		]);
+	});
+
 	it("tolerates null and undefined", () => {
 		expect(parseUpstreams(null)).toEqual([]);
 		expect(parseUpstreams(undefined)).toEqual([]);
