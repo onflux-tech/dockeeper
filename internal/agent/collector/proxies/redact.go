@@ -27,7 +27,7 @@ func redactUpstream(raw string) string {
 		}
 		parsed, err := url.Parse("http://" + raw)
 		if err != nil {
-			return raw
+			return stripUserInfo(raw)
 		}
 		parsed.User = nil
 		return strings.TrimPrefix(parsed.String(), "http://")
@@ -35,7 +35,7 @@ func redactUpstream(raw string) string {
 
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		return stripUserInfo(raw)
 	}
 	parsed.User = nil
 	query := parsed.Query()
@@ -46,4 +46,18 @@ func redactUpstream(raw string) string {
 	}
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+func stripUserInfo(raw string) string {
+	if query := strings.IndexByte(raw, '?'); query >= 0 {
+		raw = raw[:query]
+	}
+	at := strings.LastIndex(raw, "@")
+	if at < 0 {
+		return raw
+	}
+	if scheme := strings.Index(raw, "://"); scheme >= 0 && scheme < at {
+		return raw[:scheme+3] + raw[at+1:]
+	}
+	return raw[at+1:]
 }

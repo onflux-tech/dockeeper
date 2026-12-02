@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/onflux-tech/dockeeper/internal/agent/collector"
@@ -120,6 +123,8 @@ func TestRedactUpstream(t *testing.T) {
 	require.Equal(t, "10.0.0.5:8080", redactUpstream("user:pass@10.0.0.5:8080"))
 	require.Equal(t, "127.0.0.1:3000", redactUpstream("127.0.0.1:3000"))
 	require.Equal(t, "api_cluster", redactUpstream("api_cluster"))
+	require.Equal(t, "http://host:80/x", redactUpstream("http://user:pa%zz@host:80/x?token=abc"))
+	require.Equal(t, "host:80", redactUpstream("user:pa%zz@host:80"))
 }
 
 func TestParseCaddyJSON(t *testing.T) {
@@ -163,9 +168,10 @@ func TestParseTraefik(t *testing.T) {
 		},
 	}
 	services := []traefikService{
-		{Name: "api@docker", Servers: []struct {
-			URL string `json:"url"`
-		}{{URL: "http://127.0.0.1:3000"}}},
+		{
+			Name:         "api@docker",
+			LoadBalancer: &traefikLoadBalancer{Servers: []traefikServer{{URL: "http://127.0.0.1:3000"}}},
+		},
 	}
 
 	routes := parseTraefik(routers, services)
@@ -175,6 +181,69 @@ func TestParseTraefik(t *testing.T) {
 	require.Equal(t, []string{"http://127.0.0.1:3000"}, routes[0].Upstreams)
 	require.True(t, routes[0].Tls)
 	require.Equal(t, "healthy", routes[0].Status)
+}
+
+func TestCollectorReadsUpstreamsAndMiddlewaresFromTheTraefikAPI(t *testing.T) {
+	router := func(name, provider, service string, middlewares ...string) map[string]any {
+		return map[string]any{
+			"name":        name + "@" + provider,
+			"provider":    provider,
+			"rule":        "Host(`" + name + ".example.com`)",
+			"service":     service,
+			"status":      "enabled",
+			"middlewares": middlewares,
+		}
+	}
+	balanced := func(name string, urls ...string) map[string]any {
+		servers := make([]map[string]string, 0, len(urls))
+		for _, url := range urls {
+			servers = append(servers, map[string]string{"url": url})
+		}
+		return map[string]any{"name": name, "loadBalancer": map[string]any{"servers": servers}}
+	}
+	api := http.NewServeMux()
+	api.HandleFunc("/api/http/routers", func(w http.ResponseWriter, _ *http.Request) {
+		assert.NoError(t, json.NewEncoder(w).Encode([]map[string]any{
+			router("web", "docker", "web", "auth@file", "compress"),
+			router("full", "file", "backend@file"),
+			router("dashboard", "docker", "api@internal"),
+			router("redirect", "docker", "noop@internal", "redirect-to-https@internal"),
+			router("canary", "file", "canary"),
+			router("cross", "docker", "backend@file"),
+		}))
+	})
+	api.HandleFunc("/api/http/services", func(w http.ResponseWriter, _ *http.Request) {
+		assert.NoError(t, json.NewEncoder(w).Encode([]map[string]any{
+			balanced("web@docker", "http://172.18.0.5:80", "http://user:secret@172.18.0.6:80"),
+			balanced("backend@file", "http://10.0.0.9:8080"),
+			{"name": "api@internal"},
+			{"name": "noop@internal"},
+			{"name": "canary@file", "weighted": map[string]any{}},
+			balanced("web@file", "http://10.9.9.9:80"),
+		}))
+	})
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+
+	c := New(
+		slog.Default(),
+		func() []collector.HostApp { return nil },
+		WithTraefikAPIURL(func(context.Context) string { return server.URL }),
+	)
+
+	instances, err := c.Collect(context.Background())
+	require.NoError(t, err)
+	require.Len(t, instances, 1)
+	routes := instances[0].Routes
+	require.Len(t, routes, 6)
+	require.Equal(t, []string{"http://172.18.0.5:80", "http://172.18.0.6:80"}, routes[0].Upstreams)
+	require.Equal(t, []string{"auth@file", "compress"}, routes[0].Middlewares)
+	require.Equal(t, []string{"http://10.0.0.9:8080"}, routes[1].Upstreams)
+	require.Equal(t, []string{"api@internal"}, routes[2].Upstreams)
+	require.Empty(t, routes[3].Upstreams)
+	require.Equal(t, []string{"redirect-to-https@internal"}, routes[3].Middlewares)
+	require.Empty(t, routes[4].Upstreams)
+	require.Equal(t, []string{"http://10.0.0.9:8080"}, routes[5].Upstreams)
 }
 
 func TestCollectorDetectsNginx(t *testing.T) {
