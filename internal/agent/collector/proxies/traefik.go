@@ -9,20 +9,27 @@ import (
 )
 
 type traefikRouter struct {
-	Name     string         `json:"name"`
-	Rule     string         `json:"rule"`
-	Service  string         `json:"service"`
-	Provider string         `json:"provider"`
-	Status   string         `json:"status"`
-	TLS      map[string]any `json:"tls"`
+	Name        string         `json:"name"`
+	Rule        string         `json:"rule"`
+	Service     string         `json:"service"`
+	Provider    string         `json:"provider"`
+	Status      string         `json:"status"`
+	TLS         map[string]any `json:"tls"`
+	Middlewares []string       `json:"middlewares"`
+}
+
+type traefikServer struct {
+	URL string `json:"url"`
+}
+
+type traefikLoadBalancer struct {
+	Servers []traefikServer `json:"servers"`
 }
 
 type traefikService struct {
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-	Servers  []struct {
-		URL string `json:"url"`
-	} `json:"servers"`
+	Name         string               `json:"name"`
+	Provider     string               `json:"provider"`
+	LoadBalancer *traefikLoadBalancer `json:"loadBalancer"`
 }
 
 func (c *Collector) collectTraefik(ctx context.Context, app *collector.HostApp, apiURL string) *agentpb.ProxyInstanceInfo {
@@ -84,7 +91,10 @@ func convertTraefikRoutes(routes []*agentpb.TraefikRouteInfo) []*agentpb.ProxyRo
 func parseTraefik(routers []traefikRouter, services []traefikService) []*agentpb.ProxyRouteInfo {
 	serviceURLs := map[string][]string{}
 	for _, service := range services {
-		for _, server := range service.Servers {
+		if service.LoadBalancer == nil {
+			continue
+		}
+		for _, server := range service.LoadBalancer.Servers {
 			if server.URL != "" {
 				serviceURLs[service.Name] = append(serviceURLs[service.Name], redactUpstream(server.URL))
 			}
@@ -100,16 +110,31 @@ func parseTraefik(routers []traefikRouter, services []traefikService) []*agentpb
 		}
 		status := traefikRouteStatus(router.Status)
 		routes = append(routes, &agentpb.ProxyRouteInfo{
-			Name:      router.Name,
-			Hosts:     hosts,
-			Paths:     paths,
-			Upstreams: serviceURLs[router.Service],
-			Tls:       router.TLS != nil,
-			Status:    status,
-			Provider:  router.Provider,
+			Name:        router.Name,
+			Hosts:       hosts,
+			Paths:       paths,
+			Upstreams:   traefikUpstreams(router, serviceURLs),
+			Tls:         router.TLS != nil,
+			Middlewares: router.Middlewares,
+			Status:      status,
+			Provider:    router.Provider,
 		})
 	}
 	return routes
+}
+
+func traefikUpstreams(router traefikRouter, serviceURLs map[string][]string) []string {
+	name := router.Service
+	if name == "" || name == "noop@internal" {
+		return nil
+	}
+	if strings.HasSuffix(name, "@internal") {
+		return []string{name}
+	}
+	if !strings.Contains(name, "@") {
+		name += "@" + router.Provider
+	}
+	return serviceURLs[name]
 }
 
 func traefikRouteStatus(status string) string {
