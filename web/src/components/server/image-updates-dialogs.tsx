@@ -274,7 +274,12 @@ export function ImageUpdatesDialog({
 																	{getStackLabel(c)}
 																</Badge>
 															</div>
-															<div className="truncate text-muted-foreground">{c.image}</div>
+															<div
+																className="line-clamp-1 break-all text-muted-foreground"
+																title={c.image}
+															>
+																{c.image}
+															</div>
 														</div>
 													</div>
 													<div className="flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground">
@@ -429,7 +434,7 @@ export function UpdateHistoryDialog({
 											{rec.status}
 										</Badge>
 									</div>
-									<p className="mt-1 text-muted-foreground">
+									<p className="mt-1 wrap-anywhere text-muted-foreground">
 										took {formatDuration(rec.started_at, rec.completed_at)}
 										{rec.error ? ` · ${rec.error}` : ""}
 									</p>

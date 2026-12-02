@@ -247,6 +247,34 @@ describe("ImageUpdatesDialogs", () => {
 		expect(screen.getByText("Image updates on TakeFlow PROD")).toBeInTheDocument();
 	});
 
+	it("keeps a long image reference and a long update error inside the dialogs", () => {
+		const image = `ghcr.io/example-org/${"very-long-name-".repeat(5)}api:2.8.1`;
+		const first = containers[0] as ContainerRecord;
+		const review = render(
+			<MemoryRouter>
+				<ImageUpdatesDialog
+					open={true}
+					onOpenChange={vi.fn()}
+					server={server}
+					containers={[{ ...first, image }]}
+					canManageContainers={true}
+				/>
+			</MemoryRouter>,
+		);
+		expect(screen.getByTitle(image)).toHaveClass("line-clamp-1", "break-all");
+		review.unmount();
+
+		render(
+			<UpdateHistoryDialog
+				open={true}
+				onOpenChange={vi.fn()}
+				containerId="c1"
+				containerName="api-web-2"
+			/>,
+		);
+		expect(screen.getByText(/health check failed after 60 s/)).toHaveClass("wrap-anywhere");
+	});
+
 	it("renders UpdateHistoryDialog error state with Retry", () => {
 		const refetch = vi.fn();
 		mockUseUpdateHistory.mockReturnValue({

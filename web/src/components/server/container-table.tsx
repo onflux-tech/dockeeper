@@ -400,8 +400,10 @@ export function ContainerTable({
 				<TableCell className="text-xs tabular-nums text-muted-foreground">
 					{c.current_ram != null && c.current_ram > 0 ? formatBytes(c.current_ram) : "—"}
 				</TableCell>
-				<TableCell className="overflow-hidden truncate text-sm text-muted-foreground">
-					{c.image}
+				<TableCell className="text-sm text-muted-foreground">
+					<div className="line-clamp-1 min-w-36 break-all whitespace-normal" title={c.image}>
+						{c.image}
+					</div>
 				</TableCell>
 				<TableCell className="text-xs">
 					{hc ? (
