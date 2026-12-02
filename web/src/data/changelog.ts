@@ -8,6 +8,12 @@ export const changelog: ChangelogEntry[] = [
 		summary: "Work in progress.",
 		changes: [
 			{
+				type: "feat",
+				area: "web",
+				description:
+					"Rebuilt the sign in, first run and access denied screens to the redesign, with a show password toggle, clearer error messages, the manager version and API docs link in the footer, and an access denied page that names the missing capability, your group and the link you opened, with a button to copy an access request. The sidebar now shows your group name and the auth endpoints return it.",
+			},
+			{
 				type: "fix",
 				area: "web",
 				description:
