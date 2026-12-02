@@ -1,11 +1,9 @@
 import { useState } from "react";
 import {
-	AlertTriangle,
 	Check,
 	CircleAlert,
 	CircleCheck,
 	Copy,
-	Shield,
 	ShieldCheck,
 	Trash2,
 	TriangleAlert,
@@ -18,10 +16,8 @@ import {
 	AlertDialogContent,
 	AlertDialogDescription,
 	AlertDialogFooter,
-	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -34,11 +30,11 @@ import {
 	type ContainerCascadePreview,
 	type VolumeCascadePreview,
 	type ServerCascadePreview,
-	type ResourceCount,
 	type ResourceCountWithItems,
 } from "@/hooks/use-cascade-preview";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { compactNumber } from "@/lib/fleet";
+import { cn } from "@/lib/utils";
 import type { BackupPolicyRecord } from "@/types/pocketbase";
 
 // ── Cascade option types ────────────────────────────
@@ -62,10 +58,19 @@ interface BaseProps {
 	entityName: string;
 }
 
+export interface RemoveContainerItem {
+	id: string;
+	name: string;
+	serverName?: string;
+	status?: string;
+}
+
 interface ContainerDialogProps extends BaseProps {
 	entityType: "container";
 	entityId: string;
 	entityIds?: string[];
+	serverName?: string;
+	items?: RemoveContainerItem[];
 	onConfirm: (options: ContainerCascadeOptions) => void;
 }
 
@@ -334,9 +339,192 @@ function keptLine(policies: BackupPolicyRecord[] | undefined, canViewBackups: bo
 	return `Backup archives stay in s3://${bucket}${prefix ? `/${prefix}` : ""}`;
 }
 
+function volumeRowContent(
+	volumes: ResourceCountWithItems | undefined,
+	removeVolumes: boolean,
+): React.ReactNode {
+	const items = volumes?.items ?? [];
+	const fate = removeVolumes ? "will be removed" : "kept";
+	if (items.length > 0) {
+		return (
+			<div className="flex flex-col gap-1">
+				{items.map((item) => (
+					<div key={item.id}>
+						<span className="font-mono break-all">{item.name}</span>
+						<span className="text-subtle">
+							{" · "}
+							{item.eligible ? `exclusive, ${fate}` : `${item.reason || "in use"}, kept`}
+						</span>
+					</div>
+				))}
+			</div>
+		);
+	}
+	const deletable = volumes?.deletable ?? 0;
+	const protectedCount = volumes?.protected ?? 0;
+	const parts: string[] = [];
+	if (deletable > 0) parts.push(`${deletable} exclusive · ${fate}`);
+	if (protectedCount > 0) parts.push(`${protectedCount} in use · kept`);
+	return parts.join(" · ");
+}
+
+interface ImpactRowData {
+	label: string;
+	content: React.ReactNode;
+}
+
+function containerImpactRows(
+	preview: ContainerCascadePreview,
+	removeVolumes: boolean,
+): ImpactRowData[] {
+	const { impact } = preview;
+	const rows: ImpactRowData[] = [];
+	const alerts = impact.alert_rules;
+	if ((alerts?.deletable ?? 0) > 0 || (alerts?.protected ?? 0) > 0) {
+		rows.push({
+			label: "Alert rules",
+			content:
+				(alerts?.protected ?? 0) > 0
+					? `${alerts?.deletable ?? 0} to delete · ${alerts?.protected} protected`
+					: `${alerts?.deletable} to delete`,
+		});
+	}
+	const volumes = impact.volumes;
+	if (
+		(volumes?.deletable ?? 0) > 0 ||
+		(volumes?.protected ?? 0) > 0 ||
+		(volumes?.items ?? []).length > 0
+	) {
+		rows.push({ label: "Volumes", content: volumeRowContent(volumes, removeVolumes) });
+	}
+	if ((impact.backup_policies?.deletable ?? 0) > 0) {
+		rows.push({
+			label: "Backup policies",
+			content: `${impact.backup_policies.deletable} to delete`,
+		});
+	}
+	if ((impact.terminal_sessions?.deletable ?? 0) > 0) {
+		rows.push({
+			label: "Terminal sessions",
+			content: `${impact.terminal_sessions.deletable} to delete`,
+		});
+	}
+	if ((impact.metrics_records?.deletable ?? 0) > 0) {
+		rows.push({
+			label: "Metrics records",
+			content: `${impact.metrics_records.deletable.toLocaleString("en-US")} to delete`,
+		});
+	}
+	if ((impact.notification_logs?.deletable ?? 0) > 0) {
+		rows.push({ label: "Notification logs", content: `${impact.notification_logs.deletable}` });
+	}
+	return rows;
+}
+
+function volumeImpactRows(preview: VolumeCascadePreview): ImpactRowData[] {
+	const rows: ImpactRowData[] = [];
+	const inUseBy = preview.in_use_by ?? [];
+	if (inUseBy.length > 0) rows.push({ label: "In use by", content: inUseBy.join(", ") });
+	if ((preview.impact.backup_policies?.deletable ?? 0) > 0) {
+		rows.push({
+			label: "Backup policies",
+			content: `${preview.impact.backup_policies.deletable} to delete`,
+		});
+	}
+	if ((preview.impact.backup_records?.deletable ?? 0) > 0) {
+		rows.push({
+			label: "Backup records",
+			content: `${preview.impact.backup_records.deletable} to delete`,
+		});
+	}
+	return rows;
+}
+
+function ImpactTable({ rows }: { rows: ImpactRowData[] }) {
+	if (rows.length === 0) return null;
+	return (
+		<div className="flex flex-col overflow-hidden rounded-lg border border-border">
+			{rows.map(({ label, content }) => (
+				<div
+					key={label}
+					className="flex min-h-8 items-start gap-2.5 border-t border-border px-3 py-1.5 first:border-t-0"
+				>
+					<span className="w-[112px] shrink-0 text-xs text-muted-foreground">{label}</span>
+					<div className="min-w-0 flex-1 text-xs break-all text-foreground">{content}</div>
+				</div>
+			))}
+		</div>
+	);
+}
+
+function ImpactSkeleton() {
+	return (
+		<div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+			<Skeleton className="h-3 w-32" />
+			<Skeleton className="h-3 w-48" />
+			<Skeleton className="h-3 w-40" />
+		</div>
+	);
+}
+
+function OptionRow({
+	id,
+	checked,
+	onCheckedChange,
+	label,
+	count,
+	disabled,
+}: {
+	id: string;
+	checked: boolean;
+	onCheckedChange: (value: boolean) => void;
+	label: string;
+	count: number;
+	disabled: boolean;
+}) {
+	return (
+		<div
+			data-slot="option-row"
+			className={cn("flex items-center gap-2.5", disabled && "opacity-45")}
+		>
+			<Checkbox
+				id={id}
+				checked={checked && !disabled}
+				disabled={disabled}
+				onCheckedChange={(value) => onCheckedChange(value === true)}
+			/>
+			<label
+				htmlFor={id}
+				className={cn(
+					"min-w-0 flex-1 text-xs break-words select-none",
+					disabled ? "cursor-not-allowed" : "cursor-pointer",
+				)}
+			>
+				{label}
+				{!disabled && count > 0 ? ` (${count})` : ""}
+			</label>
+		</div>
+	);
+}
+
+function removeSubtitle(
+	props: ContainerDialogProps | VolumeDialogProps,
+	isBulkContainers: boolean,
+): string | undefined {
+	if (props.entityType !== "container") return undefined;
+	if (isBulkContainers) {
+		const names = Array.from(
+			new Set((props.items ?? []).map((item) => item.serverName).filter(Boolean)),
+		);
+		return names.length > 0 ? names.join(" · ") : undefined;
+	}
+	return props.serverName;
+}
+
 function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
-	const { entityType, entityId, entityName } = props;
+	const { entityType, entityId, entityName, onOpenChange } = props;
 	const entityIds = props.entityType === "container" ? props.entityIds : undefined;
+	const items = props.entityType === "container" ? (props.items ?? []) : [];
 	const isBulkContainers = entityType === "container" && !!entityIds && entityIds.length > 1;
 
 	const singleQuery = useCascadePreview(entityType, isBulkContainers ? "" : entityId);
@@ -346,13 +534,10 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 	const isError = isBulkContainers ? bulkQuery.isError : singleQuery.isError;
 	const retry = isBulkContainers ? bulkQuery.refetch : singleQuery.refetch;
 
-	// Container cascade options (defaults from spec: remove_alerts = true)
 	const [removeAlerts, setRemoveAlerts] = useState(true);
 	const [removeVolumes, setRemoveVolumes] = useState(false);
 	const [removeBackups, setRemoveBackups] = useState(false);
 	const [removeNotifications, setRemoveNotifications] = useState(false);
-
-	// Volume cascade option
 	const [keepBackupRecords, setKeepBackupRecords] = useState(true);
 
 	function handleConfirm() {
@@ -368,313 +553,148 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 		}
 	}
 
-	const titleMap: Record<"container" | "volume", string> = {
-		container: "Remove container",
-		volume: "Remove volume",
-	};
+	const bulkCount = entityIds?.length ?? 0;
+	const title = isBulkContainers ? `Remove ${bulkCount} containers?` : `Remove ${entityName}?`;
+	const subtitle = removeSubtitle(props, isBulkContainers);
+	const confirmLabel = isBulkContainers
+		? `Remove ${bulkCount}`
+		: entityType === "container"
+			? "Remove container"
+			: "Remove volume";
+
+	const containerPreview =
+		entityType === "container" && preview ? (preview as ContainerCascadePreview) : null;
+	const volumePreview =
+		entityType === "volume" && preview ? (preview as VolumeCascadePreview) : null;
+
+	const impactRows = containerPreview
+		? containerImpactRows(containerPreview, removeVolumes)
+		: volumePreview
+			? volumeImpactRows(volumePreview)
+			: [];
+
+	const hasAlerts = (containerPreview?.impact.alert_rules?.deletable ?? 0) > 0;
+	const hasVolumes = (containerPreview?.impact.volumes?.deletable ?? 0) > 0;
+	const hasBackups = (containerPreview?.impact.backup_policies?.deletable ?? 0) > 0;
+	const hasNotifications = (containerPreview?.impact.notification_logs?.deletable ?? 0) > 0;
+	const showContainerOptions = hasAlerts || hasVolumes || hasBackups || hasNotifications;
+	const backupRecords = volumePreview?.impact.backup_records?.deletable ?? 0;
 
 	return (
-		<AlertDialogContent>
-			<AlertDialogHeader>
-				<AlertDialogTitle className="flex items-center gap-2">
-					<AlertTriangle className="h-5 w-5 text-destructive" />
-					{titleMap[entityType]}
-				</AlertDialogTitle>
-				<AlertDialogDescription asChild>
-					<div className="space-y-3">
-						<p>
-							This will permanently remove{" "}
-							<span className="font-mono font-semibold">{entityName}</span>.
-						</p>
+		<AlertDialogContent className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] grid-cols-1 gap-4 overflow-x-hidden overflow-y-auto p-[22px] sm:max-w-[420px]">
+			<div className="flex items-center gap-3">
+				<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-destructive/12">
+					<Trash2 className="size-4 text-destructive" />
+				</span>
+				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<AlertDialogTitle className="text-[17px] leading-snug font-semibold break-all">
+						{title}
+					</AlertDialogTitle>
+					<AlertDialogDescription className={cn("text-xs text-subtle", !subtitle && "sr-only")}>
+						{subtitle ?? `Permanently removes ${entityName}`}
+					</AlertDialogDescription>
+				</div>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					className="size-7 shrink-0"
+					aria-label="Close"
+					onClick={() => onOpenChange(false)}
+				>
+					<X className="size-4" />
+				</Button>
+			</div>
 
-						{isLoading ? (
-							<PreviewSkeleton />
-						) : isError ? (
-							<div className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-								<span>Couldn&apos;t load removal impact.</span>
-								<Button variant="outline" size="sm" onClick={() => void retry()}>
-									Retry
-								</Button>
-							</div>
-						) : preview ? (
-							<ImpactPreview entityType={entityType} preview={preview} />
-						) : null}
+			{isBulkContainers && items.length > 0 ? (
+				<ul className="flex max-h-44 flex-col overflow-x-hidden overflow-y-auto rounded-lg border border-border">
+					{items.map((item) => (
+						<li
+							key={item.id}
+							className="flex flex-col gap-0.5 border-t border-border px-3 py-[9px] first:border-t-0"
+						>
+							<span className="text-[13px] font-medium break-all">{item.name}</span>
+							<span className="text-xs text-subtle">
+								{[item.serverName, item.status].filter(Boolean).join(" · ")}
+							</span>
+						</li>
+					))}
+				</ul>
+			) : null}
 
-						{/* Cascade options */}
-						{entityType === "container" && !isLoading && preview && (
-							<ContainerOptions
-								preview={preview as ContainerCascadePreview}
-								removeAlerts={removeAlerts}
-								setRemoveAlerts={setRemoveAlerts}
-								removeVolumes={removeVolumes}
-								setRemoveVolumes={setRemoveVolumes}
-								removeBackups={removeBackups}
-								setRemoveBackups={setRemoveBackups}
-								removeNotifications={removeNotifications}
-								setRemoveNotifications={setRemoveNotifications}
-							/>
-						)}
+			{isLoading ? (
+				<ImpactSkeleton />
+			) : isError ? (
+				<div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+					<span>Couldn&apos;t load removal impact.</span>
+					<Button variant="outline" size="sm" onClick={() => void retry()}>
+						Retry
+					</Button>
+				</div>
+			) : (
+				<ImpactTable rows={impactRows} />
+			)}
 
-						{entityType === "volume" && !isLoading && preview && (
-							<VolumeOptions
-								preview={preview as VolumeCascadePreview}
-								keepBackupRecords={keepBackupRecords}
-								setKeepBackupRecords={setKeepBackupRecords}
-							/>
-						)}
-					</div>
-				</AlertDialogDescription>
-			</AlertDialogHeader>
-			<AlertDialogFooter>
-				<AlertDialogCancel>Cancel</AlertDialogCancel>
+			{containerPreview && showContainerOptions ? (
+				<div className="flex flex-col gap-2">
+					<OptionRow
+						id="remove-alerts"
+						checked={removeAlerts}
+						onCheckedChange={setRemoveAlerts}
+						label="Delete alert rules"
+						count={containerPreview.impact.alert_rules?.deletable ?? 0}
+						disabled={!hasAlerts}
+					/>
+					<OptionRow
+						id="remove-volumes"
+						checked={removeVolumes}
+						onCheckedChange={setRemoveVolumes}
+						label="Remove exclusive volumes from host"
+						count={containerPreview.impact.volumes?.deletable ?? 0}
+						disabled={!hasVolumes}
+					/>
+					<OptionRow
+						id="remove-backups"
+						checked={removeBackups}
+						onCheckedChange={setRemoveBackups}
+						label="Delete backup data for removed volumes"
+						count={containerPreview.impact.backup_policies?.deletable ?? 0}
+						disabled={!hasBackups}
+					/>
+					<OptionRow
+						id="remove-notifications"
+						checked={removeNotifications}
+						onCheckedChange={setRemoveNotifications}
+						label="Delete notification logs"
+						count={containerPreview.impact.notification_logs?.deletable ?? 0}
+						disabled={!hasNotifications}
+					/>
+				</div>
+			) : null}
+
+			{volumePreview && backupRecords > 0 ? (
+				<div className="flex flex-col gap-2">
+					<OptionRow
+						id="keep-backups"
+						checked={keepBackupRecords}
+						onCheckedChange={setKeepBackupRecords}
+						label="Preserve backup records (detach from policy)"
+						count={backupRecords}
+						disabled={false}
+					/>
+				</div>
+			) : null}
+
+			<AlertDialogFooter className="flex-row justify-end gap-2 pt-1">
+				<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
 				<AlertDialogAction
 					onClick={handleConfirm}
 					variant="destructive"
 					disabled={isLoading || isError}
 				>
-					Remove
+					<Trash2 />
+					{confirmLabel}
 				</AlertDialogAction>
 			</AlertDialogFooter>
 		</AlertDialogContent>
-	);
-}
-
-// ── Subcomponents ────────────────────────────────────
-
-function PreviewSkeleton() {
-	return (
-		<div className="space-y-2 rounded-md border p-3">
-			<Skeleton className="h-4 w-32" />
-			<Skeleton className="h-3 w-48" />
-			<Skeleton className="h-3 w-40" />
-			<Skeleton className="h-3 w-36" />
-		</div>
-	);
-}
-
-function ImpactPreview({
-	entityType,
-	preview,
-}: {
-	entityType: "container" | "volume";
-	preview: ContainerCascadePreview | VolumeCascadePreview;
-}) {
-	const impactRows: { label: string; count: ResourceCount | ResourceCountWithItems }[] = [];
-
-	if (entityType === "container") {
-		const p = preview as ContainerCascadePreview;
-		if (p.impact.alert_rules.deletable > 0 || p.impact.alert_rules.protected > 0)
-			impactRows.push({ label: "Alert rules", count: p.impact.alert_rules });
-		if (p.impact.volumes.deletable > 0 || p.impact.volumes.protected > 0)
-			impactRows.push({ label: "Volumes", count: p.impact.volumes });
-		if (p.impact.notification_logs.deletable > 0)
-			impactRows.push({ label: "Notification logs", count: p.impact.notification_logs });
-		if (p.impact.backup_policies.deletable > 0)
-			impactRows.push({ label: "Backup policies", count: p.impact.backup_policies });
-		if (p.impact.terminal_sessions.deletable > 0)
-			impactRows.push({ label: "Terminal sessions", count: p.impact.terminal_sessions });
-		if (p.impact.metrics_records.deletable > 0)
-			impactRows.push({ label: "Metrics records", count: p.impact.metrics_records });
-	} else {
-		const p = preview as VolumeCascadePreview;
-		if (p.impact.backup_policies.deletable > 0)
-			impactRows.push({ label: "Backup policies", count: p.impact.backup_policies });
-		if (p.impact.backup_records.deletable > 0)
-			impactRows.push({ label: "Backup records", count: p.impact.backup_records });
-	}
-
-	// Volume in_use_by
-	const volumeInUseBy =
-		entityType === "volume" ? ((preview as VolumeCascadePreview).in_use_by ?? []) : [];
-
-	if (impactRows.length === 0 && volumeInUseBy.length === 0) return null;
-
-	return (
-		<div className="rounded-md border bg-muted/30 p-3">
-			<p className="mb-2 text-xs font-medium text-foreground">Impact summary</p>
-			<div className="space-y-1">
-				{impactRows.map(({ label, count }) => (
-					<div key={label} className="flex items-center justify-between text-xs">
-						<span>{label}</span>
-						<div className="flex items-center gap-1.5">
-							{count.deletable > 0 && (
-								<span className="text-destructive">{count.deletable} to delete</span>
-							)}
-							{count.protected > 0 && (
-								<Badge variant="outline" className="h-5 text-[10px] gap-1">
-									<Shield className="h-3 w-3" />
-									{count.protected} protected
-								</Badge>
-							)}
-						</div>
-					</div>
-				))}
-
-				{/* Volume-specific: protected items with reason */}
-				{entityType === "container" && isVolumePreview(preview) && (
-					<VolumeItems preview={preview as ContainerCascadePreview} />
-				)}
-
-				{/* Volume in_use_by containers */}
-				{volumeInUseBy.length > 0 && (
-					<div className="mt-2 rounded border border-warning/30 bg-warning/10 px-2 py-1.5 text-xs">
-						<span className="font-medium">In use by:</span> {volumeInUseBy.join(", ")}
-					</div>
-				)}
-			</div>
-		</div>
-	);
-}
-
-function isVolumePreview(
-	preview: ContainerCascadePreview | VolumeCascadePreview,
-): preview is ContainerCascadePreview {
-	return "volumes" in (preview as ContainerCascadePreview).impact;
-}
-
-function VolumeItems({ preview }: { preview: ContainerCascadePreview }) {
-	const items = preview.impact.volumes.items;
-	if (!items || items.length === 0) return null;
-
-	return (
-		<div className="mt-1.5 space-y-1 pl-1">
-			{items.map((item) => (
-				<div key={item.id} className="flex items-center gap-2 text-[11px]">
-					<span className="font-mono">{item.name}</span>
-					{item.eligible ? (
-						<Badge variant="destructive" className="h-4 text-[9px]">
-							Will delete
-						</Badge>
-					) : (
-						<Badge variant="outline" className="h-4 text-[9px] gap-1">
-							<Shield className="h-2.5 w-2.5" />
-							In use
-						</Badge>
-					)}
-					{item.reason && <span className="text-muted-foreground">{item.reason}</span>}
-				</div>
-			))}
-		</div>
-	);
-}
-
-function ContainerOptions({
-	preview,
-	removeAlerts,
-	setRemoveAlerts,
-	removeVolumes,
-	setRemoveVolumes,
-	removeBackups,
-	setRemoveBackups,
-	removeNotifications,
-	setRemoveNotifications,
-}: {
-	preview: ContainerCascadePreview;
-	removeAlerts: boolean;
-	setRemoveAlerts: (v: boolean) => void;
-	removeVolumes: boolean;
-	setRemoveVolumes: (v: boolean) => void;
-	removeBackups: boolean;
-	setRemoveBackups: (v: boolean) => void;
-	removeNotifications: boolean;
-	setRemoveNotifications: (v: boolean) => void;
-}) {
-	const hasAlerts = preview.impact.alert_rules.deletable > 0;
-	const hasVolumes = preview.impact.volumes.deletable > 0;
-	const hasBackups = preview.impact.backup_policies.deletable > 0;
-	const hasNotifications = preview.impact.notification_logs.deletable > 0;
-
-	if (!hasAlerts && !hasVolumes && !hasBackups && !hasNotifications) return null;
-
-	return (
-		<div className="space-y-2.5 rounded-md border p-3">
-			<p className="text-xs font-medium text-foreground">Cascade options</p>
-			{hasAlerts && (
-				<CascadeCheckbox
-					id="remove-alerts"
-					checked={removeAlerts}
-					onCheckedChange={setRemoveAlerts}
-					label="Delete alert rules"
-					count={preview.impact.alert_rules.deletable}
-				/>
-			)}
-			{hasVolumes && (
-				<CascadeCheckbox
-					id="remove-volumes"
-					checked={removeVolumes}
-					onCheckedChange={setRemoveVolumes}
-					label="Remove exclusive volumes from host"
-					count={preview.impact.volumes.deletable}
-				/>
-			)}
-			{hasBackups && (
-				<CascadeCheckbox
-					id="remove-backups"
-					checked={removeBackups}
-					onCheckedChange={setRemoveBackups}
-					label="Delete backup data for removed volumes"
-					count={preview.impact.backup_policies.deletable}
-				/>
-			)}
-			{hasNotifications && (
-				<CascadeCheckbox
-					id="remove-notifications"
-					checked={removeNotifications}
-					onCheckedChange={setRemoveNotifications}
-					label="Delete notification logs"
-					count={preview.impact.notification_logs.deletable}
-				/>
-			)}
-		</div>
-	);
-}
-
-function VolumeOptions({
-	preview,
-	keepBackupRecords,
-	setKeepBackupRecords,
-}: {
-	preview: VolumeCascadePreview;
-	keepBackupRecords: boolean;
-	setKeepBackupRecords: (v: boolean) => void;
-}) {
-	const hasBackups = preview.impact.backup_records.deletable > 0;
-	if (!hasBackups) return null;
-
-	return (
-		<div className="space-y-2.5 rounded-md border p-3">
-			<p className="text-xs font-medium text-foreground">Cascade options</p>
-			<CascadeCheckbox
-				id="keep-backups"
-				checked={keepBackupRecords}
-				onCheckedChange={setKeepBackupRecords}
-				label="Preserve backup records (detach from policy)"
-				count={preview.impact.backup_records.deletable}
-			/>
-		</div>
-	);
-}
-
-function CascadeCheckbox({
-	id,
-	checked,
-	onCheckedChange,
-	label,
-	count,
-}: {
-	id: string;
-	checked: boolean;
-	onCheckedChange: (v: boolean) => void;
-	label: string;
-	count: number;
-}) {
-	return (
-		<div className="flex items-center gap-2">
-			<Checkbox id={id} checked={checked} onCheckedChange={(v) => onCheckedChange(v === true)} />
-			<label htmlFor={id} className="text-xs cursor-pointer select-none">
-				{label}
-				{count > 0 && <span className="ml-1 text-muted-foreground">({count})</span>}
-			</label>
-		</div>
 	);
 }
