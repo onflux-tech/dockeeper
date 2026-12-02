@@ -1,7 +1,10 @@
 package routes
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -121,7 +124,20 @@ func listProxyRecords(e *core.RequestEvent, app core.App, collection string) err
 	}
 	start := (page - 1) * perPage
 
-	records, err := app.FindRecordsByFilter(collection, filter, sort, perPage, start, params)
+	var records []*core.Record
+	var owners map[string]*core.Record
+	err := app.RunInTransaction(func(txApp core.App) error {
+		found, err := txApp.FindRecordsByFilter(collection, filter, sort, perPage, start, params)
+		if err != nil {
+			return fmt.Errorf("find %s: %w", collection, err)
+		}
+		records = found
+		if collection != constants.CollProxyRoutes {
+			return nil
+		}
+		owners, err = proxyRouteOwners(txApp, found)
+		return err
+	})
 	if err != nil {
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
@@ -143,6 +159,16 @@ func listProxyRecords(e *core.RequestEvent, app core.App, collection string) err
 				return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			}
 			item["routes_count"] = count
+			item["app_state"] = proxyInstanceAppState(app, record)
+		}
+		if collection == constants.CollProxyRoutes {
+			var kind, source, appName string
+			if owner := owners[record.GetString("instance")]; owner != nil {
+				kind, source, appName = owner.GetString("kind"), owner.GetString("source"), owner.GetString("app")
+			}
+			item["instance_kind"] = kind
+			item["instance_source"] = source
+			item["instance_app"] = appName
 		}
 		items = append(items, item)
 	}
@@ -154,4 +180,109 @@ func listProxyRecords(e *core.RequestEvent, app core.App, collection string) err
 		"totalItems": totalItems,
 		"totalPages": totalPages,
 	})
+}
+
+func proxyRouteOwners(app core.App, routes []*core.Record) (map[string]*core.Record, error) {
+	ids := make([]string, 0, len(routes))
+	for _, route := range routes {
+		ids = append(ids, route.GetString("instance"))
+	}
+	instances, err := app.FindRecordsByIds(constants.CollProxyInstances, ids)
+	if err != nil {
+		return nil, fmt.Errorf("find proxy route instances: %w", err)
+	}
+	owners := make(map[string]*core.Record, len(instances))
+	for _, instance := range instances {
+		owners[instance.Id] = instance
+	}
+	return owners, nil
+}
+
+const (
+	proxyAppStateRunning = "running"
+	proxyAppStateStopped = "stopped"
+	proxyAppStateUnknown = "unknown"
+)
+
+func proxyInstanceAppState(app core.App, instance *core.Record) string {
+	serverID := instance.GetString("server")
+	appName := instance.GetString("app")
+
+	switch instance.GetString("source") {
+	case "docker":
+		return proxyContainerAppState(app, serverID, appName, instance.GetString("kind"))
+	case "systemd", "process":
+		return proxyHostAppState(app, serverID, instance.GetString("source"), appName)
+	default:
+		return proxyAppStateUnknown
+	}
+}
+
+func proxyHostAppState(app core.App, serverID, source, appName string) string {
+	record, err := app.FindFirstRecordByFilter(
+		constants.CollHostApps,
+		"server = {:server} && source = {:source} && name = {:name}",
+		dbx.Params{"server": serverID, "source": source, "name": appName},
+	)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			slog.Warn("proxy app state: host app lookup failed", "server", serverID, "app", appName, "error", err)
+		}
+		return proxyAppStateUnknown
+	}
+
+	switch record.GetString("status") {
+	case "running":
+		return proxyAppStateRunning
+	case "stopped", "failed":
+		return proxyAppStateStopped
+	default:
+		return proxyAppStateUnknown
+	}
+}
+
+func proxyContainerAppState(app core.App, serverID, appName, kind string) string {
+	record, err := app.FindFirstRecordByFilter(
+		constants.CollContainers,
+		"server = {:server} && (name = {:name} || name = {:slashed})",
+		dbx.Params{"server": serverID, "name": appName, "slashed": "/" + appName},
+	)
+	if err == nil {
+		return proxyContainerStatusState(record.GetString("status"))
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		slog.Warn("proxy app state: container lookup failed", "server", serverID, "app", appName, "error", err)
+		return proxyAppStateUnknown
+	}
+	if kind != "traefik" {
+		return proxyAppStateUnknown
+	}
+
+	candidates, err := app.FindRecordsByFilter(
+		constants.CollContainers,
+		"server = {:server} && image ~ {:image}",
+		"",
+		2,
+		0,
+		dbx.Params{"server": serverID, "image": "traefik"},
+	)
+	if err != nil {
+		slog.Warn("proxy app state: traefik image lookup failed", "server", serverID, "error", err)
+		return proxyAppStateUnknown
+	}
+	if len(candidates) != 1 {
+		return proxyAppStateUnknown
+	}
+	return proxyContainerStatusState(candidates[0].GetString("status"))
+}
+
+func proxyContainerStatusState(status string) string {
+	switch status {
+	case "running":
+		return proxyAppStateRunning
+	case "exited", "dead", "created", "stopped":
+		return proxyAppStateStopped
+	default:
+		return proxyAppStateUnknown
+	}
 }
