@@ -120,16 +120,19 @@ const fixtures = vi.hoisted(() => ({
 	]),
 }));
 
-const mockUseServers = vi.fn(() => ({ data: fixtures.servers, isLoading: false }));
+const mockUseServers = vi.fn<
+	(...args: unknown[]) => { data: typeof fixtures.servers; isLoading: boolean }
+>(() => ({ data: fixtures.servers, isLoading: false }));
+const mockIsSuperuser = vi.fn(() => true);
 const mockUseRealtime = vi.fn();
 
 vi.mock("@/hooks/use-servers", () => ({
-	useServers: () => mockUseServers(),
+	useServers: (...args: unknown[]) => mockUseServers(...args),
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: (cap: string) => fixtures.caps.has(cap),
-	useIsSuperuser: () => true,
+	useIsSuperuser: () => mockIsSuperuser(),
 }));
 
 vi.mock("@/hooks/use-containers", () => ({
@@ -196,7 +199,25 @@ describe("AppsPage", () => {
 	beforeEach(() => {
 		mockUseServers.mockClear();
 		mockUseRealtime.mockClear();
+		mockIsSuperuser.mockReturnValue(true);
 	});
+
+	it.each([{ superuser: false }, { superuser: true }])(
+		"polls the servers because it has no server realtime, superuser $superuser",
+		({ superuser }) => {
+			mockIsSuperuser.mockReturnValue(superuser);
+			const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			render(
+				<QueryClientProvider client={queryClient}>
+					<MemoryRouter>
+						<AppsPage />
+					</MemoryRouter>
+				</QueryClientProvider>,
+			);
+
+			expect(mockUseServers).toHaveBeenCalledWith(true, 15_000);
+		},
+	);
 
 	it("renders FleetTabs, docker-only notice, health status and opens AppSheet on row click", () => {
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

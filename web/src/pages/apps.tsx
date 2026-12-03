@@ -81,7 +81,7 @@ export default function AppsPage() {
 	const canViewHealth = useHasCapability("health.view");
 	const canViewBackups = useHasCapability("backups.view");
 
-	const serversQuery = useServers(canViewServers, canManageServers ? undefined : 15_000);
+	const serversQuery = useServers(canViewServers, 15_000);
 	const containerSummary = useContainerSummary(canViewContainers);
 	const imagesQuery = useImagesList(canViewImages);
 	const healthQuery = useHealthChecks(undefined, 30_000, canViewHealth);
