@@ -82,6 +82,7 @@ No processo completo, antes do `/review`:
 | 2026-12-02 | Auth: campo novo da sessão (`groups`) precisa sair em `/me` e dentro de `admin` em login, setup e refresh, porque a store grava `res.admin` a cada refresh; testes de rota do setup precisam de um `TestApp` com um só superuser trocado para `core.DefaultInstallerEmail`, já que o app de teste nasce com superusers. |
 | 2026-12-02 | Aba Network & proxy: o QA de UI mede `document.documentElement.scrollWidth` em 390 px, não só o container da tabela, porque `sr-only` absoluto escapa do `overflow-x-auto` sem ancestral posicionado; id de rota/instância de proxy muda a cada report e a UI usa chaves estáveis (veja `docs/gotchas.md`). |
 | 2026-12-02 | Gate do 31a: a régua visual precisa preservar a família de fonte (`font-['Geist_Mono']` no HTML exportado) e o QA confere o CSS computado, porque classe de token inexistente falha em silêncio; teste com estado de query fixo não vê a volta a `pending` do polling. |
+| 2026-12-02 | Pacote B do redesign: abas Network, Storage e Processes e `/images`; execução longa vive em store fora do componente e o QA exercita fechar o diálogo no meio; `image_id` chega como 12 hex sem `sha256:`. |
 
 ## Cadência
 

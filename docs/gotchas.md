@@ -244,6 +244,66 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 **Causa:** o contêiner usa `scroll-pl-*` para o Tab não parar sob a coluna fixa, e `element.focus()` num botão dessa coluna rola para tirá-lo da área reservada.
 **Correção:** devolva o foco com `focus({ preventScroll: true })`. `scroll-margin` no alvo não substitui o `scroll-padding`: o Chrome não rola um elemento que está só encoberto.
 
+## Backup policy de volume aponta pelo nome, não pelo id
+
+**Sintoma:** o preview de remoção de volume mostra zero policies e records, e a exclusão deixa a policy agendada para um volume que não existe mais.
+**Causa:** `backup_policies.volume` guarda o nome do volume; filtrar por `volumes.id` nunca casa nada.
+**Correção:** filtre por `server` + `volume = <nome>` (e `target_type != 'host_app'`). A limpeza roda só depois que o Docker confirma a remoção: cascade antes do comando apaga policy de um volume que continua no host. Para o record preservado sobreviver à policy, o bucket fica em `backup_records.s3_bucket` (migration 27).
+
+## Resposta de comando do agent com `success=false` virava 200
+
+**Sintoma:** prune ou remoção de imagem, volume ou rede aparece como concluído e nada muda no host.
+**Causa:** a rota devolvia o payload do agent sem olhar `success`; e o comando herdava o context do request, então fechar a aba cancelava a espera no meio.
+**Correção:** `success=false` responde 502 com o erro do agent, imagem em uso responde 409, e o comando usa um context que não é cancelado com o request. O stream de pull é a exceção: lá o cliente sair cancela o pull no agent.
+
+## Imagem intermediária e rede conectada fora do ar do inventário
+
+**Sintoma:** a lista de imagens mostra camadas `<none>` que `docker images` não mostra, ou conectar e desconectar um container de uma rede não aparece até o próximo restart dele.
+**Causa:** o agent listava com `All: true`, que inclui intermediárias; e só observava eventos de `container`, enquanto connect/disconnect são eventos de `network` (o id do container vem em `Actor.Attributes["container"]`).
+**Correção:** liste sem `All` e assine também eventos de `network`, reinspecionando o container. Exige o agent atualizado; o manager já ajusta `containers.networks` na hora quando o comando parte dele.
+
+## Execução longa presa ao ciclo de vida do componente
+
+**Sintoma:** fechar o diálogo ou trocar de rota interrompe um prune, uma limpeza ou um pull no meio, ou abrir de novo dispara uma segunda execução.
+**Causa:** o estado e o `AbortController` ficavam no componente.
+**Correção:** o estado vive nos stores (`web/src/stores/pull-store.ts` e `cleanup-store.ts`), os toasts em `ResourceJobsHost`, e logout chama `stopBackgroundJobs()`. Recarregar a página ainda interrompe os passos que faltam.
+
+## Retry de execução em passos repetia o passo destrutivo
+
+**Sintoma:** "Try again" de um prune falho também reenvia a remoção de volumes que tinha falhado, sem nova confirmação.
+**Causa:** o retry reabria todo passo não concluído do run, e o run de cleanup mistura prune de imagens com remoção de volume.
+**Correção:** retry parcial recebe o tipo de passo (`retry(runID, "images")`), inclusive a ação do toast, e a execução só roda passo `pending`. Quando o run recomeça ou é esquecido, o toast antigo é dispensado. Pedido novo em servidor ocupado é recusado com toast, nunca descartado em silêncio.
+
+## Sonner mescla toasts pelo id e devolve o foco
+
+**Sintoma:** um toast de sucesso aparece com o botão e a duração infinita do erro anterior, ou o diálogo aberto por uma ação de toast perde o foco para um botão da página.
+**Causa:** o sonner guarda os toasts por id mesmo depois do `dismiss` (que é adiado por um frame) e mescla as props; ao perder o foco, a lista de toasts foca de novo o elemento que o tinha antes.
+**Correção:** um id novo por anúncio (`resource-jobs-host.tsx`) e a ação passa por `leaveToast`, que tira o foco do toast antes de abrir o diálogo. O jsdom não reproduz o roubo de foco: valide no navegador.
+
+## Rodapé com ternário reaproveita o botão focado
+
+**Sintoma:** depois de "Retry failed" o foco cai no `body`, ou o Enter seguinte aciona "Cancel remaining".
+**Causa:** `cond ? <Button/> : <><Button/>…</>` sem `key` faz o React reaproveitar o mesmo nó DOM para outra ação.
+**Correção:** dê uma `key` distinta a cada botão do rodapé: o nó focado sai do DOM e o Radix devolve o foco ao diálogo.
+
+## Diálogo aberto por menu devolve o foco ao body
+
+**Sintoma:** depois do Esc, o foco vai para o `body` em diálogo aberto por item de menu ou que fica montado com `open={false}`.
+**Causa:** o item do menu já saiu do DOM, e um estado capturado na montagem guarda o elemento errado quando o diálogo não é desmontado.
+**Correção:** use `useReturnFocus`, que captura o abridor na hora em que o conteúdo é renderizado e troca item de menu pelo gatilho. O `Portal` do Radix só monta o conteúdo depois que o diálogo anterior saiu do DOM (`activeElement` já é o `body`), por isso a origem cai no último elemento focado, a cadeia de diálogos é lembrada e o destino final é o `main`.
+
+## Foco escapa do modal quando o botão focado é desabilitado
+
+**Sintoma:** com o diálogo aberto, Tab percorre a sidebar e Enter navega por trás do modal.
+**Causa:** o botão focado ganha `disabled`, o foco cai no `body` e o focus trap do Radix só reage a teclas dentro do conteúdo.
+**Correção:** `opener-probe.tsx` observa o atributo `disabled` e devolve o foco ao diálogo.
+
+## Spinner girando dentro de lista com scroll cria scrollbar que pisca
+
+**Sintoma:** a lista de passos ganha uma barra de rolagem intermitente enquanto um item roda.
+**Causa:** o retângulo do ícone rotacionado é maior que a linha e entra na área de rolagem.
+**Correção:** envolva o ícone em um contêiner do tamanho dele com `overflow-hidden`.
+
 ## Teste com goroutine do manager precisa esperar o fim
 
 **Sintoma:** `go test ./internal/manager/services` dá panic de nil pointer em outro teste do pacote, de vez em quando.
@@ -317,3 +377,9 @@ Falhas que não aparecem no CI atual. Leia antes de mexer na área correspondent
 ## Arquivos locais que não são versionados
 
 Arquivos locais untracked não fazem parte da documentação versionada; não commitar. Se uma investigação local virar decisão, promova para issue. Configurações locais ignoradas não entram no repositório: a documentação versionada é `AGENTS.md`, `CLAUDE.md`, `docs/` e `.opencode/`.
+
+## `autoFocus` em diálogo aberto por menu cai no botão de fechar
+
+**Sintoma:** o diálogo aberto por um item de menu abre com o foco no X e o que se digita não entra no campo.
+**Causa:** o React foca o campo enquanto o menu ainda prende o foco, o menu o toma de volta e o Radix foca o primeiro botão do diálogo.
+**Correção:** marque o campo com `data-autofocus`, além de `autoFocus`; o `ResourceDialogContent` o foca no `onOpenAutoFocus`.
