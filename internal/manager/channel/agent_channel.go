@@ -134,7 +134,17 @@ func (ch *AgentChannel) SignalOpenDataStream(ctx context.Context, signal *agentp
 	if err := ch.dataLimiter.Wait(ctx); err != nil {
 		return nil, fmt.Errorf("rate limited: %w", err)
 	}
+	return ch.openDataStream(ctx, signal)
+}
 
+func (ch *AgentChannel) SignalDetachedDataStream(ctx context.Context, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
+	if err := ch.dataLimiter.Wait(ctx); err != nil {
+		return nil, fmt.Errorf("rate limited: %w", err)
+	}
+	return ch.openDataStream(context.WithoutCancel(ctx), signal)
+}
+
+func (ch *AgentChannel) openDataStream(ctx context.Context, signal *agentpb.OpenDataStreamSignal) (<-chan agentpb.AgentDataStreamService_OpenDataStreamServer, error) {
 	waiterCtx, cancel := context.WithCancel(ctx)
 	w := &streamWaiter[agentpb.AgentDataStreamService_OpenDataStreamServer]{
 		ch:     make(chan agentpb.AgentDataStreamService_OpenDataStreamServer, 1),
@@ -159,6 +169,16 @@ func (ch *AgentChannel) SignalOpenDataStream(ctx context.Context, signal *agentp
 	}
 
 	return w.ch, nil
+}
+
+func (ch *AgentChannel) AbandonDataStream(streamID string) {
+	ch.dataWaitersMu.Lock()
+	w, ok := ch.dataWaiters[streamID]
+	delete(ch.dataWaiters, streamID)
+	ch.dataWaitersMu.Unlock()
+	if ok {
+		w.cancel()
+	}
 }
 
 // SignalOpenExecStream tells the agent to open an ExecStream.

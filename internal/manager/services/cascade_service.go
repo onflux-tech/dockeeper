@@ -315,27 +315,15 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 		}
 	}
 
-	// 4. Collect volume IDs for backup cleanup.
-	volumes, _ := s.app.FindRecordsByFilter(constants.CollVolumes, serverFilter, "", 0, 0, serverParams)
-	var volumeIDs []string
-	for _, v := range volumes {
-		volumeIDs = append(volumeIDs, v.Id)
-	}
-
-	// 5. Delete backup_records and backup_policies for each volume.
-	for _, volID := range volumeIDs {
-		polFilter := "volume = {:vid}"
-		polParams := map[string]any{"vid": volID}
-		policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 0, 0, polParams)
-		if err != nil {
-			continue
-		}
-		for _, policy := range policies {
-			recFilter := "policy = {:pid}"
+	volumePolicyFilter := "server = {:sid} && target_type != 'host_app'"
+	volumePolicyParams := map[string]any{"sid": serverID}
+	serverPolicies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, volumePolicyFilter, "", 0, 0, volumePolicyParams)
+	if err == nil {
+		for _, policy := range serverPolicies {
 			recParams := map[string]any{"pid": policy.Id}
-			result.DeletedResources["backup_records"] += s.deleteByFilter(constants.CollBackupRecords, recFilter, recParams)
+			result.DeletedResources["backup_records"] += s.deleteByFilter(constants.CollBackupRecords, "policy = {:pid}", recParams)
 		}
-		result.DeletedResources["backup_policies"] += s.deleteByFilter(constants.CollBackupPolicies, polFilter, polParams)
+		result.DeletedResources["backup_policies"] += s.deleteByFilter(constants.CollBackupPolicies, volumePolicyFilter, volumePolicyParams)
 	}
 
 	// 6. Delete terminal_sessions for all containers.
@@ -402,16 +390,12 @@ func (s *CascadeService) ExecuteServerCascade(serverID, userID, ip string) (*Cas
 // Handles: alert cleanup, exclusive volume removal (Docker host + DB), backup cleanup.
 func (s *CascadeService) ExecuteContainerCascade(
 	ctx context.Context,
-	containerID, serverID string,
+	containerRecord *core.Record,
 	opts ContainerCascadeOptions,
 	userID, ip string,
 ) (*CascadeResult, error) {
-	// 1. Fetch container record for metadata.
-	containerRecord, err := s.app.FindRecordById(constants.CollContainers, containerID)
-	if err != nil {
-		return nil, fmt.Errorf("find container: %w", err)
-	}
-
+	containerID := containerRecord.Id
+	serverID := containerRecord.GetString("server")
 	containerName := containerRecord.GetString("name")
 
 	result := &CascadeResult{
@@ -452,7 +436,7 @@ func (s *CascadeService) ExecuteContainerCascade(
 	}
 
 	// 3. If remove_volumes: parse volumes JSON, check exclusivity, remove exclusive ones.
-	var removedVolumeIDs []string
+	var removedVolumeNames []string
 	if opts.RemoveVolumes {
 		volumesJSON := containerRecord.GetString("volumes")
 		var mounts []MountPoint
@@ -498,49 +482,38 @@ func (s *CascadeService) ExecuteContainerCascade(
 				continue
 			}
 
-			// Remove volume from Docker host via agent gRPC.
-			if s.volumeSvc != nil {
-				_, removeErr := s.volumeSvc.RemoveVolume(ctx, volRecord.Id, true, userID, ip)
-				if removeErr != nil {
-					slog.Warn("cascade remove volume from host failed",
-						"volume", volumeName,
-						"error", removeErr,
-					)
-					// Even if Docker removal fails, try to clean up DB record.
-				}
+			if !s.removeHostVolume(ctx, volRecord, containerName, userID, ip) {
+				result.ProtectedResources["volumes"]++
+				continue
 			}
 
-			// Delete volume PB record (if not already deleted by VolumeService.RemoveVolume).
 			if rec, findErr := s.app.FindRecordById(constants.CollVolumes, volRecord.Id); findErr == nil {
 				if delErr := s.app.Delete(rec); delErr != nil {
 					slog.Warn("cascade delete volume record failed", "volume_id", volRecord.Id, "error", delErr)
-				} else {
-					result.DeletedResources["volumes"]++
-					removedVolumeIDs = append(removedVolumeIDs, volRecord.Id)
 				}
-			} else {
-				// Already deleted by VolumeService.RemoveVolume.
-				result.DeletedResources["volumes"]++
-				removedVolumeIDs = append(removedVolumeIDs, volRecord.Id)
 			}
+			result.DeletedResources["volumes"]++
+			removedVolumeNames = append(removedVolumeNames, volumeName)
 		}
 	}
 
 	// 4. If remove_backups: delete backup_policies and backup_records for removed volumes.
-	if opts.RemoveBackups && len(removedVolumeIDs) > 0 {
-		for _, volID := range removedVolumeIDs {
-			polFilter := "volume = {:vid}"
-			polParams := map[string]any{"vid": volID}
-			policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 0, 0, polParams)
+	if opts.RemoveBackups {
+		for _, name := range removedVolumeNames {
+			policies, err := s.volumePolicies(serverID, name)
 			if err != nil {
+				slog.Warn("cascade find volume policies failed", "volume", name, "error", err)
 				continue
 			}
 			for _, policy := range policies {
-				recFilter := "policy = {:pid}"
 				recParams := map[string]any{"pid": policy.Id}
-				result.DeletedResources["backup_records"] += s.deleteByFilter(constants.CollBackupRecords, recFilter, recParams)
+				result.DeletedResources["backup_records"] += s.deleteByFilter(constants.CollBackupRecords, "policy = {:pid}", recParams)
+				if delErr := s.app.Delete(policy); delErr != nil {
+					slog.Warn("cascade delete backup_policy failed", "policy_id", policy.Id, "error", delErr)
+					continue
+				}
+				result.DeletedResources["backup_policies"]++
 			}
-			result.DeletedResources["backup_policies"] += s.deleteByFilter(constants.CollBackupPolicies, polFilter, polParams)
 		}
 	}
 
@@ -591,14 +564,8 @@ func (s *CascadeService) ExecuteContainerCascade(
 }
 
 // ExecuteVolumeCascade handles optional backup record preservation when a volume is removed.
-// Called BEFORE the volume PB record is deleted so that backup_records can be detached.
-func (s *CascadeService) ExecuteVolumeCascade(volumeID string, opts VolumeCascadeOptions, userID, ip string) (*CascadeResult, error) {
-	// 1. Fetch volume record for metadata.
-	volumeRecord, err := s.app.FindRecordById(constants.CollVolumes, volumeID)
-	if err != nil {
-		return nil, fmt.Errorf("find volume: %w", err)
-	}
-
+func (s *CascadeService) ExecuteVolumeCascade(volumeRecord *core.Record, opts VolumeCascadeOptions, userID, ip string) (*CascadeResult, error) {
+	volumeID := volumeRecord.Id
 	volumeName := volumeRecord.GetString("name")
 	serverID := volumeRecord.GetString("server")
 
@@ -614,35 +581,23 @@ func (s *CascadeService) ExecuteVolumeCascade(volumeID string, opts VolumeCascad
 		},
 	}
 
-	// 2. Find backup_policies for this volume.
-	polFilter := "volume = {:vid}"
-	polParams := map[string]any{"vid": volumeID}
-	policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 0, 0, polParams)
+	policies, err := s.volumePolicies(serverID, volumeName)
 	if err != nil {
-		policies = nil
+		return nil, fmt.Errorf("find volume backup policies: %w", err)
 	}
 
-	// 3. Handle backup_records for each policy.
 	for _, policy := range policies {
-		recFilter := "policy = {:pid}"
-		recParams := map[string]any{"pid": policy.Id}
-		records, err := s.app.FindRecordsByFilter(constants.CollBackupRecords, recFilter, "", 0, 0, recParams)
+		records, err := s.app.FindRecordsByFilter(constants.CollBackupRecords, "policy = {:pid}", "", 0, 0, map[string]any{"pid": policy.Id})
 		if err != nil {
+			slog.Warn("cascade list backup_records failed", "policy_id", policy.Id, "error", err)
 			continue
 		}
 
 		if opts.KeepBackupRecords {
-			// Detach records from policy so PB cascade won't delete them.
-			for _, rec := range records {
-				rec.Set("policy", "")
-				if saveErr := s.app.Save(rec); saveErr != nil {
-					slog.Warn("cascade detach backup_record failed", "record_id", rec.Id, "error", saveErr)
-				} else {
-					result.ProtectedResources["backup_records"]++
-				}
+			if !s.detachBackupRecords(records, policy, result) {
+				continue
 			}
 		} else {
-			// Delete backup_records normally.
 			for _, rec := range records {
 				if delErr := s.app.Delete(rec); delErr != nil {
 					slog.Warn("cascade delete backup_record failed", "record_id", rec.Id, "error", delErr)
@@ -651,12 +606,14 @@ func (s *CascadeService) ExecuteVolumeCascade(volumeID string, opts VolumeCascad
 				}
 			}
 		}
+
+		if delErr := s.app.Delete(policy); delErr != nil {
+			slog.Warn("cascade delete backup_policy failed", "policy_id", policy.Id, "error", delErr)
+			continue
+		}
+		result.DeletedResources["backup_policies"]++
 	}
 
-	// 4. Delete backup_policies.
-	result.DeletedResources["backup_policies"] = s.deleteByFilter(constants.CollBackupPolicies, polFilter, polParams)
-
-	// 5. Create audit log entry.
 	s.audit.Log("volume.cascade_delete", userID, "volume", volumeID, ip, map[string]any{
 		"volume_name":         volumeName,
 		"server_id":           serverID,
@@ -666,6 +623,48 @@ func (s *CascadeService) ExecuteVolumeCascade(volumeID string, opts VolumeCascad
 	})
 
 	return result, nil
+}
+
+func (s *CascadeService) detachBackupRecords(records []*core.Record, policy *core.Record, result *CascadeResult) bool {
+	detachedAll := true
+	for _, rec := range records {
+		if rec.GetString("s3_bucket") == "" {
+			rec.Set("s3_bucket", policy.GetString("s3_bucket"))
+		}
+		rec.Set("policy", "")
+		if err := s.app.Save(rec); err != nil {
+			slog.Warn("cascade detach backup_record failed", "record_id", rec.Id, "error", err)
+			detachedAll = false
+			continue
+		}
+		result.ProtectedResources["backup_records"]++
+	}
+	return detachedAll
+}
+
+func (s *CascadeService) removeHostVolume(ctx context.Context, volume *core.Record, containerName, userID, ip string) bool {
+	if s.volumeSvc == nil {
+		return false
+	}
+	resp, err := s.volumeSvc.RemoveVolume(ctx, volume.Id, true, userID, ip)
+	if err != nil {
+		slog.Warn("cascade remove volume from host failed", "volume", volume.GetString("name"), "container", containerName, "error", err)
+		return false
+	}
+	if !resp.GetSuccess() {
+		slog.Warn("cascade remove volume refused by host", "volume", volume.GetString("name"), "container", containerName, "error", resp.GetError())
+		return false
+	}
+	return true
+}
+
+func (s *CascadeService) volumePolicies(serverID, volumeName string) ([]*core.Record, error) {
+	return s.app.FindRecordsByFilter(
+		constants.CollBackupPolicies,
+		"server = {:sid} && volume = {:name} && target_type != 'host_app'",
+		"", 0, 0,
+		map[string]any{"sid": serverID, "name": volumeName},
+	)
 }
 
 // deleteByFilter finds and deletes all records matching a filter.
@@ -773,15 +772,14 @@ func (s *CascadeService) PreviewContainerRemove(containerID string) (*ContainerC
 		)
 	}
 
-	// 5. Count backup_policies for container's volumes
 	backupPoliciesCount := int64(0)
-	if len(volumeItems) > 0 {
-		for _, item := range volumeItems {
-			polFilter := fmt.Sprintf("volume = '%s'", escapeFilterValue(item.ID))
-			policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 999, 0)
-			if err == nil {
-				backupPoliciesCount += int64(len(policies))
-			}
+	for _, item := range volumeItems {
+		if !item.Eligible {
+			continue
+		}
+		policies, err := s.volumePolicies(serverID, item.Name)
+		if err == nil {
+			backupPoliciesCount += int64(len(policies))
 		}
 	}
 
@@ -857,8 +855,7 @@ func (s *CascadeService) PreviewVolumeRemove(volumeID string) (*VolumeCascadePre
 	}
 
 	// 3. Count backup_policies for this volume
-	polFilter := fmt.Sprintf("volume = '%s'", escapeFilterValue(volumeID))
-	policies, err := s.app.FindRecordsByFilter(constants.CollBackupPolicies, polFilter, "", 999, 0)
+	policies, err := s.volumePolicies(serverID, volumeName)
 	policiesCount := int64(0)
 	if err == nil {
 		policiesCount = int64(len(policies))
@@ -866,15 +863,10 @@ func (s *CascadeService) PreviewVolumeRemove(volumeID string) (*VolumeCascadePre
 
 	// 4. Count backup_records for these policies
 	backupRecordsCount := int64(0)
-	if policiesCount > 0 {
-		var policyIDs []string
-		for _, policy := range policies {
-			policyIDs = append(policyIDs, policy.Id)
-		}
-		recordFilter := fmt.Sprintf("policy IN ('%s')", strings.Join(policyIDs, "','"))
-		records, err := s.app.FindRecordsByFilter(constants.CollBackupRecords, recordFilter, "", 999, 0)
+	for _, policy := range policies {
+		count, err := s.app.CountRecords(constants.CollBackupRecords, dbx.HashExp{"policy": policy.Id})
 		if err == nil {
-			backupRecordsCount = int64(len(records))
+			backupRecordsCount += count
 		}
 	}
 

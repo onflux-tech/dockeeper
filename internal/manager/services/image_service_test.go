@@ -26,7 +26,7 @@ func newImageServiceTestApp(t *testing.T) (*ImageService, core.App) {
 	)
 	require.NoError(t, app.Save(images))
 
-	return NewImageService(app, nil, nil), app
+	return NewImageService(app, nil, nil, nil), app
 }
 
 func seedImage(t *testing.T, app core.App, serverID, imageID string) {

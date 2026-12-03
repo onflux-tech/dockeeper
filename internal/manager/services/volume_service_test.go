@@ -14,7 +14,7 @@ import (
 
 func TestCreateVolumeSendsDriverOptions(t *testing.T) {
 	app, registry, _ := newComposeServiceTestApp(t)
-	svc := NewVolumeService(app, store.NewAuditStore(app), registry)
+	svc := NewVolumeService(app, store.NewAuditStore(app), registry, nil)
 
 	serverCol, err := app.FindCollectionByNameOrId("servers")
 	require.NoError(t, err)
@@ -25,6 +25,14 @@ func TestCreateVolumeSendsDriverOptions(t *testing.T) {
 	require.NoError(t, app.Save(server))
 
 	stream := registerComposeAgent(t, registry, server.Id, func(cmd *agentpb.ChannelCommand) (*agentpb.ChannelCommandResult, error) {
+		if cmd.GetInspectVolume() != nil {
+			return &agentpb.ChannelCommandResult{
+				RequestId: cmd.GetRequestId(),
+				Result: &agentpb.ChannelCommandResult_InspectVolume{
+					InspectVolume: &agentpb.InspectVolumeResponse{Error: "get data: no such volume"},
+				},
+			}, nil
+		}
 		return &agentpb.ChannelCommandResult{
 			RequestId: cmd.GetRequestId(),
 			Result: &agentpb.ChannelCommandResult_CreateVolume{
@@ -39,8 +47,8 @@ func TestCreateVolumeSendsDriverOptions(t *testing.T) {
 	require.True(t, resp.GetSuccess())
 
 	commands := stream.sent()
-	require.Len(t, commands, 1)
-	create := commands[0].GetCreateVolume()
+	require.Len(t, commands, 2)
+	create := commands[1].GetCreateVolume()
 	require.NotNil(t, create)
 	assert.Equal(t, "data", create.GetName())
 	assert.Equal(t, "nfs", create.GetDriver())

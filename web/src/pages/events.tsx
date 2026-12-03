@@ -43,6 +43,10 @@ const EVENT_TYPES = [
 	{ value: "backup.failed", label: "Backup Failed" },
 	{ value: "image.pulled", label: "Image Pulled" },
 	{ value: "image.removed", label: "Image Removed" },
+	{ value: "image.pruned", label: "Images Pruned" },
+	{ value: "image.prune.failed", label: "Image Prune Failed" },
+	{ value: "volume.removed", label: "Volume Removed" },
+	{ value: "volume.remove.failed", label: "Volume Remove Failed" },
 ];
 
 const SEVERITIES = [

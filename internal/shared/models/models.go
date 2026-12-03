@@ -268,6 +268,7 @@ type BackupRecord struct {
 	Progress    types.JSONRaw  `json:"progress"`
 	Server      string         `json:"server"`
 	S3Key       string         `json:"s3_key"`
+	S3Bucket    string         `json:"s3_bucket"`
 	Size        float64        `json:"size"`
 	Status      string         `json:"status"` // pending | running | success | failed
 	StartedAt   types.DateTime `json:"started_at"`

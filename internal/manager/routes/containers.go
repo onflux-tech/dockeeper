@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -175,29 +176,14 @@ func handleRemove(svc *services.ContainerService, cascadeSvc *services.CascadeSe
 			opts = *body.CascadeOptions
 		}
 
-		// Read container record to get serverID before Docker removes it.
 		containerRecord, err := svc.InspectContainer(id)
 		if err != nil {
 			return mapServiceError(e, err)
 		}
-		serverID := containerRecord.GetString("server")
-
-		// Run cascade BEFORE Docker remove (PB record still exists).
-		cascadeResult, cascadeErr := cascadeSvc.ExecuteContainerCascade(
-			e.Request.Context(),
-			id,
-			serverID,
-			opts,
-			e.Auth.Id,
-			e.RealIP(),
-		)
-		if cascadeErr != nil {
-			slog.Warn("container cascade failed (best-effort)", "container_id", id, "error", cascadeErr)
-		}
 
 		// Execute Docker container remove via agent gRPC.
 		result, err := svc.ExecuteAction(
-			e.Request.Context(),
+			context.WithoutCancel(e.Request.Context()),
 			id,
 			agentpb.CommandType_COMMAND_TYPE_REMOVE,
 			body.Params,
@@ -206,6 +192,21 @@ func handleRemove(svc *services.ContainerService, cascadeSvc *services.CascadeSe
 		)
 		if err != nil {
 			return mapServiceError(e, err)
+		}
+
+		var cascadeResult *services.CascadeResult
+		if result.Success {
+			var cascadeErr error
+			cascadeResult, cascadeErr = cascadeSvc.ExecuteContainerCascade(
+				context.WithoutCancel(e.Request.Context()),
+				containerRecord,
+				opts,
+				e.Auth.Id,
+				e.RealIP(),
+			)
+			if cascadeErr != nil {
+				slog.Warn("container cascade failed (best-effort)", "container_id", id, "error", cascadeErr)
+			}
 		}
 
 		resp := map[string]any{

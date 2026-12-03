@@ -129,6 +129,7 @@ func (s *BackupStore) CreateBackupRecord(policyID, volumeName, serverID string) 
 
 	rec := core.NewRecord(col)
 	rec.Set("policy", policyID)
+	rec.Set("s3_bucket", s.policyBucket(policyID))
 	rec.Set("volume_name", volumeName)
 	rec.Set("server", serverID)
 	rec.Set("target_type", "volume")
@@ -151,6 +152,7 @@ func (s *BackupStore) CreateAppBackupRecord(policyID, serverID, appSource, appNa
 
 	rec := core.NewRecord(col)
 	rec.Set("policy", policyID)
+	rec.Set("s3_bucket", s.policyBucket(policyID))
 	rec.Set("server", serverID)
 	rec.Set("target_type", "host_app")
 	rec.Set("app_source", appSource)
@@ -164,6 +166,14 @@ func (s *BackupStore) CreateAppBackupRecord(policyID, serverID, appSource, appNa
 	}
 
 	return rec.Id, nil
+}
+
+func (s *BackupStore) policyBucket(policyID string) string {
+	policy, err := s.app.FindRecordById(constants.CollBackupPolicies, policyID)
+	if err != nil {
+		return ""
+	}
+	return policy.GetString("s3_bucket")
 }
 
 // MarkBackupSuccess marks a backup record as successful.

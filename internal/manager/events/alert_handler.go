@@ -126,6 +126,8 @@ var resolutionMap = map[string][]string{
 	string(ServerOnline):                {string(ServerOffline)},
 	string(HostAppHealthRecovered):      {string(HostAppHealthDegraded)},
 	string(ServerConnectivityRecovered): {string(ServerConnectivityDegraded)},
+	string(ImagePruned):                 {string(ImagePruneFailed)},
+	string(VolumeRemoved):               {string(VolumeRemoveFailed)},
 }
 
 func isResolutionEvent(ruleEventType string, e Event) bool {

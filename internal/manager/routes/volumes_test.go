@@ -88,7 +88,7 @@ func readGuardMux(t *testing.T, app core.App) http.Handler {
 
 	registry := channel.NewRegistry(app, events.NewBus())
 	auditStore := store.NewAuditStore(app)
-	volumeSvc := services.NewVolumeService(app, auditStore, registry)
+	volumeSvc := services.NewVolumeService(app, auditStore, registry, nil)
 	cascadeSvc := services.NewCascadeService(app, auditStore, volumeSvc)
 	networkSvc := services.NewNetworkService(app, auditStore, registry)
 	rbac := middleware.NewRBAC(store.NewRBACStore(app), store.NewAPIKeyStore(app))

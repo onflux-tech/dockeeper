@@ -109,7 +109,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		// AlertHandler is subscribed below after alertEngine is created.
 
 		// Volume + Cascade services (cascade depends on volumeSvc).
-		volumeSvc := services.NewVolumeService(app, auditStore, registry)
+		volumeSvc := services.NewVolumeService(app, auditStore, registry, eventBus)
 		cascadeSvc := services.NewCascadeService(app, auditStore, volumeSvc)
 		routes.RegisterVolumeRoutes(se, volumeSvc, cascadeSvc, rbac)
 		routes.RegisterCascadeRoutes(se, cascadeSvc, rbac)
@@ -119,6 +119,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 
 		// Server provisioning and management routes.
 		routes.RegisterServerRoutes(se, app, auditStore, cascadeSvc, version, rbac)
+		routes.RegisterServerResourceRoutes(se, app, rbac)
 
 		// Container resource limits and env var routes.
 		routes.RegisterContainerResourceRoutes(se, containerSvc, rbac)
@@ -137,7 +138,7 @@ func Bootstrap(app *pocketbase.PocketBase, version, commit string, frontendFS em
 		routes.RegisterTerminalRoutes(se, app, termSvc, registry, rbac)
 
 		// Image management routes.
-		imageSvc := services.NewImageService(app, auditStore, registry)
+		imageSvc := services.NewImageService(app, auditStore, registry, eventBus)
 		routes.RegisterImageRoutes(se, app, imageSvc, registry, registryAdapter, rbac)
 
 		// Compose stack management routes.

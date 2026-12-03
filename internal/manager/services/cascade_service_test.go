@@ -404,8 +404,7 @@ func TestContainerCascadeRemovesNotificationLogsWithoutAlerts(t *testing.T) {
 	svc := NewCascadeService(app, store.NewAuditStore(app), nil)
 	_, err := svc.ExecuteContainerCascade(
 		context.Background(),
-		container.Id,
-		server.Id,
+		container,
 		ContainerCascadeOptions{RemoveNotificationLogs: true},
 		"user",
 		"127.0.0.1",
@@ -437,8 +436,7 @@ func TestContainerCascadeUsesAlertRuleForNotificationLogs(t *testing.T) {
 
 	_, err = svc.ExecuteContainerCascade(
 		context.Background(),
-		container.Id,
-		server.Id,
+		container,
 		ContainerCascadeOptions{RemoveAlerts: true},
 		"user",
 		"127.0.0.1",

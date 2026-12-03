@@ -81,14 +81,13 @@ func handleRemoveVolume(e *core.RequestEvent, svc *services.VolumeService, casca
 		userID = e.Auth.Id
 	}
 
-	// Run cascade BEFORE volume removal (PB record still exists).
-	var cascadeResult *services.CascadeResult
+	var volumeRecord *core.Record
 	if body.CascadeOptions != nil {
-		var cascadeErr error
-		cascadeResult, cascadeErr = cascadeSvc.ExecuteVolumeCascade(volumeID, *body.CascadeOptions, userID, e.RealIP())
-		if cascadeErr != nil {
-			slog.Warn("volume cascade failed (best-effort)", "volume_id", volumeID, "error", cascadeErr)
+		record, lookupErr := e.App.FindRecordById(constants.CollVolumes, volumeID)
+		if lookupErr != nil {
+			slog.Warn("volume cascade skipped: record lookup failed", "volume_id", volumeID, "error", lookupErr)
 		}
+		volumeRecord = record
 	}
 
 	resp, err := svc.RemoveVolume(e.Request.Context(), volumeID, body.Force, userID, e.RealIP())
@@ -98,6 +97,15 @@ func handleRemoveVolume(e *core.RequestEvent, svc *services.VolumeService, casca
 
 	if !resp.GetSuccess() {
 		return e.JSON(http.StatusBadGateway, map[string]string{"error": resp.GetError()})
+	}
+
+	var cascadeResult *services.CascadeResult
+	if volumeRecord != nil {
+		var cascadeErr error
+		cascadeResult, cascadeErr = cascadeSvc.ExecuteVolumeCascade(volumeRecord, *body.CascadeOptions, userID, e.RealIP())
+		if cascadeErr != nil {
+			slog.Warn("volume cascade failed (best-effort)", "volume_id", volumeID, "error", cascadeErr)
+		}
 	}
 
 	result := map[string]any{
@@ -134,6 +142,8 @@ func mapVolumeServiceError(e *core.RequestEvent, err error) error {
 		return e.JSON(http.StatusNotFound, map[string]string{"error": "server not found"})
 	case services.ErrServerOffline:
 		return e.JSON(http.StatusServiceUnavailable, map[string]string{"error": "server is offline"})
+	case services.ErrVolumeExists:
+		return e.JSON(http.StatusConflict, map[string]string{"error": "volume already exists"})
 	default:
 		if err.Error() == "volume not found" {
 			return e.JSON(http.StatusNotFound, map[string]string{"error": "volume not found"})
