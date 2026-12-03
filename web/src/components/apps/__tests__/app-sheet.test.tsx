@@ -69,27 +69,30 @@ vi.mock("@/hooks/use-health-checks", () => ({
 	useUpdateHealthCheck: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+const metricsState = vi.hoisted(() => ({ isError: false }));
+
 vi.mock("@/hooks/use-host-app-metrics", () => ({
 	useHostAppMetrics: () => ({
-		points: [
-			{
-				timestamp: "2026-12-01T11:30:00Z",
-				cpu_percent: 0.4,
-				mem_bytes: 96 * 1024 * 1024,
-				restarts: 2,
-			},
-			{
-				timestamp: "2026-12-01T11:45:00Z",
-				cpu_percent: 0.3,
-				mem_bytes: 98 * 1024 * 1024,
-				restarts: 4,
-			},
-		],
+		points: metricsState.isError
+			? []
+			: [
+					{
+						timestamp: "2026-12-01T11:30:00Z",
+						cpu_percent: 0.4,
+						mem_bytes: 96 * 1024 * 1024,
+						restarts: 2,
+					},
+					{
+						timestamp: "2026-12-01T11:45:00Z",
+						cpu_percent: 0.3,
+						mem_bytes: 98 * 1024 * 1024,
+						restarts: 4,
+					},
+				],
 		truncated: false,
-		isRestricted: false,
 		isLoading: false,
 		isPending: false,
-		isError: false,
+		isError: metricsState.isError,
 		refetch: vi.fn(),
 	}),
 }));
@@ -290,6 +293,7 @@ function OpenableSheet() {
 
 describe("AppSheet", () => {
 	beforeEach(() => {
+		metricsState.isError = false;
 		mockHostAction.mockReset();
 		mockTriggerBackup.mockReset();
 		mockTriggerHealthCheck.mockReset();
@@ -341,6 +345,15 @@ describe("AppSheet", () => {
 		expect(screen.getAllByText("Daily at 04:00").length).toBeGreaterThan(0);
 		fireEvent.click(screen.getByRole("button", { name: /^Restore$/i }));
 		expect(screen.getByText("Restore webhook-relay?")).toBeInTheDocument();
+	});
+
+	it("does not report a restart count when the metrics query failed", () => {
+		metricsState.isError = true;
+		renderSheet();
+
+		expect(screen.getByText("Restarts").parentElement).toHaveTextContent("—");
+		expect(screen.getByText("Restarts").nextElementSibling).not.toHaveClass("text-amber-400");
+		expect(screen.queryByText(/\d+ today/)).not.toBeInTheDocument();
 	});
 
 	it("steps to next app and renders offline & removed states", () => {

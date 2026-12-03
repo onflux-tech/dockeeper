@@ -125,6 +125,7 @@ export function AppSheetOverview({
 	const memBuckets = bucketHostAppMetrics(metrics.points, "24h", "memory").buckets;
 	const restartBuckets = bucketHostAppMetrics(metrics.points, "24h", "restarts").buckets;
 	const restarts24h = metrics.points.length > 1 ? totalRestartDeltas(metrics.points) : app.restarts;
+	const restartsUnknown = metrics.isError && metrics.points.length === 0;
 	const latestBackup = backupRecords[0];
 	const logs = (logsData?.items ?? []).slice(0, 30).reverse();
 
@@ -266,30 +267,24 @@ export function AppSheetOverview({
 				</div>
 			</div>
 
-			{metrics.isRestricted ? (
-				<div className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
-					App metrics history requires administrator access.
-				</div>
-			) : (
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-					<MiniSparkline
-						title="CPU"
-						valueLabel={`${app.cpu_percent.toFixed(1)}%`}
-						buckets={cpuBuckets}
-					/>
-					<MiniSparkline
-						title="Memory"
-						valueLabel={app.mem_bytes > 0 ? formatBytes(app.mem_bytes, 0) : "—"}
-						buckets={memBuckets}
-					/>
-					<MiniSparkline
-						title="Restarts"
-						valueLabel={`${restarts24h} today`}
-						buckets={restartBuckets}
-						amber={restarts24h > 0}
-					/>
-				</div>
-			)}
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<MiniSparkline
+					title="CPU"
+					valueLabel={`${app.cpu_percent.toFixed(1)}%`}
+					buckets={cpuBuckets}
+				/>
+				<MiniSparkline
+					title="Memory"
+					valueLabel={app.mem_bytes > 0 ? formatBytes(app.mem_bytes, 0) : "—"}
+					buckets={memBuckets}
+				/>
+				<MiniSparkline
+					title="Restarts"
+					valueLabel={restartsUnknown ? "—" : `${restarts24h} today`}
+					buckets={restartBuckets}
+					amber={!restartsUnknown && restarts24h > 0}
+				/>
+			</div>
 
 			<div className="rounded-[10px] border border-border bg-card p-3.5">
 				<div className="flex items-center justify-between gap-2">

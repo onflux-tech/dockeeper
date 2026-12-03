@@ -67,16 +67,24 @@ describe("useHostAppMetrics", () => {
 		mockIsSuperuser = true;
 	});
 
-	it("skips querying PocketBase for non-superusers and marks restricted", () => {
+	it("queries the samples for a dashboard user without superuser access", async () => {
 		mockIsSuperuser = false;
+		mockGetList.mockResolvedValue({
+			page: 1,
+			perPage: 500,
+			totalItems: 1,
+			totalPages: 1,
+			items: [
+				{ id: "a", timestamp: "2026-12-01 10:00:00", cpu_percent: 2, mem_bytes: 1024, restarts: 0 },
+			],
+		});
 		const { result } = renderHook(
 			() => useHostAppMetrics("srv1", "pm2", "webhook-relay", "24h", true),
 			{ wrapper: createWrapper() },
 		);
 
-		expect(result.current.isRestricted).toBe(true);
-		expect(result.current.points).toEqual([]);
-		expect(mockGetList).not.toHaveBeenCalled();
+		await waitFor(() => expect(result.current.points.length).toBe(1));
+		expect(mockGetList).toHaveBeenCalledTimes(1);
 	});
 
 	it("filters by server, source, app and bounds 24h pagination to 4 pages", async () => {
