@@ -270,10 +270,11 @@ export function StackSheet({
 		return diff;
 	}, [dirty, savedYaml, yaml]);
 
+	const canViewContainers = useHasCapability("containers.view");
 	const containersQuery = useCollection("containers", {
 		filter: targetId ? eqFilter("compose_stack", targetId) : undefined,
 		perPage: 100,
-		enabled: !!targetId && open,
+		enabled: canViewContainers && !!targetId && open,
 	});
 
 	const stackContainers = useMemo(
@@ -618,9 +619,10 @@ export function StackSheet({
 											</Badge>
 										</div>
 										<p className="mt-0.5 truncate text-xs text-muted-foreground">
-											{stackContainers.length} container
-											{stackContainers.length === 1 ? "" : "s"} · {activeStack.services_count}{" "}
-											service{activeStack.services_count === 1 ? "" : "s"} · {activeStack.source}
+											{canViewContainers ? stackContainers.length : "—"} container
+											{canViewContainers && stackContainers.length === 1 ? "" : "s"} ·{" "}
+											{activeStack.services_count} service
+											{activeStack.services_count === 1 ? "" : "s"} · {activeStack.source}
 										</p>
 									</div>
 								</div>
@@ -784,7 +786,8 @@ export function StackSheet({
 									<div>
 										<span className="text-muted-foreground">Status</span>
 										<p className="mt-0.5 font-medium capitalize">
-											{activeStack.status} · {stackContainers.length}
+											{activeStack.status}
+											{canViewContainers ? ` · ${stackContainers.length}` : ""}
 										</p>
 									</div>
 									<div>
@@ -809,9 +812,16 @@ export function StackSheet({
 
 								<div className="space-y-2">
 									<h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-										Containers ({stackContainers.length})
+										Containers ({canViewContainers ? stackContainers.length : "—"})
 									</h3>
-									{containersQuery.isLoading ? (
+									{!canViewContainers ? (
+										<QueryState
+											variant="error"
+											title="Couldn't load containers"
+											description="Missing containers.view"
+											framed
+										/>
+									) : containersQuery.isLoading ? (
 										<QueryState variant="loading" title="Loading containers..." />
 									) : containersQuery.isError ? (
 										<QueryState
@@ -1081,6 +1091,13 @@ export function StackSheet({
 									variant="empty"
 									title="Server is offline"
 									description={`Logs need the agent and stay off until ${serverName} reconnects.`}
+									framed
+								/>
+							) : !canViewContainers ? (
+								<QueryState
+									variant="error"
+									title="Couldn't load containers"
+									description="Missing containers.view"
 									framed
 								/>
 							) : stackContainers.length === 0 ? (

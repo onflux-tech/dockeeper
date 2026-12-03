@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 	containersError: false,
 	realtimeCalls: [] as Array<{ name: string; debounceMs?: number; enabled?: boolean }>,
 	metricsEnabledCalls: [] as Array<boolean | undefined>,
+	serversArgs: [] as unknown[][],
 	capabilities: [
 		"servers.view",
 		"containers.view",
@@ -133,29 +134,32 @@ vi.mock("@/hooks/use-volumes", () => ({
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
-	useServers: () => ({
-		data: [
-			{
-				id: "abc",
-				name: "srv",
-				hostname: "srv",
-				status: mocks.status,
-				last_seen: "2026-11-30T14:02:00",
-				agent_version: mocks.agentVersion,
-				agent_runtime: "host",
-				orchestrator: mocks.orchestrator,
-				view_scope: mocks.viewScope,
-				os: "linux",
-				arch: "amd64",
-				ip_address: "10.0.4.21",
-				uptime_seconds: 510 * 86_400,
-				tags: [],
-			},
-		],
-		isLoading: false,
-		isPending: false,
-		refetch: vi.fn(),
-	}),
+	useServers: (...args: unknown[]) => {
+		mocks.serversArgs.push(args);
+		return {
+			data: [
+				{
+					id: "abc",
+					name: "srv",
+					hostname: "srv",
+					status: mocks.status,
+					last_seen: "2026-11-30T14:02:00",
+					agent_version: mocks.agentVersion,
+					agent_runtime: "host",
+					orchestrator: mocks.orchestrator,
+					view_scope: mocks.viewScope,
+					os: "linux",
+					arch: "amd64",
+					ip_address: "10.0.4.21",
+					uptime_seconds: 510 * 86_400,
+					tags: [],
+				},
+			],
+			isLoading: false,
+			isPending: false,
+			refetch: vi.fn(),
+		};
+	},
 }));
 
 vi.mock("@/hooks/use-collection", () => ({
@@ -390,6 +394,27 @@ function renderPage(initialEntry = "/servers/abc", jumpTo?: string) {
 	return { ...view, element: element() };
 }
 
+describe("ServerDetailPage polling", () => {
+	beforeEach(() => {
+		mocks.serversArgs = [];
+		mocks.isSuperuser = false;
+		mocks.capabilities = ["servers.view", "servers.manage", "containers.view"];
+	});
+
+	it("keeps polling the server for a manager without superuser access", () => {
+		renderPage();
+
+		expect(mocks.serversArgs[0]).toEqual([true, 15_000]);
+	});
+
+	it("leaves the refresh to realtime only for superusers", () => {
+		mocks.isSuperuser = true;
+		renderPage();
+
+		expect(mocks.serversArgs[0]).toEqual([true, undefined]);
+	});
+});
+
 describe("ServerDetailPage", () => {
 	beforeEach(() => {
 		mocks.status = "online";
@@ -400,6 +425,7 @@ describe("ServerDetailPage", () => {
 		mocks.settingsPending = false;
 		mocks.realtimeCalls = [];
 		mocks.metricsEnabledCalls = [];
+		mocks.serversArgs = [];
 		mocks.serverContainers = [];
 		mocks.containersPolling = false;
 		mocks.inventoryPolling = false;

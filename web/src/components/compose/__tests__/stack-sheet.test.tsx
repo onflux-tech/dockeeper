@@ -13,6 +13,7 @@ const mockValidateMutateAsync = vi.fn();
 const mockUpdateMutateAsync = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockCanManage = vi.fn();
+const mockCanViewContainers = vi.fn();
 
 const toastMock = vi.hoisted(() => ({
 	success: vi.fn(),
@@ -37,7 +38,8 @@ vi.mock("@/hooks/use-collection", () => ({
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
-	useHasCapability: () => mockCanManage(),
+	useHasCapability: (cap: string) =>
+		cap === "containers.view" ? mockCanViewContainers() : mockCanManage(),
 }));
 
 vi.mock("@/components/container/log-viewer", () => ({
@@ -131,6 +133,7 @@ describe("StackSheet", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockCanManage.mockReturnValue(true);
+		mockCanViewContainers.mockReturnValue(true);
 		mockValidateMutateAsync.mockResolvedValue({ valid: true, errors: [] });
 		mockUpdateMutateAsync.mockResolvedValue({
 			id: "st1",
@@ -239,6 +242,32 @@ describe("StackSheet", () => {
 		).toBeInTheDocument();
 		expect(screen.getByLabelText("Compose YAML editor")).toHaveAttribute("readonly");
 		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	});
+
+	it("treats the containers of the stack as unknown without containers.view", () => {
+		mockCanViewContainers.mockReturnValue(false);
+		mockUseCollection.mockReturnValue({
+			data: undefined,
+			isLoading: false,
+			isError: false,
+			refetch: vi.fn(),
+		});
+		renderSheet();
+
+		expect(mockUseCollection).toHaveBeenCalledWith(
+			"containers",
+			expect.objectContaining({ enabled: false }),
+		);
+		expect(screen.getByText("Couldn't load containers")).toBeInTheDocument();
+		expect(screen.getByText("Missing containers.view")).toBeInTheDocument();
+		expect(screen.queryByText("No containers running")).not.toBeInTheDocument();
+		expect(screen.getByText(/— containers · 3 services/)).toBeInTheDocument();
+		expect(screen.queryByText(/running · 0/)).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("tab", { name: /Logs/i }));
+		expect(screen.getByText("Missing containers.view")).toBeInTheDocument();
+		expect(screen.queryByText(/No containers in this stack/i)).not.toBeInTheDocument();
 	});
 
 	it("switches Logs tab between empty, single LogViewer, and MultiLogViewer", () => {

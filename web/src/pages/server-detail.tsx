@@ -132,7 +132,7 @@ export default function ServerDetailPage() {
 	const canManageSettings = useHasCapability("settings.manage");
 	const canViewEvents = useHasCapability("events.view");
 
-	const serversQuery = useServers(canViewServers, canManageServers ? undefined : 15_000);
+	const serversQuery = useServers(canViewServers, isSuperuser ? undefined : 15_000);
 	const server = useMemo(
 		() => (serversQuery.data ?? []).find((item) => item.id === id),
 		[serversQuery.data, id],
