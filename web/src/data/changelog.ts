@@ -3,7 +3,7 @@ import type { ChangelogEntry } from "@/types/docs";
 export const changelog: ChangelogEntry[] = [
 	{
 		version: "Unreleased",
-		date: "2026-12-02",
+		date: "2026-12-03",
 		title: "Next release",
 		summary: "Work in progress.",
 		changes: [
@@ -42,6 +42,12 @@ export const changelog: ChangelogEntry[] = [
 				area: "manager",
 				description:
 					"Server detail reads containers, host apps, processes and disk through permission checked routes, so dashboard users without superuser access see them.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Dashboard users without superuser access now see server metrics, containers, host apps and backups, limited by their group capabilities.",
 			},
 			{
 				type: "fix",
