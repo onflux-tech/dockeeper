@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -9,10 +10,13 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/onflux-tech/dockeeper/internal/manager/channel"
+	"github.com/onflux-tech/dockeeper/internal/manager/events"
 	"github.com/onflux-tech/dockeeper/internal/manager/store"
 	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
+
+var ErrImageInUse = errors.New("image is in use")
 
 // ImageService handles image operations by resolving the target server
 // and dispatching commands to the agent via the reverse tunnel command channel.
@@ -20,11 +24,12 @@ type ImageService struct {
 	app      core.App
 	audit    *store.AuditStore
 	registry *channel.Registry
+	bus      *events.Bus
 }
 
 // NewImageService creates an ImageService.
-func NewImageService(app core.App, audit *store.AuditStore, registry *channel.Registry) *ImageService {
-	return &ImageService{app: app, audit: audit, registry: registry}
+func NewImageService(app core.App, audit *store.AuditStore, registry *channel.Registry, bus *events.Bus) *ImageService {
+	return &ImageService{app: app, audit: audit, registry: registry, bus: bus}
 }
 
 // ImageInfo holds the resolved image information needed for agent operations.
@@ -32,6 +37,7 @@ type ImageInfo struct {
 	DockerID  string
 	ServerID  string
 	ImageName string
+	InUse     bool
 }
 
 // ResolveImage looks up an image PocketBase record and returns agent info.
@@ -55,6 +61,7 @@ func (s *ImageService) ResolveImage(imageRecordID string) (*ImageInfo, error) {
 		DockerID:  img.GetString("image_id"),
 		ServerID:  serverID,
 		ImageName: img.GetString("tags"),
+		InUse:     img.GetBool("in_use"),
 	}, nil
 }
 
@@ -77,12 +84,16 @@ func (s *ImageService) RemoveImage(ctx context.Context, imageRecordID string, fo
 		return nil, err
 	}
 
+	if info.InUse {
+		return nil, ErrImageInUse
+	}
+
 	ch, ok := s.registry.Get(info.ServerID)
 	if !ok {
 		return nil, fmt.Errorf("no active channel for server %s", info.ServerID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -141,7 +152,7 @@ func (s *ImageService) PruneImages(ctx context.Context, serverID string, all boo
 		return nil, fmt.Errorf("no active channel for server %s", serverID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, 2*commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -163,6 +174,7 @@ func (s *ImageService) PruneImages(ctx context.Context, serverID string, all boo
 	if errResult := result.GetError(); errResult != nil {
 		details["error"] = errResult.GetMessage()
 		s.audit.Log("image.prune.failed", userID, "image", "", ip, details)
+		s.publishPruneFailure(serverID, all, errResult.GetMessage())
 		return nil, fmt.Errorf("agent error: %s", errResult.GetMessage())
 	}
 
@@ -171,11 +183,25 @@ func (s *ImageService) PruneImages(ctx context.Context, serverID string, all boo
 		return nil, fmt.Errorf("unexpected result type from agent")
 	}
 
+	removed := s.cleanupPrunedImages(serverID, resp)
 	details["success"] = resp.GetSuccess()
 	details["space_reclaimed"] = resp.GetSpaceReclaimed()
-	details["records_removed"] = s.cleanupPrunedImages(serverID, resp)
+	details["records_removed"] = removed
 	s.audit.Log("image.prune", userID, "image", "", ip, details)
+	if !resp.GetSuccess() {
+		s.publishPruneFailure(serverID, all, resp.GetError())
+		return resp, nil
+	}
+	publishServerEvent(s.app, s.bus, events.ImagePruned, serverID, map[string]any{
+		"all":             all,
+		"images_deleted":  removed,
+		"space_reclaimed": resp.GetSpaceReclaimed(),
+	})
 	return resp, nil
+}
+
+func (s *ImageService) publishPruneFailure(serverID string, all bool, message string) {
+	publishServerEvent(s.app, s.bus, events.ImagePruneFailed, serverID, map[string]any{"all": all, "error": message})
 }
 
 func (s *ImageService) cleanupPrunedImages(serverID string, resp *agentpb.ImagePruneResponse) int {

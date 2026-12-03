@@ -171,13 +171,14 @@ func (s *BackupService) TriggerRestore(ctx context.Context, backupRecordID, user
 		return fmt.Errorf("S3 settings not configured: %w", err)
 	}
 
-	// Get policy for bucket info.
-	policyID := rec.GetString("policy")
-	policy, err := s.app.FindRecordById(constants.CollBackupPolicies, policyID)
-	if err != nil {
-		return fmt.Errorf("policy not found")
+	s3Bucket := rec.GetString("s3_bucket")
+	if s3Bucket == "" {
+		policy, err := s.app.FindRecordById(constants.CollBackupPolicies, rec.GetString("policy"))
+		if err != nil {
+			return fmt.Errorf("policy not found")
+		}
+		s3Bucket = policy.GetString("s3_bucket")
 	}
-	s3Bucket := policy.GetString("s3_bucket")
 
 	// Execute restore asynchronously.
 	go func() {

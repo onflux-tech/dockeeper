@@ -72,7 +72,7 @@ func (s *NetworkService) CreateNetwork(
 		return nil, fmt.Errorf("no active channel for server %s", serverID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -135,7 +135,7 @@ func (s *NetworkService) RemoveNetwork(ctx context.Context, networkRecordID, use
 		return nil, fmt.Errorf("no active channel for server %s", info.ServerID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -200,7 +200,7 @@ func (s *NetworkService) ConnectContainer(ctx context.Context, networkRecordID, 
 		return nil, fmt.Errorf("no active channel for server %s", info.ServerID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -236,6 +236,9 @@ func (s *NetworkService) ConnectContainer(ctx context.Context, networkRecordID, 
 
 	details["success"] = resp.GetSuccess()
 	s.audit.Log("network.connect", userID, "network", networkRecordID, ip, details)
+	if resp.GetSuccess() {
+		s.setContainerNetwork(containerRecordID, info.Name, true)
+	}
 	return resp, nil
 }
 
@@ -257,7 +260,7 @@ func (s *NetworkService) DisconnectContainer(ctx context.Context, networkRecordI
 		return nil, fmt.Errorf("no active channel for server %s", info.ServerID)
 	}
 
-	cmdCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	cmdCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
 	defer cancel()
 
 	result, err := ch.SendCommand(cmdCtx, &agentpb.ChannelCommand{
@@ -295,7 +298,36 @@ func (s *NetworkService) DisconnectContainer(ctx context.Context, networkRecordI
 
 	details["success"] = resp.GetSuccess()
 	s.audit.Log("network.disconnect", userID, "network", networkRecordID, ip, details)
+	if resp.GetSuccess() {
+		s.setContainerNetwork(containerRecordID, info.Name, false)
+	}
 	return resp, nil
+}
+
+func (s *NetworkService) setContainerNetwork(containerRecordID, network string, connected bool) {
+	record, err := s.app.FindRecordById(constants.CollContainers, containerRecordID)
+	if err != nil {
+		return
+	}
+	networks := map[string]any{}
+	if raw := record.GetString("networks"); raw != "" {
+		if err := record.UnmarshalJSONField("networks", &networks); err != nil {
+			slog.Warn("failed to read container networks", "container_id", containerRecordID, "error", err)
+			return
+		}
+	}
+	if networks == nil {
+		networks = map[string]any{}
+	}
+	if !connected {
+		delete(networks, network)
+	} else if _, ok := networks[network]; !ok {
+		networks[network] = map[string]any{}
+	}
+	record.Set("networks", networks)
+	if err := s.app.Save(record); err != nil {
+		slog.Warn("failed to update container networks", "container_id", containerRecordID, "error", err)
+	}
 }
 
 // ResolveServer validates a server is online and returns its ID.

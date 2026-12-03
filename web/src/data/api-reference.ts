@@ -297,6 +297,89 @@ const servers = await res.json();`,
 const server = await res.json();`,
 		},
 		{
+			id: "servers-containers",
+			method: "GET",
+			path: "/api/dk/servers/{id}/containers",
+			title: "List Server Containers",
+			description:
+				"Containers of one server with ports, mounts and networks. Environment variables, labels and commands are not returned.",
+			auth: "required",
+			capability: "containers.view",
+			parameters: [
+				{ name: "id", type: "string", required: true, description: "Server record ID." },
+			],
+			responseExample: json({
+				items: [
+					{
+						id: "ct_01",
+						name: "web",
+						image: "nginx:1.27",
+						status: "running",
+						networks: { proxy: {} },
+					},
+				],
+			}),
+			curlExample: `curl http://localhost:8090/api/dk/servers/SERVER_ID/containers \\
+  -H "X-API-Key: YOUR_API_KEY"`,
+			jsExample: `const res = await fetch("http://localhost:8090/api/dk/servers/SERVER_ID/containers", {
+  headers: { "X-API-Key": "YOUR_API_KEY" },
+});
+const data = await res.json();`,
+		},
+		{
+			id: "servers-inventory",
+			method: "GET",
+			path: "/api/dk/servers/{id}/inventory",
+			title: "Server Host Inventory",
+			description:
+				"Host apps and the busiest processes reported by the agent, processes ordered by CPU.",
+			auth: "required",
+			capability: "host.apps.view",
+			parameters: [
+				{ name: "id", type: "string", required: true, description: "Server record ID." },
+			],
+			responseExample: json({
+				apps: [{ name: "nginx.service", source: "systemd", status: "running" }],
+				processes: [{ pid: 1184, name: "dockerd", cpu_percent: 0.9 }],
+			}),
+			curlExample: `curl http://localhost:8090/api/dk/servers/SERVER_ID/inventory \\
+  -H "X-API-Key: YOUR_API_KEY"`,
+			jsExample: `const res = await fetch("http://localhost:8090/api/dk/servers/SERVER_ID/inventory", {
+  headers: { "X-API-Key": "YOUR_API_KEY" },
+});
+const data = await res.json();`,
+		},
+		{
+			id: "servers-disk",
+			method: "GET",
+			path: "/api/dk/servers/{id}/disk",
+			title: "Server Disk Usage",
+			description:
+				"Latest partitions and the read and write rates per minute over the last 60 minutes.",
+			auth: "required",
+			capability: "servers.view",
+			parameters: [
+				{ name: "id", type: "string", required: true, description: "Server record ID." },
+			],
+			responseExample: json({
+				partitions: [{ mountpoint: "/", total: 1979120929996, used: 193273528320 }],
+				sampled_at: "2026-12-02T10:00:00Z",
+				io: [
+					{
+						at: "2026-12-02T09:59:00Z",
+						read_bytes_per_sec: 13002342,
+						write_bytes_per_sec: 4299161,
+					},
+				],
+			}),
+			curlExample: `curl http://localhost:8090/api/dk/servers/SERVER_ID/disk \\
+  -H "X-API-Key: YOUR_API_KEY"`,
+			jsExample: `const res = await fetch("http://localhost:8090/api/dk/servers/SERVER_ID/disk", {
+  headers: { "X-API-Key": "YOUR_API_KEY" },
+});
+const data = await res.json();`,
+		},
+		{
 			id: "servers-install-script",
 			method: "GET",
 			path: "/api/dk/servers/{id}/install-script",
@@ -844,7 +927,8 @@ const images: ApiGroup = {
 			method: "GET",
 			path: "/api/dk/images",
 			title: "List Images",
-			description: "Retrieve all Docker images across all servers.",
+			description:
+				"Retrieve Docker images across all servers, with the image creation date and the number of containers using each one.",
 			auth: "required",
 			capability: "images.view",
 			curlExample: `curl http://localhost:8090/api/dk/images \\
@@ -860,7 +944,7 @@ const images = await res.json();`,
 			path: "/api/dk/images/{id}",
 			title: "Remove Image",
 			description:
-				"Remove a Docker image from its server. Fails if the image is in use by a container.",
+				"Remove a Docker image from its server. Answers 409 when the image is in use by a container and 502 when Docker refuses the removal.",
 			auth: "required",
 			capability: "images.manage",
 			parameters: [{ name: "id", type: "string", required: true, description: "Image record ID." }],
@@ -876,7 +960,8 @@ const images = await res.json();`,
 			method: "POST",
 			path: "/api/dk/images/prune",
 			title: "Prune Unused Images",
-			description: "Remove all dangling (unused) images from a target server to free disk space.",
+			description:
+				"Remove dangling or all unused images from a server to free disk space. Answers 502 when Docker reports a failure.",
 			auth: "required",
 			capability: "images.manage",
 			requestBody: {
@@ -1223,7 +1308,8 @@ const volumes: ApiGroup = {
 			method: "POST",
 			path: "/api/dk/volumes",
 			title: "Create Volume",
-			description: "Create a new Docker volume on a target server.",
+			description:
+				"Create a new Docker volume on a target server. Answers 409 when a volume with that name already exists.",
 			auth: "required",
 			capability: "volumes.manage",
 			requestBody: {

@@ -1,8 +1,10 @@
 package routes
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +24,23 @@ import (
 	"github.com/onflux-tech/dockeeper/internal/shared/constants"
 	agentpb "github.com/onflux-tech/dockeeper/proto/gen/dockeeper/agent/v1"
 )
+
+type lockedBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
 
 type imagePullCommandStream struct {
 	ctx  context.Context
@@ -106,7 +125,7 @@ func runImagePullSSE(t *testing.T, adapter *services.RegistryAdapter, imageRef s
 	registry.Register(server.Id, agentChannel)
 	t.Cleanup(func() { registry.Unregister(server.Id) })
 
-	svc := services.NewImageService(app, nil, registry)
+	svc := services.NewImageService(app, nil, registry, nil)
 
 	query := url.Values{}
 	query.Set("server_id", server.Id)
@@ -175,4 +194,201 @@ func TestPullImageSSEWithoutCredentialSendsEmptyAuth(t *testing.T) {
 	_, signal := runImagePullSSE(t, adapter, "user/repo")
 
 	assert.Empty(t, signal.GetPullImage().GetRegistryAuth())
+}
+
+type cancellableDataStream struct {
+	imagePullDataStream
+	receiving chan struct{}
+	released  chan struct{}
+	cancelled chan *agentpb.OpenDataStreamResponse
+	once      sync.Once
+}
+
+func newCancellableDataStream() *cancellableDataStream {
+	return &cancellableDataStream{
+		receiving: make(chan struct{}),
+		released:  make(chan struct{}),
+		cancelled: make(chan *agentpb.OpenDataStreamResponse, 1),
+	}
+}
+
+func (m *cancellableDataStream) Send(msg *agentpb.OpenDataStreamResponse) error {
+	m.cancelled <- msg
+	close(m.released)
+	return nil
+}
+
+func (m *cancellableDataStream) Recv() (*agentpb.OpenDataStreamRequest, error) {
+	var first bool
+	m.once.Do(func() {
+		first = true
+		close(m.receiving)
+	})
+	if first {
+		return &agentpb.OpenDataStreamRequest{Payload: &agentpb.OpenDataStreamRequest_Progress{
+			Progress: &agentpb.DataStreamProgress{Status: "Pulling"},
+		}}, nil
+	}
+	<-m.released
+	return nil, io.EOF
+}
+
+type pendingPull struct {
+	response *httptest.ResponseRecorder
+	agent    *channel.AgentChannel
+	signal   *agentpb.OpenDataStreamSignal
+	cancel   context.CancelFunc
+	done     chan error
+	commands *imagePullCommandStream
+	again    func(*testing.T) pendingPull
+}
+
+func startImagePull(t *testing.T) pendingPull {
+	t.Helper()
+
+	app, err := tests.NewTestApp()
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+
+	server := core.NewRecord(mustCollection(t, app, constants.CollServers))
+	server.Set("name", "image-pull-host")
+	server.Set("status", "online")
+	require.NoError(t, app.Save(server))
+
+	registry := channel.NewRegistry(app, nil)
+	cmd := &imagePullCommandStream{ctx: context.Background()}
+	agentChannel := channel.NewAgentChannel(server.Id, cmd)
+	registry.Register(server.Id, agentChannel)
+	t.Cleanup(func() { registry.Unregister(server.Id) })
+	svc := services.NewImageService(app, nil, registry, nil)
+
+	query := url.Values{}
+	query.Set("server_id", server.Id)
+	query.Set("image", "user/repo")
+	again := func(t *testing.T) pendingPull {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		event := &core.RequestEvent{App: app}
+		event.Request = httptest.NewRequest(http.MethodGet, "/api/dk/images/pull?"+query.Encode(), nil).WithContext(ctx)
+		response := httptest.NewRecorder()
+		event.Response = response
+
+		done := make(chan error, 1)
+		go func() {
+			done <- handlePullImageSSE(event, svc, registry, services.NewRegistryAdapter(""))
+		}()
+		return pendingPull{agent: agentChannel, commands: cmd, response: response, cancel: cancel, done: done}
+	}
+
+	pull := again(t)
+	require.Eventually(t, func() bool { return len(cmd.signals()) == 1 }, 2*time.Second, 10*time.Millisecond)
+	pull.signal = cmd.signals()[0]
+	pull.again = again
+	return pull
+}
+
+func (p pendingPull) waitHandler(t *testing.T) {
+	t.Helper()
+
+	select {
+	case err := <-p.done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for image pull SSE handler")
+	}
+}
+
+func requirePullCancel(t *testing.T, stream *cancellableDataStream, streamID string) {
+	t.Helper()
+
+	select {
+	case msg := <-stream.cancelled:
+		require.NotNil(t, msg.GetCancel())
+		require.Equal(t, streamID, msg.GetStreamId())
+	case <-time.After(2 * time.Second):
+		t.Fatal("agent never received the pull cancellation")
+	}
+}
+
+func TestPullImageCancelReachesAConnectedStream(t *testing.T) {
+	pull := startImagePull(t)
+	stream := newCancellableDataStream()
+	require.True(t, pull.agent.DeliverDataStream(pull.signal.GetStreamId(), stream))
+	select {
+	case <-stream.receiving:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler never read the data stream")
+	}
+
+	pull.cancel()
+
+	requirePullCancel(t, stream, pull.signal.GetStreamId())
+	pull.waitHandler(t)
+}
+
+func TestPullImageForgetsAStreamThatConnectsTooLate(t *testing.T) {
+	wait := pullCancelWait
+	pullCancelWait = 10 * time.Millisecond
+	t.Cleanup(func() { pullCancelWait = wait })
+	pull := startImagePull(t)
+
+	pull.cancel()
+	pull.waitHandler(t)
+	time.Sleep(200 * time.Millisecond)
+
+	require.False(t, pull.agent.DeliverDataStream(pull.signal.GetStreamId(), newCancellableDataStream()))
+}
+
+func TestPullImageCancelBeforeTheStreamConnects(t *testing.T) {
+	pull := startImagePull(t)
+
+	pull.cancel()
+	pull.waitHandler(t)
+
+	stream := newCancellableDataStream()
+	require.True(t, pull.agent.DeliverDataStream(pull.signal.GetStreamId(), stream))
+	requirePullCancel(t, stream, pull.signal.GetStreamId())
+}
+
+func TestPullImageCancelledWhileRateLimitedNeverReachesTheAgent(t *testing.T) {
+	pull := startImagePull(t)
+	pull.cancel()
+	pull.waitHandler(t)
+	for range 4 {
+		_, err := pull.agent.SignalOpenDataStream(context.Background(), &agentpb.OpenDataStreamSignal{StreamId: channel.NewRequestID()})
+		require.NoError(t, err)
+	}
+	before := len(pull.commands.signals())
+
+	next := pull.again(t)
+	time.Sleep(100 * time.Millisecond)
+	next.cancel()
+	next.waitHandler(t)
+
+	require.Len(t, pull.commands.signals(), before)
+}
+
+func TestPullImageGivesUpOnAStreamThatNeverOpens(t *testing.T) {
+	wait := pullOpenWait
+	pullOpenWait = 20 * time.Millisecond
+	t.Cleanup(func() { pullOpenWait = wait })
+	var logs lockedBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	pull := startImagePull(t)
+
+	pull.waitHandler(t)
+
+	require.Contains(t, logs.String(), "image pull data stream not opened")
+	require.Contains(t, logs.String(), "stream_id="+pull.signal.GetStreamId())
+	require.Contains(t, logs.String(), "server_id="+pull.agent.ServerID)
+
+	require.Contains(t, pull.response.Body.String(), "event: error")
+	require.Contains(t, pull.response.Body.String(), "the agent did not open the pull stream")
+	stream := newCancellableDataStream()
+	if pull.agent.DeliverDataStream(pull.signal.GetStreamId(), stream) {
+		requirePullCancel(t, stream, pull.signal.GetStreamId())
+	}
 }

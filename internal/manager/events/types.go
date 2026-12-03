@@ -43,6 +43,10 @@ const (
 	ImagePulled          EventType = "image.pulled"
 	ImageRemoved         EventType = "image.removed"
 	ImageUpdateAvailable EventType = "image.update.available"
+	ImagePruned          EventType = "image.pruned"
+	ImagePruneFailed     EventType = "image.prune.failed"
+	VolumeRemoved        EventType = "volume.removed"
+	VolumeRemoveFailed   EventType = "volume.remove.failed"
 
 	// Update events.
 	ContainerUpdateCompleted  EventType = "container.update.completed"
@@ -100,7 +104,7 @@ func SeverityFor(t EventType) Severity {
 	case ContainerCrashed, ServerOffline, ComposeFailed, BackupFailed, ContainerUpdateFailed, HealthGaveUp, BatchFailed, SystemUpdateFailed:
 		return SeverityCritical
 	case ContainerStopped, ContainerRestarting, ComposeStopped, ServerRemoved, ContainerUpdateRolledback, HealthDegraded, HealthRestart, BatchStarted, ContainerStateDrift,
-		HostAppAction, HostAppHealthDegraded, ServerConnectivityDegraded:
+		HostAppAction, HostAppHealthDegraded, ServerConnectivityDegraded, ImagePruneFailed, VolumeRemoveFailed:
 		return SeverityWarning
 	default:
 		return SeverityInfo
