@@ -133,11 +133,7 @@ export function AppSheetMetrics({ app }: { app: HostAppRecord }) {
 				</span>
 			</div>
 
-			{metrics.isRestricted ? (
-				<div className="rounded-[10px] border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-					App metrics history requires administrator access.
-				</div>
-			) : metrics.isPending ? (
+			{metrics.isPending ? (
 				<QueryState variant="loading" title="Loading metrics" />
 			) : metrics.isError ? (
 				<QueryState

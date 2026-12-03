@@ -165,7 +165,6 @@ vi.mock("@/hooks/use-host-app-metrics", () => ({
 	useHostAppMetrics: () => ({
 		points: [],
 		truncated: false,
-		isRestricted: false,
 		isLoading: false,
 		isPending: false,
 		isError: false,

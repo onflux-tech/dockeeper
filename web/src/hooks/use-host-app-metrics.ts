@@ -1,6 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import pb from "@/lib/pb";
-import { useIsSuperuser } from "@/hooks/use-permissions";
 import {
 	mapHostAppMetricRecord,
 	rangeHours,
@@ -27,8 +26,7 @@ export function useHostAppMetrics(
 	range: AppMetricRange,
 	enabled = true,
 ) {
-	const isSuperuser = useIsSuperuser();
-	const active = enabled && isSuperuser && !!serverId && !!source && !!appName;
+	const active = enabled && !!serverId && !!source && !!appName;
 
 	const query = useQuery<{ points: AppMetricPoint[]; truncated: boolean }>({
 		queryKey: ["host-app-metrics", serverId, source, appName, range],
@@ -74,7 +72,6 @@ export function useHostAppMetrics(
 	return {
 		points: query.data?.points ?? ([] as AppMetricPoint[]),
 		truncated: query.data?.truncated ?? false,
-		isRestricted: !isSuperuser,
 		isLoading: active && query.isLoading,
 		isPending: active && query.isPending,
 		isError: active && query.isError,
