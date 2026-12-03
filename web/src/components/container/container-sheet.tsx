@@ -174,7 +174,15 @@ export function ContainerSheet({
 
 	const tabs: Array<{ key: ContainerSheetTab; label: string; icon: React.ReactNode }> = [
 		{ key: "logs", label: "Logs", icon: <ScrollText className="h-3.5 w-3.5" /> },
-		{ key: "terminal", label: "Terminal", icon: <SquareTerminal className="h-3.5 w-3.5" /> },
+		...(canManageContainers
+			? [
+					{
+						key: "terminal" as const,
+						label: "Terminal",
+						icon: <SquareTerminal className="h-3.5 w-3.5" />,
+					},
+				]
+			: []),
 		{ key: "info", label: "Info", icon: <Info className="h-3.5 w-3.5" /> },
 		{ key: "metrics", label: "Metrics", icon: <ChartColumn className="h-3.5 w-3.5" /> },
 		{ key: "env", label: "Environment", icon: <Braces className="h-3.5 w-3.5" /> },

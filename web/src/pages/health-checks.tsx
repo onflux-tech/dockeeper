@@ -36,6 +36,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { HealthCheckDialog } from "@/components/health-checks/health-check-dialog";
+import { useHasCapability } from "@/hooks/use-permissions";
 import {
 	useHealthChecks,
 	useHealthCheckLogs,
@@ -80,6 +81,7 @@ export default function HealthChecksPage() {
 	const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 	const deleteMut = useDeleteHealthCheck();
 	const triggerMut = useTriggerHealthCheck();
+	const canManage = useHasCapability("health.manage");
 
 	const healthy = checks?.filter((c) => c.status === "healthy").length ?? 0;
 	const unhealthy = checks?.filter((c) => c.status === "unhealthy").length ?? 0;
@@ -92,10 +94,12 @@ export default function HealthChecksPage() {
 					<HeartPulse className="h-5 w-5 text-muted-foreground" />
 					<h1 className="text-2xl font-semibold">Health Checks</h1>
 				</div>
-				<Button size="sm" onClick={() => setShowCreate(true)}>
-					<Plus className="mr-1.5 h-4 w-4" />
-					New Check
-				</Button>
+				{canManage && (
+					<Button size="sm" onClick={() => setShowCreate(true)}>
+						<Plus className="mr-1.5 h-4 w-4" />
+						New Check
+					</Button>
+				)}
 			</div>
 
 			{/* Summary cards */}
@@ -141,15 +145,17 @@ export default function HealthChecksPage() {
 					<CardContent className="flex flex-col items-center justify-center py-12 text-center">
 						<HeartPulse className="h-10 w-10 text-muted-foreground/50" />
 						<p className="mt-2 text-sm text-muted-foreground">No health checks configured.</p>
-						<Button
-							variant="outline"
-							size="sm"
-							className="mt-4"
-							onClick={() => setShowCreate(true)}
-						>
-							<Plus className="mr-1.5 h-4 w-4" />
-							Create your first health check
-						</Button>
+						{canManage && (
+							<Button
+								variant="outline"
+								size="sm"
+								className="mt-4"
+								onClick={() => setShowCreate(true)}
+							>
+								<Plus className="mr-1.5 h-4 w-4" />
+								Create your first health check
+							</Button>
+						)}
 					</CardContent>
 				</Card>
 			) : (
@@ -181,16 +187,18 @@ export default function HealthChecksPage() {
 									</div>
 								</div>
 								<div className="flex items-center gap-1 shrink-0">
-									<Button
-										variant="ghost"
-										size="icon"
-										className="h-8 w-8"
-										title="Trigger now"
-										onClick={() => triggerMut.mutate(check.id)}
-										disabled={triggerMut.isPending}
-									>
-										<Play className="h-4 w-4" />
-									</Button>
+									{canManage && (
+										<Button
+											variant="ghost"
+											size="icon"
+											className="h-8 w-8"
+											title="Trigger now"
+											onClick={() => triggerMut.mutate(check.id)}
+											disabled={triggerMut.isPending}
+										>
+											<Play className="h-4 w-4" />
+										</Button>
+									)}
 									<Button
 										variant="ghost"
 										size="icon"
@@ -200,25 +208,29 @@ export default function HealthChecksPage() {
 									>
 										<ScrollText className="h-4 w-4" />
 									</Button>
-									<Button
-										variant="ghost"
-										size="icon"
-										className="h-8 w-8"
-										title="Edit"
-										onClick={() => setEditCheck(check)}
-									>
-										<Pencil className="h-4 w-4" />
-									</Button>
-									<Button
-										variant="ghost"
-										size="icon"
-										className="h-8 w-8 text-destructive hover:text-destructive"
-										title="Delete"
-										onClick={() => setConfirmDeleteId(check.id)}
-										disabled={deleteMut.isPending}
-									>
-										<Trash2 className="h-4 w-4" />
-									</Button>
+									{canManage && (
+										<Button
+											variant="ghost"
+											size="icon"
+											className="h-8 w-8"
+											title="Edit"
+											onClick={() => setEditCheck(check)}
+										>
+											<Pencil className="h-4 w-4" />
+										</Button>
+									)}
+									{canManage && (
+										<Button
+											variant="ghost"
+											size="icon"
+											className="h-8 w-8 text-destructive hover:text-destructive"
+											title="Delete"
+											onClick={() => setConfirmDeleteId(check.id)}
+											disabled={deleteMut.isPending}
+										>
+											<Trash2 className="h-4 w-4" />
+										</Button>
+									)}
 								</div>
 							</CardContent>
 						</Card>

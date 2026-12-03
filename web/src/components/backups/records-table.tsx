@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { useRestoreBackup } from "@/hooks/use-backups";
+import { useHasCapability } from "@/hooks/use-permissions";
 import { relativeTime } from "@/lib/format";
 import type { BackupRecordRecord } from "@/types/pocketbase";
 
@@ -53,6 +54,7 @@ export function RecordsTable({ records, isLoading }: RecordsTableProps) {
 	const [restoreTarget, setRestoreTarget] = useState<BackupRecordRecord | null>(null);
 	const [confirmText, setConfirmText] = useState("");
 	const restoreMut = useRestoreBackup();
+	const canManage = useHasCapability("backups.manage");
 
 	const confirmPhrase =
 		restoreTarget?.target_type === "host_app" ? `RESTORE ${restoreTarget.app_name}` : "RESTORE";
@@ -92,7 +94,7 @@ export function RecordsTable({ records, isLoading }: RecordsTableProps) {
 							<TableHead>S3 Key</TableHead>
 							<TableHead>Started</TableHead>
 							<TableHead>Completed</TableHead>
-							<TableHead className="w-12" />
+							{canManage && <TableHead className="w-12" />}
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -120,19 +122,21 @@ export function RecordsTable({ records, isLoading }: RecordsTableProps) {
 								<TableCell className="text-xs text-muted-foreground">
 									{rec.completed_at ? relativeTime(rec.completed_at) : "—"}
 								</TableCell>
-								<TableCell>
-									{rec.status === "success" && (
-										<Button
-											variant="ghost"
-											size="icon"
-											className="h-7 w-7"
-											title="Restore this backup"
-											onClick={() => setRestoreTarget(rec)}
-										>
-											<RotateCcw className="h-3.5 w-3.5" />
-										</Button>
-									)}
-								</TableCell>
+								{canManage && (
+									<TableCell>
+										{rec.status === "success" && (
+											<Button
+												variant="ghost"
+												size="icon"
+												className="h-7 w-7"
+												title="Restore this backup"
+												onClick={() => setRestoreTarget(rec)}
+											>
+												<RotateCcw className="h-3.5 w-3.5" />
+											</Button>
+										)}
+									</TableCell>
+								)}
 							</TableRow>
 						))}
 					</TableBody>
