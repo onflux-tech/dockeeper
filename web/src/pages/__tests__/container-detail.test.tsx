@@ -11,6 +11,10 @@ vi.mock("@/hooks/use-record", () => ({
 
 vi.mock("@/hooks/use-realtime", () => ({ useRealtime: vi.fn() }));
 
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({ data: [{ id: "s1", name: "TakeFlow PROD" }] }),
+}));
+
 vi.mock("@/hooks/use-container-metrics", () => ({
 	useContainerMetrics: () => ({ data: [], isLoading: false }),
 }));
@@ -78,13 +82,8 @@ describe("ContainerDetailPage", () => {
 			if (collection === "containers" && id === "c1") {
 				return { data: container, isLoading: false, isError: false, refetch: vi.fn() };
 			}
-			if (collection === "servers" && id === "s1") {
-				return {
-					data: { id: "s1", name: "TakeFlow PROD" },
-					isLoading: false,
-					isError: false,
-					refetch: vi.fn(),
-				};
+			if (collection === "servers") {
+				throw new Error("servers must come from the route");
 			}
 			return { data: undefined, isLoading: false, isError: false, refetch: vi.fn() };
 		});
