@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { failToast } from "@/lib/toast";
 import { getAccessToken } from "@/lib/api";
 import type { BackupPolicyRecord, BackupRecordRecord } from "@/types/pocketbase";
 
@@ -90,7 +91,7 @@ export function useCreatePolicy() {
 			void qc.invalidateQueries({ queryKey: ["backup-policies"] });
 			toast.success("Backup policy created");
 		},
-		onError: (err) => toast.error(`Create failed: ${err.message}`),
+		onError: (err) => failToast(`Create failed: ${err.message}`),
 	});
 }
 
@@ -112,7 +113,7 @@ export function useUpdatePolicy() {
 			void qc.invalidateQueries({ queryKey: ["backup-policies"] });
 			toast.success("Policy updated");
 		},
-		onError: (err) => toast.error(`Update failed: ${err.message}`),
+		onError: (err) => failToast(`Update failed: ${err.message}`),
 	});
 }
 
@@ -129,7 +130,7 @@ export function useDeletePolicy() {
 			void qc.invalidateQueries({ queryKey: ["backup-records"] });
 			toast.success("Policy deleted");
 		},
-		onError: (err) => toast.error(`Delete failed: ${err.message}`),
+		onError: (err) => failToast(`Delete failed: ${err.message}`),
 	});
 }
 
@@ -145,7 +146,7 @@ export function useTriggerBackup() {
 			void qc.invalidateQueries({ queryKey: ["backup-records"] });
 			toast.success("Backup triggered");
 		},
-		onError: (err) => toast.error(`Trigger failed: ${err.message}`),
+		onError: (err) => failToast(`Trigger failed: ${err.message}`),
 	});
 }
 
@@ -161,6 +162,6 @@ export function useRestoreBackup() {
 			void qc.invalidateQueries({ queryKey: ["backup-records"] });
 			toast.success("Restore started");
 		},
-		onError: (err) => toast.error(`Restore failed: ${err.message}`),
+		onError: (err) => failToast(`Restore failed: ${err.message}`),
 	});
 }

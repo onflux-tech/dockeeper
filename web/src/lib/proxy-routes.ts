@@ -1,9 +1,9 @@
 import type {
-	ContainerRecord,
 	HealthCheckRecord,
 	HostAppRecord,
 	ProxyInstanceRecord,
 	ProxyRouteRecord,
+	ServerContainer,
 } from "@/types/pocketbase";
 
 export type AppState = "running" | "stopped" | "unknown";
@@ -18,7 +18,7 @@ export interface ParsedUpstream {
 }
 
 export interface UpstreamSources {
-	containers: ContainerRecord[];
+	containers: ServerContainer[];
 	hostApps: HostAppRecord[];
 	containersKnown: boolean;
 	hostAppsKnown: boolean;
@@ -30,7 +30,7 @@ export interface ResolvedUpstream {
 	label: string;
 	port: number | null;
 	targetPort: number | null;
-	container: ContainerRecord | undefined;
+	container: ServerContainer | undefined;
 	hostApp: HostAppRecord | undefined;
 }
 
@@ -156,7 +156,7 @@ function publishedPorts(ports: unknown): PublishedPort[] {
 	return result;
 }
 
-function containerIps(container: ContainerRecord): string[] {
+function containerIps(container: ServerContainer): string[] {
 	const networks = asRecord(parseJson(container.networks));
 	if (!networks) return [];
 	const ips: string[] = [];
@@ -179,7 +179,7 @@ function unitName(name: string): string {
 	return name.replace(/\.service$/, "");
 }
 
-function byContainerName(a: ContainerRecord, b: ContainerRecord): number {
+function byContainerName(a: ServerContainer, b: ServerContainer): number {
 	return normalizedName(a.name).localeCompare(normalizedName(b.name));
 }
 
@@ -189,7 +189,7 @@ function byHostAppName(a: HostAppRecord, b: HostAppRecord): number {
 
 function fromContainer(
 	item: ParsedUpstream,
-	container: ContainerRecord,
+	container: ServerContainer,
 	targetPort: number | null,
 ): ResolvedUpstream {
 	return {
@@ -217,7 +217,7 @@ function fromHostApp(item: ParsedUpstream, hostApp: HostAppRecord): ResolvedUpst
 
 function resolveOne(
 	item: ParsedUpstream,
-	containers: ContainerRecord[],
+	containers: ServerContainer[],
 	hostApps: HostAppRecord[],
 	sources: UpstreamSources,
 ): ResolvedUpstream {
@@ -447,7 +447,7 @@ export function sortProblemsFirst(rows: RouteRow[]): RouteRow[] {
 export interface RouteRowsInput {
 	routes: ProxyRouteRecord[];
 	instances: ProxyInstanceRecord[];
-	containers: ContainerRecord[];
+	containers: ServerContainer[];
 	hostApps: HostAppRecord[];
 	checks: HealthCheckRecord[];
 	known: { containers: boolean; hostApps: boolean; checks: boolean };

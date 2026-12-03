@@ -4,7 +4,7 @@ import { useConnectivityHistory } from "@/hooks/use-connectivity-history";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { buildRouteRows, type ResolvedUpstream, type RouteRow } from "@/lib/proxy-routes";
 import type {
-	ContainerRecord,
+	ServerContainer,
 	HealthCheckRecord,
 	HostAppRecord,
 	ProxyInstanceRecord,
@@ -12,6 +12,7 @@ import type {
 	ServerRecord,
 } from "@/types/pocketbase";
 import { ConnectivityStrip } from "./connectivity-strip";
+import { NetworkRail, type PortsState } from "./network-rail";
 import { ProxyRouteDialog } from "./proxy-route-dialog";
 import { ProxyRoutesPanel } from "./proxy-routes-panel";
 import { NetworkProxyTabState } from "./server-tab-states";
@@ -26,10 +27,11 @@ interface NetworkProxyTabProps {
 	routes: ProxyRouteRecord[];
 	totalRoutes: number;
 	routesFailed: boolean;
-	containers: ContainerRecord[];
+	containers: ServerContainer[];
 	hostApps: HostAppRecord[];
 	checks: HealthCheckRecord[];
 	known: { containers: boolean; hostApps: boolean; checks: boolean };
+	portsState: PortsState;
 	onRetry: () => void;
 }
 
@@ -74,6 +76,7 @@ export function NetworkProxyTab({
 	hostApps,
 	checks,
 	known,
+	portsState,
 	onRetry,
 }: NetworkProxyTabProps) {
 	const canViewChecks = useHasCapability("health.view");
@@ -115,17 +118,10 @@ export function NetworkProxyTab({
 			/>
 		) : null;
 
-	function content() {
+	function body() {
 		if (pending) return <NetworkProxyTabState variant="loading" />;
 
-		if (failed && !hasRows) {
-			return (
-				<div className="flex flex-col gap-5">
-					{strip}
-					<NetworkProxyTabState variant="error" onRetry={onRetry} />
-				</div>
-			);
-		}
+		if (failed && !hasRows) return <NetworkProxyTabState variant="error" onRetry={onRetry} />;
 
 		if (isOffline) {
 			return (
@@ -138,35 +134,21 @@ export function NetworkProxyTab({
 			);
 		}
 
-		if (!hasRows) {
-			return (
-				<div className="flex flex-col gap-5">
-					{strip}
-					<NetworkProxyTabState variant="empty" />
-				</div>
-			);
-		}
+		if (!hasRows) return <NetworkProxyTabState variant="empty" />;
 
 		return (
-			<div className="flex flex-col gap-5">
-				{strip}
-				<div className="flex flex-col gap-5 xl:flex-row">
-					<div className="min-w-0 flex-1">
-						<ProxyRoutesPanel
-							rows={rows}
-							instances={instances}
-							totalRoutes={Math.max(totalRoutes, routes.length)}
-							serverId={serverId}
-							canManageChecks={canManageChecks}
-							routesFailed={routesFailed}
-							partialError={failed}
-							onRetry={onRetry}
-							onSelectRoute={(key, trigger) => setSelection({ key, trigger })}
-							onAddCheck={addCheck}
-						/>
-					</div>
-				</div>
-			</div>
+			<ProxyRoutesPanel
+				rows={rows}
+				instances={instances}
+				totalRoutes={Math.max(totalRoutes, routes.length)}
+				serverId={serverId}
+				canManageChecks={canManageChecks}
+				routesFailed={routesFailed}
+				partialError={failed}
+				onRetry={onRetry}
+				onSelectRoute={(key, trigger) => setSelection({ key, trigger })}
+				onAddCheck={addCheck}
+			/>
 		);
 	}
 
@@ -174,7 +156,23 @@ export function NetworkProxyTab({
 
 	return (
 		<>
-			{content()}
+			<div className="flex flex-col gap-5">
+				{pending ? null : strip}
+				<div className="flex flex-col gap-5 xl:flex-row xl:items-start">
+					<div className="min-w-0 flex-1">{body()}</div>
+					{server && server.orchestrator !== "none" ? (
+						<NetworkRail
+							serverId={serverId}
+							serverName={server.name}
+							containers={containers}
+							containersKnown={known.containers}
+							hostApps={hostApps}
+							portsState={portsState}
+							isOffline={isOffline}
+						/>
+					) : null}
+				</div>
+			</div>
 			<ProxyRouteDialog
 				row={displayed}
 				stale={selection !== null && liveRow === undefined}

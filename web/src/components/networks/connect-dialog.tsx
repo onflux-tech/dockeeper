@@ -1,119 +1,74 @@
 import { useState } from "react";
-import { Link2, Unlink2 } from "lucide-react";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
+import { Link2 } from "lucide-react";
+import { toast } from "sonner";
+import { ResourceDialogContent, ResourceDialogHeader } from "@/components/resource-dialog";
 import { Button } from "@/components/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
-import { useConnectContainer, useDisconnectContainer } from "@/hooks/use-networks";
-import type { ContainerRecord } from "@/types/pocketbase";
+import { Dialog } from "@/components/ui/dialog";
+import { useConnectContainer } from "@/hooks/use-networks";
+import { containerName } from "@/lib/container-view";
+import type { NetworkRecord, ServerContainer } from "@/types/pocketbase";
+import { ContainerField, DialogError } from "./container-field";
 
-interface ConnectDialogProps {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	networkId: string;
-	networkName: string;
-	mode: "connect" | "disconnect";
-	containers: ContainerRecord[];
+export interface NetworkMembersDialogProps {
+	network: NetworkRecord;
+	serverName: string;
+	containers: ServerContainer[];
+	onClose: () => void;
 }
 
 export function ConnectDialog({
-	open,
-	onOpenChange,
-	networkId,
-	networkName,
-	mode,
+	network,
+	serverName,
 	containers,
-}: ConnectDialogProps) {
-	const [selectedContainer, setSelectedContainer] = useState("");
-	const connectMut = useConnectContainer();
-	const disconnectMut = useDisconnectContainer();
+	onClose,
+}: NetworkMembersDialogProps) {
+	const [selected, setSelected] = useState("");
+	const connect = useConnectContainer();
 
-	const isPending = connectMut.isPending || disconnectMut.isPending;
-
-	const handleAction = () => {
-		if (!selectedContainer) return;
-		const mutation = mode === "connect" ? connectMut : disconnectMut;
-		mutation.mutate(
-			{ networkId, containerId: selectedContainer },
+	const submit = () => {
+		const container = containers.find((item) => item.id === selected);
+		if (!container) return;
+		connect.mutate(
+			{ networkId: network.id, containerId: container.id },
 			{
 				onSuccess: () => {
-					setSelectedContainer("");
-					onOpenChange(false);
+					toast.success(`Connected ${containerName(container)} to ${network.name}`);
+					onClose();
 				},
 			},
 		);
 	};
 
-	const handleClose = (nextOpen: boolean) => {
-		if (isPending) return;
-		if (!nextOpen) setSelectedContainer("");
-		onOpenChange(nextOpen);
-	};
-
-	const isConnect = mode === "connect";
-	const Icon = isConnect ? Link2 : Unlink2;
-
 	return (
-		<Dialog open={open} onOpenChange={handleClose}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2">
-						<Icon className="h-5 w-5" />
-						{isConnect ? "Connect" : "Disconnect"} Container
-					</DialogTitle>
-					<DialogDescription>
-						{isConnect ? "Connect" : "Disconnect"} a container {isConnect ? "to" : "from"} the
-						network <span className="font-mono font-semibold">{networkName}</span>.
-					</DialogDescription>
-				</DialogHeader>
-
-				<div className="space-y-1.5">
-					<label className="text-xs font-medium">Container</label>
-					<Select value={selectedContainer} onValueChange={setSelectedContainer}>
-						<SelectTrigger>
-							<SelectValue placeholder="Select container" />
-						</SelectTrigger>
-						<SelectContent>
-							{containers.map((c) => (
-								<SelectItem key={c.id} value={c.id}>
-									{c.name}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
-
-				<DialogFooter>
-					<Button variant="outline" onClick={() => handleClose(false)}>
+		<Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+			<ResourceDialogContent className="sm:max-w-[420px]">
+				<ResourceDialogHeader
+					icon={Link2}
+					title="Connect a container"
+					description={`to ${network.name} · ${serverName}`}
+					onClose={onClose}
+				/>
+				<ContainerField
+					containers={containers}
+					value={selected}
+					hint={`Lists containers on ${serverName} that aren't on ${network.name} yet.`}
+					onChange={setSelected}
+				/>
+				<DialogError message={connect.error?.message} />
+				<div className="flex justify-end gap-2 pt-1">
+					<Button variant="ghost" onClick={onClose}>
 						Cancel
 					</Button>
 					<Button
-						onClick={handleAction}
-						disabled={!selectedContainer || isPending}
-						variant={isConnect ? "default" : "destructive"}
+						className="has-[>svg]:px-3.5"
+						disabled={!selected || connect.isPending}
+						onClick={submit}
 					>
-						{isPending
-							? isConnect
-								? "Connecting..."
-								: "Disconnecting..."
-							: isConnect
-								? "Connect"
-								: "Disconnect"}
+						<Link2 />
+						Connect
 					</Button>
-				</DialogFooter>
-			</DialogContent>
+				</div>
+			</ResourceDialogContent>
 		</Dialog>
 	);
 }

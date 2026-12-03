@@ -1,8 +1,11 @@
+import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AdminData } from "@/types/auth";
 import { authApi, setAccessToken } from "@/lib/api";
 import { syncPbAuth } from "@/lib/pb";
+import { useCleanupStore } from "./cleanup-store";
+import { usePullStore } from "./pull-store";
 
 const REFRESH_SKEW_MS = 60_000;
 const MIN_REFRESH_DELAY_MS = 10_000;
@@ -28,6 +31,12 @@ function clearRefreshTimer() {
 		clearTimeout(refreshTimer);
 		refreshTimer = null;
 	}
+}
+
+function stopBackgroundJobs() {
+	usePullStore.getState().reset();
+	useCleanupStore.getState().reset();
+	toast.dismiss();
 }
 
 function scheduleRefresh(token: string | null, refreshToken: (() => Promise<boolean>) | null) {
@@ -84,6 +93,7 @@ export const useAuthStore = create<AuthState>()(
 			},
 
 			logout: async () => {
+				stopBackgroundJobs();
 				try {
 					await authApi.logout();
 				} catch {
@@ -151,6 +161,7 @@ export const useAuthStore = create<AuthState>()(
 			},
 
 			clear: () => {
+				stopBackgroundJobs();
 				setAccessToken(null);
 				syncPbAuth(null);
 				clearRefreshTimer();

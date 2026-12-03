@@ -44,8 +44,13 @@ vi.mock("@/hooks/use-containers", () => ({
 	}),
 }));
 
-vi.mock("@/hooks/use-collection", () => ({
-	useCollection: () => ({ data: { items: [], totalItems: mocks.processCount } }),
+vi.mock("@/hooks/use-server-resources", () => ({
+	useServerInventory: () => ({
+		data: {
+			apps: [],
+			processes: Array.from({ length: mocks.processCount }, (_, pid) => ({ pid })),
+		},
+	}),
 }));
 
 vi.mock("@/hooks/use-proxies", () => ({

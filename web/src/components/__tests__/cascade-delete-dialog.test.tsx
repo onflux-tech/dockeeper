@@ -393,13 +393,53 @@ describe("CascadeDeleteDialog volume", () => {
 				entityType="volume"
 				entityId="v1"
 				entityName="pg-data"
+				serverName="TakeFlow PROD"
 				onConfirm={vi.fn()}
 			/>,
 		);
 		expect(screen.getByText("Remove pg-data?")).toBeInTheDocument();
-		expect(rowValue("In use by")).toHaveTextContent("api-web-1, api-web-2");
-		expect(rowValue("Backup policies")).toHaveTextContent("1 to delete");
-		expect(rowValue("Backup records")).toHaveTextContent("3 to delete");
+		expect(screen.getByRole("button", { name: "Close" })).toHaveClass("text-subtle");
+		expect(screen.getByText("Named volume · TakeFlow PROD")).toBeInTheDocument();
+		expect(rowValue("Used by")).toHaveTextContent("api-web-1, api-web-2");
+		expect(rowValue("Backup policies")).toHaveTextContent("1");
+		expect(rowValue("Backup records")).toHaveTextContent("3");
+		expect(
+			screen.getByText(
+				"Docker deletes the volume and the data in it from the host. This can't be undone.",
+			),
+		).toBeInTheDocument();
+	});
+
+	it("says when nothing is attached to an anonymous volume", () => {
+		mockBulkPreview.mockReturnValue(ready(undefined));
+		mockSinglePreview.mockReturnValue(
+			ready({
+				entity: { id: "v1", name: HASH, type: "volume" },
+				impact: {
+					backup_policies: { deletable: 0, protected: 0 },
+					backup_records: { deletable: 0, protected: 0 },
+				},
+				in_use_by: null,
+			}),
+		);
+		render(
+			<CascadeDeleteDialog
+				open={true}
+				onOpenChange={vi.fn()}
+				entityType="volume"
+				entityId="v1"
+				entityName="a0d0bb598dc0"
+				serverName="TakeFlow PROD"
+				anonymous
+				onConfirm={vi.fn()}
+			/>,
+		);
+
+		expect(screen.getByText("Anonymous volume · TakeFlow PROD")).toBeInTheDocument();
+		expect(rowValue("Used by")).toHaveTextContent("No containers");
+		expect(rowValue("Backup policies")).toHaveTextContent("None");
+		expect(rowValue("Backup records")).toHaveTextContent("None");
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	});
 
 	it("keeps the cascade option and the confirm copy", () => {
@@ -426,7 +466,9 @@ describe("CascadeDeleteDialog volume", () => {
 			/>,
 		);
 		expect(screen.getByRole("alertdialog").className).toContain("overflow-x-hidden");
-		const keep = screen.getByRole("checkbox", { name: /Preserve backup records/ });
+		const keep = screen.getByRole("checkbox", {
+			name: /Keep backup records \(detach from policy\)/,
+		});
 		expect(keep).toBeChecked();
 		fireEvent.click(screen.getByRole("button", { name: "Remove volume" }));
 		expect(onConfirm).toHaveBeenCalledWith({ keep_backup_records: true });

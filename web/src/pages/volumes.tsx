@@ -28,13 +28,15 @@ import {
 } from "@/components/ui/dialog";
 import { CascadeDeleteDialog, type VolumeCascadeOptions } from "@/components/cascade-delete-dialog";
 import { useCollection } from "@/hooks/use-collection";
+import { useServers } from "@/hooks/use-servers";
 import { useListFilters } from "@/hooks/use-list-filters";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useRemoveVolume, useInspectVolume } from "@/hooks/use-volumes";
 import { CreateVolumeDialog } from "@/components/volumes/create-volume-dialog";
+import { isAnonymousVolume } from "@/lib/storage-view";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
-import type { VolumeRecord, ServerRecord } from "@/types/pocketbase";
+import type { VolumeRecord } from "@/types/pocketbase";
 
 function formatSize(bytes: number): string {
 	if (!bytes || bytes <= 0) return "—";
@@ -59,13 +61,13 @@ export default function VolumesPage({ serverId }: { serverId?: string }) {
 	const [removeTarget, setRemoveTarget] = useState<VolumeRecord | null>(null);
 	const [inspectData, setInspectData] = useState<Record<string, unknown> | null>(null);
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
+	const { data: serversData } = useServers();
 	const { data: volumesResult, isLoading } = useCollection("volumes", pbOptions);
 
 	useRealtime("volumes");
 
 	const serverFilter = filters.custom.server ?? "all";
-	const servers = (serversResult?.items ?? []) as ServerRecord[];
+	const servers = serversData ?? [];
 	const volumes = useMemo(
 		() => (volumesResult?.items ?? []) as VolumeRecord[],
 		[volumesResult?.items],
@@ -77,7 +79,7 @@ export default function VolumesPage({ serverId }: { serverId?: string }) {
 
 	const serverName = (serverId: string) => {
 		const s = servers.find((sv) => sv.id === serverId);
-		return s?.hostname ?? "—";
+		return s?.name || s?.hostname || "—";
 	};
 
 	const handleInspect = (vol: VolumeRecord) => {
@@ -262,6 +264,8 @@ export default function VolumesPage({ serverId }: { serverId?: string }) {
 					entityType="volume"
 					entityId={removeTarget.id}
 					entityName={removeTarget.name}
+					serverName={serverName(removeTarget.server)}
+					anonymous={isAnonymousVolume(removeTarget)}
 					onConfirm={(cascadeOptions: VolumeCascadeOptions) => {
 						removeMut.mutate({
 							id: removeTarget.id,

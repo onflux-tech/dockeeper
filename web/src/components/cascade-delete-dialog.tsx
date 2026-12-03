@@ -18,6 +18,7 @@ import {
 	AlertDialogFooter,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useReturnFocus } from "@/hooks/use-return-focus";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -77,6 +78,8 @@ interface ContainerDialogProps extends BaseProps {
 interface VolumeDialogProps extends BaseProps {
 	entityType: "volume";
 	entityId: string;
+	serverName?: string;
+	anonymous?: boolean;
 	onConfirm: (options: VolumeCascadeOptions) => void;
 }
 
@@ -160,7 +163,7 @@ function ServerDeleteDialog({ entityId, entityName, onOpenChange, onConfirm }: S
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="size-7"
+					className="size-7 text-subtle"
 					aria-label="Close"
 					onClick={() => onOpenChange(false)}
 				>
@@ -427,22 +430,13 @@ function containerImpactRows(
 }
 
 function volumeImpactRows(preview: VolumeCascadePreview): ImpactRowData[] {
-	const rows: ImpactRowData[] = [];
 	const inUseBy = preview.in_use_by ?? [];
-	if (inUseBy.length > 0) rows.push({ label: "In use by", content: inUseBy.join(", ") });
-	if ((preview.impact.backup_policies?.deletable ?? 0) > 0) {
-		rows.push({
-			label: "Backup policies",
-			content: `${preview.impact.backup_policies.deletable} to delete`,
-		});
-	}
-	if ((preview.impact.backup_records?.deletable ?? 0) > 0) {
-		rows.push({
-			label: "Backup records",
-			content: `${preview.impact.backup_records.deletable} to delete`,
-		});
-	}
-	return rows;
+	const count = (value: number | undefined) => (value ? String(value) : "None");
+	return [
+		{ label: "Used by", content: inUseBy.length > 0 ? inUseBy.join(", ") : "No containers" },
+		{ label: "Backup policies", content: count(preview.impact.backup_policies?.deletable) },
+		{ label: "Backup records", content: count(preview.impact.backup_records?.deletable) },
+	];
 }
 
 function ImpactTable({ rows }: { rows: ImpactRowData[] }) {
@@ -517,7 +511,10 @@ function removeSubtitle(
 	props: ContainerDialogProps | VolumeDialogProps,
 	isBulkContainers: boolean,
 ): string | undefined {
-	if (props.entityType !== "container") return undefined;
+	if (props.entityType === "volume") {
+		const kind = `${props.anonymous ? "Anonymous" : "Named"} volume`;
+		return props.serverName ? `${kind} · ${props.serverName}` : kind;
+	}
 	if (isBulkContainers) {
 		const names = Array.from(
 			new Set((props.items ?? []).map((item) => item.serverName).filter(Boolean)),
@@ -529,6 +526,7 @@ function removeSubtitle(
 
 function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 	const { entityType, entityId, entityName, onOpenChange } = props;
+	const returnFocus = useReturnFocus();
 	const entityIds = props.entityType === "container" ? props.entityIds : undefined;
 	const items = props.entityType === "container" ? (props.items ?? []) : [];
 	const isBulkContainers = entityType === "container" && !!entityIds && entityIds.length > 1;
@@ -587,7 +585,11 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 	const backupRecords = volumePreview?.impact.backup_records?.deletable ?? 0;
 
 	return (
-		<AlertDialogContent className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] grid-cols-1 gap-4 overflow-x-hidden overflow-y-auto p-[22px] sm:max-w-[420px]">
+		<AlertDialogContent
+			className="max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] grid-cols-1 gap-4 overflow-x-hidden overflow-y-auto p-[22px] sm:max-w-[420px]"
+			onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+		>
+			{returnFocus.probe}
 			<div className="flex items-center gap-3">
 				<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-destructive/12">
 					<Trash2 className="size-4 text-destructive" />
@@ -603,7 +605,7 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="size-7 shrink-0"
+					className="size-7 shrink-0 text-subtle"
 					aria-label="Close"
 					onClick={() => onOpenChange(false)}
 				>
@@ -688,14 +690,20 @@ function CascadeDialogContent(props: ContainerDialogProps | VolumeDialogProps) {
 				</div>
 			) : null}
 
+			{volumePreview ? (
+				<p className="text-[13px] leading-5 text-muted-foreground">
+					Docker deletes the volume and the data in it from the host. This can&apos;t be undone.
+				</p>
+			) : null}
+
 			{volumePreview && backupRecords > 0 ? (
 				<div className="flex flex-col gap-2">
 					<OptionRow
 						id="keep-backups"
 						checked={keepBackupRecords}
 						onCheckedChange={setKeepBackupRecords}
-						label="Preserve backup records (detach from policy)"
-						count={backupRecords}
+						label="Keep backup records (detach from policy)"
+						count={0}
 						disabled={false}
 					/>
 				</div>

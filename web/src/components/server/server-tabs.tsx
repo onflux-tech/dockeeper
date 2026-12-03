@@ -1,11 +1,10 @@
 import { useMemo } from "react";
-import { useCollection } from "@/hooks/use-collection";
 import { useContainerSummary } from "@/hooks/use-containers";
 import { useHostAppSummary } from "@/hooks/use-host-inventory";
 import { useBackupRecords } from "@/hooks/use-backups";
 import { useProxyRoutes } from "@/hooks/use-proxies";
+import { useServerInventory } from "@/hooks/use-server-resources";
 import { useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
-import { eqFilter } from "@/lib/pocketbase-filters";
 import {
 	getVisibleServerTabs,
 	isServerTabAllowed,
@@ -50,11 +49,7 @@ export function ServerTabs({
 
 	const appSummary = useHostAppSummary(showApps);
 	const containerSummary = useContainerSummary(showContainers);
-	const processes = useCollection("host_processes", {
-		perPage: 1,
-		filter: eqFilter("server", serverID),
-		enabled: showProcesses && !!serverID,
-	});
+	const inventory = useServerInventory(serverID, showProcesses);
 	const proxyRoutes = useProxyRoutes({
 		server: serverID,
 		perPage: 1,
@@ -66,14 +61,14 @@ export function ServerTabs({
 		() => ({
 			apps: appSummary.data?.by_server?.[serverID] ?? 0,
 			containers: containerSummary.data?.by_server?.[serverID] ?? 0,
-			processes: processes.data?.totalItems ?? 0,
+			processes: inventory.data?.processes.length ?? 0,
 			proxies: proxyRoutes.data?.totalItems ?? 0,
 			backups: backupRecords.data?.filter((record) => record.status === "failed").length ?? 0,
 		}),
 		[
 			appSummary.data,
 			containerSummary.data,
-			processes.data,
+			inventory.data,
 			proxyRoutes.data,
 			backupRecords.data,
 			serverID,

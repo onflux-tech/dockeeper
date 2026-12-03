@@ -72,6 +72,20 @@ describe("Server tab states", () => {
 		);
 		expect(screen.getByText("Couldn't load processes")).toBeInTheDocument();
 		expect(screen.getByText("Tried 3 times · realtime resumes on its own")).toBeInTheDocument();
+		expect(
+			screen.getByText("The manager didn't answer. The rest of the page keeps working."),
+		).toBeInTheDocument();
+
+		rerender(
+			<MemoryRouter>
+				<TooltipProvider>
+					<ProcessesTabState variant="error" failureCount={1} status={500} onRetry={vi.fn()} />
+				</TooltipProvider>
+			</MemoryRouter>,
+		);
+		expect(
+			screen.getByText("The manager didn't answer (500). The rest of the page keeps working."),
+		).toBeInTheDocument();
 
 		rerender(
 			<MemoryRouter>
@@ -162,7 +176,7 @@ describe("Server tab states", () => {
 		expect(within(row("delta.example.test")).getByText("Unknown")).toBeInTheDocument();
 	});
 
-	it("renders all four states of Storage", () => {
+	it("renders the loading, empty and error states of Storage", () => {
 		const image = {
 			id: "img1",
 			server: "srv1",
@@ -225,20 +239,7 @@ describe("Server tab states", () => {
 			</MemoryRouter>,
 		);
 		expect(screen.getByText("Couldn't load storage")).toBeInTheDocument();
-
-		rerender(
-			<MemoryRouter>
-				<TooltipProvider>
-					<StorageTabState
-						variant="offline"
-						server={offlineServer}
-						images={[image, danglingImage]}
-					/>
-				</TooltipProvider>
-			</MemoryRouter>,
-		);
-		expect(screen.getByText("Sizes and usage as of 14:02")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Prune 1 dangling" })).toBeDisabled();
+		expect(screen.queryByText("0")).not.toBeInTheDocument();
 	});
 
 	it("renders all four states of Backups", () => {

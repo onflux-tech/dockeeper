@@ -65,6 +65,23 @@ describe("PolicyDialog", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("starts with the volume it was opened for", () => {
+		render(
+			<PolicyDialog
+				open
+				onOpenChange={() => {}}
+				serverID="srv1"
+				volumes={[{ id: "v1", name: "data_pgdata" } as never]}
+				hostApps={[]}
+				initialVolume="data_pgdata"
+			/>,
+		);
+
+		expect(screen.getAllByRole("combobox").map((combo) => combo.textContent)).toContain(
+			"data_pgdata",
+		);
+	});
+
 	it("explains that the server and record are part of the S3 key", () => {
 		render(
 			<PolicyDialog open onOpenChange={() => {}} serverID="srv1" volumes={[]} hostApps={[]} />,

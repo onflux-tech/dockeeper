@@ -82,6 +82,21 @@ export interface ContainerRecord extends BaseRecord {
 	current_ram_limit: number;
 }
 
+export type ServerContainer = Pick<
+	ContainerRecord,
+	| "id"
+	| "server"
+	| "container_id"
+	| "name"
+	| "image"
+	| "status"
+	| "ports"
+	| "volumes"
+	| "networks"
+	| "compose_project"
+	| "compose_service"
+>;
+
 export interface ImageRecord extends BaseRecord {
 	server: string;
 	image_id: string;

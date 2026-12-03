@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppSheet } from "../app-sheet";
@@ -262,6 +264,30 @@ function renderSheet(props: Partial<Parameters<typeof AppSheet>[0]> = {}) {
 	);
 }
 
+function OpenableSheet() {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<button type="button" onClick={() => setOpen(true)}>
+				Open webhook-relay
+			</button>
+			<AppSheet
+				open={open}
+				onOpenChange={setOpen}
+				apps={[app1]}
+				selectedApp={app1}
+				onSelectApp={vi.fn()}
+				serverNameMap={new Map([["srv1", "TakeFlow PROD"]])}
+				serverOnlineMap={new Map([["srv1", true]])}
+				processes={processes}
+				healthChecks={healthChecks}
+				backupPolicies={backupPolicies}
+				backupRecords={backupRecords}
+			/>
+		</>
+	);
+}
+
 describe("AppSheet", () => {
 	beforeEach(() => {
 		mockHostAction.mockReset();
@@ -275,6 +301,23 @@ describe("AppSheet", () => {
 			"backups.view",
 			"backups.manage",
 		]);
+	});
+
+	it("gives the focus back to what opened it", async () => {
+		const user = userEvent.setup();
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter>
+					<OpenableSheet />
+				</MemoryRouter>
+			</QueryClientProvider>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Open webhook-relay" }));
+		await user.keyboard("{Escape}");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(screen.getByRole("button", { name: "Open webhook-relay" })).toHaveFocus();
 	});
 
 	it("renders Overview, Processes, Metrics, Health and Backups tabs", () => {

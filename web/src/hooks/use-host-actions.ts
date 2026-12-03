@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { failToast } from "@/lib/toast";
 import { getAccessToken } from "@/lib/api";
 
 export type HostAction = "start" | "stop" | "restart";
@@ -45,10 +46,11 @@ export function useHostAction() {
 		mutationFn: executeHostAction,
 		onSuccess: (data, input) => {
 			void queryClient.invalidateQueries({ queryKey: ["collection", "host_apps"] });
+			void queryClient.invalidateQueries({ queryKey: ["server-inventory"] });
 			toast.success(data.output?.trim() || `${input.name}: ${input.action} completed`);
 		},
 		onError: (err, input) => {
-			toast.error(`${input.name}: ${input.action} failed — ${err.message}`);
+			failToast(`${input.name}: ${input.action} failed — ${err.message}`);
 		},
 	});
 }

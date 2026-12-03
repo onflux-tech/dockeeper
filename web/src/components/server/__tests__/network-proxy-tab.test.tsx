@@ -13,6 +13,12 @@ import type {
 } from "@/types/pocketbase";
 import { NetworkProxyTab } from "../network-proxy-tab";
 
+vi.mock("../network-rail", () => ({
+	NetworkRail: (props: { isOffline: boolean; serverName: string }) => (
+		<div data-testid="rail" data-offline={String(props.isOffline)} data-server={props.serverName} />
+	),
+}));
+
 const mocks = vi.hoisted(() => ({
 	capabilities: new Set<string>(),
 	historyEnabled: [] as Array<boolean | undefined>,
@@ -166,6 +172,7 @@ function baseProps(overrides: Partial<TabProps> = {}): TabProps {
 		hostApps: [] as HostAppRecord[],
 		checks: [] as HealthCheckRecord[],
 		known: { containers: true, hostApps: true, checks: true },
+		portsState: { pending: false, failed: false },
 		onRetry: vi.fn(),
 		...overrides,
 	};
@@ -213,6 +220,20 @@ describe("NetworkProxyTab", () => {
 	});
 
 	describe("states", () => {
+		it("keeps the networks rail beside every state of a Docker server", () => {
+			const view = renderTab();
+			expect(screen.getByTestId("rail")).toHaveAttribute("data-server", "Edge");
+
+			view.update({ isOffline: true });
+			expect(screen.getByTestId("rail")).toHaveAttribute("data-offline", "true");
+		});
+
+		it("has no rail on a host without Docker", () => {
+			renderTab({ server: { ...server, orchestrator: "none" } as ServerRecord });
+
+			expect(screen.queryByTestId("rail")).not.toBeInTheDocument();
+		});
+
 		it("shows only the loading state while the proxy queries are pending", () => {
 			renderTab({ pending: true });
 
