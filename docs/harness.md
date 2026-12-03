@@ -83,6 +83,7 @@ No processo completo, antes do `/review`:
 | 2026-12-02 | Aba Network & proxy: o QA de UI mede `document.documentElement.scrollWidth` em 390 px, não só o container da tabela, porque `sr-only` absoluto escapa do `overflow-x-auto` sem ancestral posicionado; id de rota/instância de proxy muda a cada report e a UI usa chaves estáveis (veja `docs/gotchas.md`). |
 | 2026-12-02 | Gate do 31a: a régua visual precisa preservar a família de fonte (`font-['Geist_Mono']` no HTML exportado) e o QA confere o CSS computado, porque classe de token inexistente falha em silêncio; teste com estado de query fixo não vê a volta a `pending` do polling. |
 | 2026-12-02 | Pacote B do redesign: abas Network, Storage e Processes e `/images`; execução longa vive em store fora do componente e o QA exercita fechar o diálogo no meio; `image_id` chega como 12 hex sem `sha256:`. |
+| 2026-12-03 | Leitura de collection para `dk_users` é regra por capability que começa pelo nome da collection de auth, e o conjunto aberto é fixado por teste; a verificação no navegador entra com um `dk_users` de grupo, porque o superuser esconde o 403. |
 
 ## Cadência
 
