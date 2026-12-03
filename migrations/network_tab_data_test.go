@@ -119,6 +119,6 @@ func TestNetworkTabDataConnectivityAccessForDkUsers(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, request(http.MethodPost, records, token, `{"server":"x"}`).Code)
 	require.Equal(t, http.StatusForbidden, request(http.MethodPatch, records+"/"+sample.Id, token, `{"server":"x"}`).Code)
 	require.Equal(t, http.StatusForbidden, request(http.MethodDelete, records+"/"+sample.Id, token, "").Code)
-	require.Equal(t, http.StatusForbidden, request(http.MethodGet, "/api/collections/containers/records", token, "").Code)
-	require.Equal(t, http.StatusForbidden, request(http.MethodGet, "/api/collections/host_apps/records", token, "").Code)
+	require.Equal(t, 0, listed(request(http.MethodGet, "/api/collections/containers/records", token, "")))
+	require.Equal(t, 0, listed(request(http.MethodGet, "/api/collections/host_apps/records", token, "")))
 }
