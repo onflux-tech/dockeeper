@@ -28,6 +28,10 @@ vi.mock("@/hooks/use-realtime", () => ({
 	useRealtime: () => {},
 }));
 
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({ data: [] }),
+}));
+
 vi.mock("@/hooks/use-permissions", () => ({
 	useHasCapability: () => true,
 }));

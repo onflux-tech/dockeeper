@@ -5,8 +5,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { useCollection } from "@/hooks/use-collection";
-import type { ServerRecord } from "@/types/pocketbase";
+import { useServers } from "@/hooks/use-servers";
 
 interface ServerFilterSelectProps {
 	value: string;
@@ -14,8 +13,8 @@ interface ServerFilterSelectProps {
 }
 
 export function ServerFilterSelect({ value, onValueChange }: ServerFilterSelectProps) {
-	const { data, isLoading } = useCollection("servers", { perPage: 200, sort: "name" });
-	const servers = (data?.items ?? []) as ServerRecord[];
+	const { data, isLoading } = useServers();
+	const servers = data ?? [];
 
 	return (
 		<Select value={value} onValueChange={onValueChange} disabled={isLoading}>

@@ -21,10 +21,10 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaginationControls } from "@/components/ui/pagination-controls";
-import { useCollection } from "@/hooks/use-collection";
 import { useProxyInstances, useProxyRoutes } from "@/hooks/use-proxies";
+import { useServers } from "@/hooks/use-servers";
 import { relativeTime } from "@/lib/format";
-import type { ProxyInstanceRecord, ServerRecord } from "@/types/pocketbase";
+import type { ProxyInstanceRecord } from "@/types/pocketbase";
 
 const PROXY_KINDS = ["traefik", "nginx", "caddy", "haproxy", "envoy"] as const;
 
@@ -43,7 +43,7 @@ export default function ProxiesPage({ serverId }: { serverId?: string }) {
 	const [routesPage, setRoutesPage] = useState(1);
 	const [selected, setSelected] = useState<ProxyInstanceRecord | null>(null);
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
+	const { data: serversData } = useServers();
 	const instances = useProxyInstances({
 		page: instancesPage,
 		perPage: 25,
@@ -60,8 +60,11 @@ export default function ProxiesPage({ serverId }: { serverId?: string }) {
 	});
 
 	const servers = useMemo(
-		() => (serversResult?.items ?? []) as ServerRecord[],
-		[serversResult?.items],
+		() =>
+			[...(serversData ?? [])].sort((a, b) =>
+				(a.name || a.hostname).localeCompare(b.name || b.hostname),
+			),
+		[serversData],
 	);
 	const serverName = (serverID: string) => {
 		const server = servers.find((item) => item.id === serverID);

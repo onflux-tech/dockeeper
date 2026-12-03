@@ -8,6 +8,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useCollection } from "@/hooks/use-collection";
+import { useServers } from "@/hooks/use-servers";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import type { ContainerWizardData } from "../schema";
@@ -31,10 +32,7 @@ export function GeneralStep() {
 	const serverId = watch("server_id");
 	const restartPolicy = watch("restart_policy");
 
-	const { data: serversResult, isLoading: serversLoading } = useCollection("servers", {
-		perPage: 200,
-		sort: "name",
-	});
+	const { data: serversData, isLoading: serversLoading } = useServers();
 
 	const { data: networksResult } = useCollection("networks", {
 		perPage: 200,
@@ -43,7 +41,7 @@ export function GeneralStep() {
 		enabled: !!serverId,
 	});
 
-	const servers = serversResult?.items ?? [];
+	const servers = [...(serversData ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 	const networks = networksResult?.items ?? [];
 
 	return (

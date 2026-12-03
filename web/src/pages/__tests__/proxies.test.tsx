@@ -1,21 +1,24 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { proxyRouteKey } from "@/lib/server-routes";
 
 vi.mock("@/hooks/use-collection", () => ({
 	useCollection: (name: string) => {
-		if (name === "servers") {
-			return {
-				data: {
-					items: [{ id: "s1", name: "TakeFlow PROD", hostname: "takeflow" }],
-					totalItems: 1,
-				},
-				isLoading: false,
-			};
-		}
+		if (name === "servers") throw new Error("servers must come from the route");
 		return { data: { items: [], totalItems: 0 }, isLoading: false };
 	},
+}));
+
+vi.mock("@/hooks/use-servers", () => ({
+	useServers: () => ({
+		data: [
+			{ id: "s1", name: "TakeFlow PROD", hostname: "takeflow" },
+			{ id: "srv1", name: "Edge West", hostname: "edge-west" },
+		],
+		isLoading: false,
+	}),
 }));
 
 const proxyCalls: Record<string, unknown>[] = [];
@@ -89,6 +92,34 @@ describe("ProxiesPage", () => {
 		expect(screen.getAllByText("nginx").length).toBeGreaterThan(0);
 		expect(screen.getByText("app.example.com")).toBeInTheDocument();
 		expect(screen.getByText("127.0.0.1:3000")).toBeInTheDocument();
+	});
+
+	it("names the instance server from the route list", () => {
+		render(
+			<MemoryRouter>
+				<ProxiesPage />
+			</MemoryRouter>,
+		);
+
+		expect(screen.getByRole("cell", { name: "Edge West" })).toBeInTheDocument();
+	});
+
+	it("orders the server filter by name", async () => {
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter>
+				<ProxiesPage />
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getAllByRole("combobox")[0]);
+		const options = await screen.findAllByRole("option");
+
+		expect(options.map((option) => option.textContent)).toEqual([
+			"All servers",
+			"Edge West",
+			"TakeFlow PROD",
+		]);
 	});
 
 	it("locks the page to the server route", () => {

@@ -39,13 +39,13 @@ import {
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { useCollection } from "@/hooks/use-collection";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useServers } from "@/hooks/use-servers";
 import { useDeletePolicy, useTriggerBackup, useUpdatePolicy } from "@/hooks/use-backups";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
 import { describeCron } from "@/lib/format";
 import { andFilters, containsAnyFilter, eqFilter } from "@/lib/pocketbase-filters";
 import { RecordsTable } from "@/components/backups/records-table";
 import type {
-	ServerRecord,
 	VolumeRecord,
 	HostAppRecord,
 	BackupPolicyRecord,
@@ -66,7 +66,7 @@ export default function BackupsPage() {
 
 	const serverId = serverFilter !== "all" ? serverFilter : undefined;
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
+	const { data: serversData } = useServers();
 	const { data: volumesResult } = useCollection("volumes", {
 		perPage: 500,
 		...(serverId ? { filter: `server = '${serverId}'` } : {}),
@@ -104,7 +104,7 @@ export default function BackupsPage() {
 	const triggerMut = useTriggerBackup();
 	const updateMut = useUpdatePolicy();
 
-	const servers = (serversResult?.items ?? []) as ServerRecord[];
+	const servers = serversData ?? [];
 	const volumes = useMemo(
 		() => (volumesResult?.items ?? []) as VolumeRecord[],
 		[volumesResult?.items],

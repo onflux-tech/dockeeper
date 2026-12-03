@@ -48,6 +48,7 @@ import {
 	type ContainerCascadeOptions,
 } from "@/components/cascade-delete-dialog";
 import { useRecord } from "@/hooks/use-record";
+import { useServers } from "@/hooks/use-servers";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useHasCapability } from "@/hooks/use-permissions";
 import { useContainerMetrics, type ContainerMetricRange } from "@/hooks/use-container-metrics";
@@ -77,7 +78,8 @@ export default function ContainerDetailPage() {
 	const [metricRange, setMetricRange] = useState<ContainerMetricRange>("1h");
 
 	const { data: container, isLoading, isError, refetch } = useRecord("containers", id);
-	const { data: server } = useRecord("servers", container?.server);
+	const { data: servers } = useServers();
+	const server = servers?.find((item) => item.id === container?.server);
 	const { data: metricsData, isLoading: loadingMetrics } = useContainerMetrics(id, metricRange);
 
 	useRealtime("containers");
