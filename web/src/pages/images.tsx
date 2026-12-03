@@ -1,10 +1,47 @@
-import { useMemo, useState } from "react";
-import { Layers, Download, Trash2, Eraser, Search } from "lucide-react";
-import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef, useState } from "react";
+import {
+	ArrowDownAZ,
+	ArrowDownUp,
+	ArrowDownWideNarrow,
+	ArrowUpAZ,
+	ArrowUpNarrowWide,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	CircleAlert,
+	CircleX,
+	CloudOff,
+	Download,
+	Eraser,
+	History,
+	Info,
+	Layers,
+	Lock,
+	Plus,
+	Search,
+	SearchX,
+	Server,
+	X,
+} from "lucide-react";
+import { Link, useSearchParams } from "react-router";
+import { ImageSelectionBar } from "@/components/images/image-selection-bar";
+import { ImagesTable } from "@/components/images/images-table";
+import { PruneDialog } from "@/components/images/prune-dialog";
+import { RemoveImageDialog } from "@/components/images/remove-image-dialog";
+import { RemoveImagesDialog } from "@/components/images/remove-images-dialog";
+import { FleetTabs } from "@/components/servers/fleet-tabs";
 import { Button } from "@/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/ui/page-header";
+import { QueryState } from "@/components/ui/query-state";
 import {
 	Select,
 	SelectContent,
@@ -12,333 +49,642 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
-import { SortableHead, type SortDir } from "@/components/ui/sortable-head";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { useCollection } from "@/hooks/use-collection";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useBackupPolicies } from "@/hooks/use-backups";
+import { useContainerSummary } from "@/hooks/use-containers";
+import { useHealthChecks } from "@/hooks/use-health-checks";
+import { useHostAppSummary } from "@/hooks/use-host-inventory";
+import { useImageRemove, useImagesList, type ImageListItem } from "@/hooks/use-images";
 import { useListFilters } from "@/hooks/use-list-filters";
+import { useHasCapability } from "@/hooks/use-permissions";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useImageRemove, useImagePrune } from "@/hooks/use-images";
-import { PullDialog } from "@/components/images/pull-dialog";
-import { PaginationControls } from "@/components/ui/pagination-controls";
-import { PerPageSelector } from "@/components/ui/per-page-selector";
+import { useServers } from "@/hooks/use-servers";
+import { fleetSubtitle } from "@/lib/fleet";
+import { clockFromDate, compactBytes, plural } from "@/lib/format";
+import {
+	filterImages,
+	IMAGE_SORT_LABELS,
+	imageName,
+	imageState,
+	sortImages,
+	type ImageSortKey,
+	type ImageStateFilter,
+} from "@/lib/image-view";
+import { isFirstLoad } from "@/lib/query-state";
+import { cn } from "@/lib/utils";
+import { useCleanupStore } from "@/stores/cleanup-store";
+import { usePullStore, type PullJob } from "@/stores/pull-store";
+import type { ServerRecord } from "@/types/pocketbase";
 
-function formatSize(bytes: number): string {
-	if (bytes === 0) return "0 B";
-	const mb = bytes / (1024 * 1024);
-	if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-	return `${mb.toFixed(1)} MB`;
+const SEGMENTS: { key: ImageStateFilter; label: string }[] = [
+	{ key: "all", label: "All" },
+	{ key: "used", label: "In use" },
+	{ key: "unused", label: "Unused" },
+];
+const DESC_FIRST: ImageSortKey[] = ["size", "in_use", "created"];
+const MENU_SORT_KEYS: ImageSortKey[] = ["name", "id", "size", "in_use", "created"];
+const CARD = "overflow-hidden rounded-[10px] border border-border bg-card";
+const BANNER =
+	"flex min-h-[31.5px] flex-wrap items-center gap-2 border-b border-warning/20 bg-warning/8 px-3 py-1.5 text-xs text-muted-foreground";
+
+function parseSort(value: string): { key: ImageSortKey; dir: "asc" | "desc" } {
+	const dir = value.startsWith("-") ? "desc" : "asc";
+	const key = value.replace(/^-/, "");
+	return { key: key in IMAGE_SORT_LABELS ? (key as ImageSortKey) : "size", dir };
 }
 
-function formatTags(tags: string[] | string | null): string {
-	if (!tags) return "<none>";
-	let arr: string[];
-	if (typeof tags === "string") {
-		try {
-			const parsed = JSON.parse(tags);
-			if (Array.isArray(parsed)) {
-				arr = parsed;
-			} else {
-				return tags || "<none>";
-			}
-		} catch {
-			return tags || "<none>";
-		}
-	} else if (Array.isArray(tags)) {
-		arr = tags;
-	} else {
-		return "<none>";
-	}
-	if (arr.length === 0) return "<none>";
-	return arr
-		.map((t) => {
-			// "repo:<none>" → show just the repo name (untagged)
-			if (t.endsWith(":<none>")) return t.slice(0, -7);
-			return t;
-		})
-		.join(", ");
+function sortIcon(key: ImageSortKey, dir: "asc" | "desc") {
+	if (key === "name" || key === "id") return dir === "asc" ? ArrowDownAZ : ArrowUpAZ;
+	return dir === "asc" ? ArrowUpNarrowWide : ArrowDownWideNarrow;
 }
 
-type ImageSortKey = "tags" | "size" | "created" | "image_id" | "in_use";
-
-const IMAGE_SORT_MAP: Record<ImageSortKey, string> = {
-	tags: "tags",
-	size: "size",
-	created: "image_created_at",
-	image_id: "image_id",
-	in_use: "in_use",
-};
+function listed(names: string[]): string {
+	return names.length > 1
+		? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+		: (names[0] ?? "");
+}
 
 export default function ImagesPage() {
-	const { filters, setSearch, setPage, setPerPage, setCustom, setSort, pbOptions } = useListFilters(
-		{
-			defaultSort: "-created",
-			searchFields: ["tags", "image_id"],
-			customFilters: { server: "server" },
-		},
-	);
-	const [pullOpen, setPullOpen] = useState(false);
-	const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
+	const { filters, setSearch, setPage, setSort, setCustom } = useListFilters({
+		defaultSort: "-size",
+		searchFields: [],
+		customFilters: { server: "server", state: "state" },
+	});
+	const [, setSearchParams] = useSearchParams();
+	const canViewServers = useHasCapability("servers.view");
+	const canManageServers = useHasCapability("servers.manage");
+	const canViewContainers = useHasCapability("containers.view");
+	const canViewApps = useHasCapability("host.apps.view");
+	const canViewImages = useHasCapability("images.view");
+	const canManage = useHasCapability("images.manage");
+	const canViewHealth = useHasCapability("health.view");
+	const canViewBackups = useHasCapability("backups.view");
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
-	const { data: imagesResult, isLoading } = useCollection("images", pbOptions);
+	const imagesQuery = useImagesList(canViewImages);
+	const serversQuery = useServers(canViewServers);
+	const containerSummary = useContainerSummary(canViewContainers);
+	const appSummary = useHostAppSummary(canViewApps);
+	const healthChecks = useHealthChecks(undefined, 30_000, canViewHealth);
+	const policies = useBackupPolicies(undefined, canViewBackups);
+	useRealtime("images", undefined, canViewImages);
 
-	useRealtime("images");
+	const remove = useImageRemove();
+	const openPull = usePullStore((state) => state.open);
+	const startRemove = useCleanupStore((state) => state.startRemove);
+	const [selected, setSelected] = useState<Set<string>>(new Set());
+	const [pruning, setPruning] = useState(false);
+	const [removingMany, setRemovingMany] = useState(false);
+	const [removingOne, setRemovingOne] = useState<ImageListItem | null>(null);
+	const searchRef = useRef<HTMLInputElement>(null);
 
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			const target = event.target as HTMLElement | null;
+			if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+			if (target?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+			event.preventDefault();
+			searchRef.current?.focus();
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, []);
+
+	const servers: ServerRecord[] = serversQuery.data ?? [];
+	const byID = new Map(servers.map((server) => [server.id, server]));
+	const serverName = (id: string) => byID.get(id)?.name ?? id;
+	const offlineServers = servers.filter((server) => server.status === "offline");
+	const offline = new Set(offlineServers.map((server) => server.id));
 	const serverFilter = filters.custom.server ?? "all";
-	const servers = serversResult?.items ?? [];
-	const images = useMemo(() => imagesResult?.items ?? [], [imagesResult?.items]);
-	const totalImages = imagesResult?.totalItems ?? 0;
+	const stateFilter = (filters.custom.state ?? "all") as ImageStateFilter;
+	const query = filters.search;
+	const { key: sortKey, dir } = parseSort(filters.sort);
 
-	// Derive sort state from URL
-	const rawSort = filters.sort;
-	const isDesc = rawSort.startsWith("-");
-	const sortField = isDesc ? rawSort.slice(1) : rawSort;
-	const imageSortKey = (Object.entries(IMAGE_SORT_MAP).find(([, v]) => v === sortField)?.[0] ??
-		"created") as ImageSortKey;
-	const imageSortDir: SortDir = isDesc ? "desc" : "asc";
+	const images = imagesQuery.data;
+	const scoped = filterImages(images ?? [], { state: "all", server: serverFilter, query });
+	const matching = sortImages(
+		filterImages(scoped, { state: stateFilter, server: "all", query: "" }),
+		sortKey,
+		dir,
+		serverName,
+	);
+	const totalPages = Math.max(1, Math.ceil(matching.length / filters.perPage));
+	const page = Math.min(filters.page, totalPages);
+	const rows = matching.slice((page - 1) * filters.perPage, page * filters.perPage);
+	const unused = matching.filter((image) => imageState(image) !== "used");
+	const chosen = sortImages(
+		(images ?? []).filter(
+			(image) => selected.has(image.id) && !image.in_use && !offline.has(image.server),
+		),
+		"size",
+		"desc",
+		serverName,
+	);
+	const targets = serverFilter === "all" ? servers.map((server) => server.id) : [serverFilter];
+	const hasFilters = !!query.trim() || serverFilter !== "all" || stateFilter !== "all";
+	const chips = [
+		{ label: query.trim(), clear: () => setSearch("") },
+		{
+			label: stateFilter === "all" ? "" : stateFilter === "used" ? "In use" : "Unused",
+			clear: () => setCustom("state", "all"),
+		},
+		{
+			label: serverFilter === "all" ? "" : serverName(serverFilter),
+			clear: () => setCustom("server", "all"),
+		},
+	].filter((chip) => chip.label);
+	const skipped = offlineServers.filter(
+		(server) => serverFilter === "all" || server.id === serverFilter,
+	);
+	const silent = offlineServers.filter((server) =>
+		matching.some((image) => image.server === server.id),
+	);
 
-	const handleSortChange = (key: ImageSortKey) => {
-		const pbField = IMAGE_SORT_MAP[key];
-		if (imageSortKey === key) {
-			setSort(imageSortDir === "asc" ? `-${pbField}` : pbField);
-		} else {
-			setSort(pbField);
-		}
+	const pull = () =>
+		openPull({
+			ref: "",
+			serverIDs: servers.map((server) => server.id),
+			fleet: true,
+			...(serverFilter === "all" ? {} : { selected: [serverFilter] }),
+		});
+
+	const clearFilters = () => {
+		setSearch("");
+		setSearchParams({}, { replace: true });
 	};
 
-	const removeMut = useImageRemove();
-	const pruneMut = useImagePrune();
-
-	const handlePrune = () => {
-		if (serverFilter === "all") {
-			toast.error("Select a server to prune images");
-			return;
-		}
-		pruneMut.mutate({ serverID: serverFilter, all: false });
+	const sortBy = (key: ImageSortKey) => {
+		const next =
+			key === sortKey
+				? dir === "asc"
+					? "desc"
+					: "asc"
+				: DESC_FIRST.includes(key)
+					? "desc"
+					: "asc";
+		setSort(next === "desc" ? `-${key}` : key);
 	};
+
+	const toggle = (id: string) =>
+		setSelected((current) => {
+			const next = new Set(current);
+			if (!next.delete(id)) next.add(id);
+			return next;
+		});
+
+	const toggleAll = (ids: string[], checked: boolean) =>
+		setSelected((current) => {
+			const next = new Set(current);
+			for (const id of ids) {
+				if (checked) next.add(id);
+				else next.delete(id);
+			}
+			return next;
+		});
+
+	const confirmRemoveMany = () => {
+		const started = startRemove(
+			chosen.map((image) => ({
+				server: { id: image.server, name: serverName(image.server) },
+				image: { id: image.id, name: imageName(image), size: image.size },
+			})),
+		);
+		setRemovingMany(false);
+		if (started) setSelected(new Set());
+	};
+
+	const loading = isFirstLoad(imagesQuery) || (canViewServers && isFirstLoad(serversQuery));
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="flex items-center justify-between">
-				<div className="flex items-center gap-2">
-					<Layers className="h-5 w-5 text-muted-foreground" />
-					<h1 className="text-2xl font-semibold">Images</h1>
-					{!isLoading && (
-						<Badge variant="secondary" className="ml-1">
-							{totalImages}
-						</Badge>
-					)}
-				</div>
-				<div className="flex items-center gap-2">
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={handlePrune}
-						disabled={pruneMut.isPending || serverFilter === "all"}
-					>
-						<Eraser className="mr-1.5 h-3.5 w-3.5" />
-						Prune
-					</Button>
-					<Button size="sm" onClick={() => setPullOpen(true)} disabled={serverFilter === "all"}>
-						<Download className="mr-1.5 h-3.5 w-3.5" />
-						Pull
-					</Button>
-				</div>
-			</div>
+			<PageHeader
+				title="Servers"
+				subtitle={serversQuery.data ? fleetSubtitle(servers) : "Loading your fleet"}
+				actions={
+					canManageServers ? (
+						<Button variant="secondary" className="h-9 gap-2 px-3.5 has-[>svg]:px-3.5" asChild>
+							<Link to="/servers/create">
+								<Plus className="size-4" />
+								Add server
+							</Link>
+						</Button>
+					) : undefined
+				}
+			/>
 
-			{/* Filters */}
-			<div className="flex items-center gap-3">
-				<Select
-					value={serverFilter}
-					onValueChange={(value) => {
-						setCustom("server", value);
-					}}
-				>
-					<SelectTrigger className="w-48">
-						<SelectValue placeholder="All Servers" />
+			<FleetTabs
+				active="images"
+				counts={{
+					servers: serversQuery.data?.length,
+					containers: containerSummary.data?.total,
+					apps: appSummary.data?.total,
+					images: images?.length,
+					healthChecks: healthChecks.data?.length,
+					backups: policies.data?.length,
+				}}
+			/>
+
+			<div className="flex flex-wrap items-center gap-2">
+				<div className="relative w-full sm:w-[280px]">
+					<Search
+						className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle"
+						aria-hidden
+					/>
+					<Input
+						ref={searchRef}
+						aria-label="Search repository, tag or image ID"
+						placeholder="Search repository, tag or image ID"
+						className="h-8 bg-card pr-8 pl-8 text-[13px] md:text-[13px]"
+						value={query}
+						onChange={(event) => setSearch(event.target.value)}
+					/>
+					<kbd className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[4px] border border-border bg-secondary px-[5px] font-mono text-[11px] text-muted-foreground">
+						/
+					</kbd>
+				</div>
+				<div className="flex gap-0.5 rounded-lg border border-border bg-card p-0.5">
+					{SEGMENTS.map((segment) => (
+						<button
+							key={segment.key}
+							type="button"
+							aria-pressed={stateFilter === segment.key}
+							className={cn(
+								"flex h-[26px] items-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+								stateFilter === segment.key
+									? "bg-secondary text-foreground"
+									: "text-muted-foreground",
+							)}
+							onClick={() => setCustom("state", segment.key)}
+						>
+							{segment.label}
+							{images === undefined ? null : (
+								<>
+									{" "}
+									<span
+										className={cn(
+											"font-mono text-[11px] font-normal",
+											segment.key === "unused" ? "text-warning" : "text-subtle",
+										)}
+									>
+										{filterImages(scoped, { state: segment.key, server: "all", query: "" }).length}
+									</span>
+								</>
+							)}
+						</button>
+					))}
+				</div>
+				<Select value={serverFilter} onValueChange={(value) => setCustom("server", value)}>
+					<SelectTrigger
+						aria-label="Server"
+						className="h-8 w-auto gap-1.5 px-2.5 text-xs font-medium text-muted-foreground data-[size=default]:h-8"
+					>
+						<Server className="size-[13px]" aria-hidden />
+						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="all">All Servers</SelectItem>
-						{servers.map((s) => (
-							<SelectItem key={s.id} value={s.id}>
-								{s.hostname}
+						<SelectItem value="all">All servers</SelectItem>
+						{servers.map((server) => (
+							<SelectItem key={server.id} value={server.id}>
+								{server.name}
 							</SelectItem>
 						))}
 					</SelectContent>
 				</Select>
-				<div className="relative w-64">
-					<Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-					<Input
-						placeholder="Search images..."
-						value={filters.search}
-						onChange={(e) => {
-							setSearch(e.target.value);
-						}}
-						className="pl-8"
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button
+							variant="outline"
+							className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground has-[>svg]:px-2.5 data-[state=open]:border-primary data-[state=open]:bg-card xl:hidden"
+						>
+							<ArrowDownUp className="size-[13px]" />
+							Sort: {IMAGE_SORT_LABELS[sortKey]}
+							<ChevronDown className="size-[13px]" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent
+						align="start"
+						className="flex w-[220px] flex-col gap-0.5 rounded-[10px] border-border-strong bg-popover p-1.5 shadow-menu"
+					>
+						<DropdownMenuLabel className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-normal text-subtle">
+							Sort by
+						</DropdownMenuLabel>
+						{MENU_SORT_KEYS.map((key) => {
+							const current = key === sortKey;
+							const Icon = sortIcon(key, dir);
+							return (
+								<DropdownMenuItem
+									key={key}
+									className={cn("h-8", current && "bg-white/5")}
+									onSelect={() => sortBy(key)}
+								>
+									<span className="flex-1">{key === "id" ? "ID" : IMAGE_SORT_LABELS[key]}</span>
+									{current ? <Icon className="size-[15px] text-primary!" aria-hidden /> : null}
+								</DropdownMenuItem>
+							);
+						})}
+						<DropdownMenuSeparator className="bg-border-strong" />
+						<p className="px-2.5 pt-1 pb-1.5 text-[11px] text-subtle">
+							Pick the current one again to flip the order.
+						</p>
+					</DropdownMenuContent>
+				</DropdownMenu>
+				{canManage ? (
+					<div className="ml-auto flex items-center gap-2">
+						<Button
+							variant="ghost"
+							className="h-9 gap-2 px-3.5 text-sm has-[>svg]:px-3.5"
+							disabled={targets.length === 0}
+							onClick={() => setPruning(true)}
+						>
+							<Eraser className="size-4" />
+							Prune…
+						</Button>
+						<Button
+							variant="secondary"
+							className="h-9 gap-2 px-3.5 text-sm has-[>svg]:px-3.5"
+							disabled={servers.length === 0}
+							onClick={pull}
+						>
+							<Download className="size-4" />
+							Pull image
+						</Button>
+					</div>
+				) : null}
+			</div>
+
+			<PullFailures serverName={serverName} />
+
+			{loading ? (
+				<LoadingImages />
+			) : images === undefined ? (
+				<div className={cn(CARD, "flex min-h-[236px] items-center justify-center")}>
+					<QueryState
+						variant="error"
+						icon={CircleAlert}
+						title="Couldn't load images"
+						description="The manager didn't answer."
+						onRetry={() => void imagesQuery.refetch()}
 					/>
 				</div>
-			</div>
-
-			{/* Table */}
-			{isLoading ? (
-				<div className="space-y-2">
-					{[1, 2, 3, 4, 5].map((i) => (
-						<Skeleton key={i} className="h-10 w-full" />
-					))}
-				</div>
 			) : images.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No images found.</p>
-			) : (
-				<div className="rounded-md border">
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<SortableHead
-									label="Tags"
-									sortKey="tags"
-									currentKey={imageSortKey}
-									currentDir={imageSortDir}
-									onToggle={handleSortChange}
-								/>
-								<SortableHead
-									label="Image ID"
-									sortKey="image_id"
-									currentKey={imageSortKey}
-									currentDir={imageSortDir}
-									onToggle={handleSortChange}
-								/>
-								<SortableHead
-									label="Size"
-									sortKey="size"
-									currentKey={imageSortKey}
-									currentDir={imageSortDir}
-									onToggle={handleSortChange}
-									className="text-right"
-								/>
-								<SortableHead
-									label="In Use"
-									sortKey="in_use"
-									currentKey={imageSortKey}
-									currentDir={imageSortDir}
-									onToggle={handleSortChange}
-								/>
-								<SortableHead
-									label="Created"
-									sortKey="created"
-									currentKey={imageSortKey}
-									currentDir={imageSortDir}
-									onToggle={handleSortChange}
-								/>
-								<TableHead className="w-12" />
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{images.map((img) => (
-								<TableRow key={img.id}>
-									<TableCell className="font-mono text-xs max-w-64 truncate">
-										{formatTags(img.tags)}
-									</TableCell>
-									<TableCell className="font-mono text-xs text-muted-foreground max-w-32 truncate">
-										{img.image_id?.slice(7, 19) ?? "—"}
-									</TableCell>
-									<TableCell className="text-right text-xs">{formatSize(img.size)}</TableCell>
-									<TableCell>
-										<Badge variant={img.in_use ? "default" : "secondary"}>
-											{img.in_use ? "Yes" : "No"}
-										</Badge>
-									</TableCell>
-									<TableCell className="text-xs text-muted-foreground">
-										{img.image_created_at
-											? new Date(img.image_created_at).toLocaleDateString()
-											: "—"}
-									</TableCell>
-									<TableCell>
-										<Button
-											variant="ghost"
-											size="icon"
-											className="h-8 w-8"
-											onClick={() =>
-												setRemoveTarget({
-													id: img.id,
-													name: formatTags(img.tags),
-												})
-											}
-											disabled={img.in_use}
+				<div className={cn(CARD, "flex min-h-[236px] items-center justify-center px-5 py-6")}>
+					<QueryState
+						variant="empty"
+						icon={Layers}
+						title="No images yet"
+						description="Images appear when a server pulls or builds them."
+						action={
+							canManage ? (
+								<Button className="h-8 gap-2 px-3.5 text-[13px]" onClick={pull}>
+									<Download className="size-3.5" />
+									Pull image
+								</Button>
+							) : undefined
+						}
+						footer={canManage ? "Pull image can target several servers at once." : undefined}
+					/>
+				</div>
+			) : matching.length === 0 && hasFilters ? (
+				<div className={cn(CARD, "flex min-h-[236px] items-center justify-center px-5 py-6")}>
+					<QueryState
+						variant="empty"
+						icon={SearchX}
+						title="No images match your filters"
+						description={
+							<span className="flex flex-wrap items-center justify-center gap-1.5">
+								{chips.map((chip) => (
+									<span
+										key={chip.label}
+										className="flex max-w-full items-center gap-1 rounded border border-border py-0.5 pr-1 pl-1.5 text-[11px] text-muted-foreground"
+									>
+										<span className="min-w-0 truncate">{chip.label}</span>
+										<button
+											type="button"
+											className="shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+											aria-label={`Remove filter ${chip.label}`}
+											onClick={chip.clear}
 										>
-											<Trash2 className="h-3.5 w-3.5 text-destructive" />
-										</Button>
-									</TableCell>
-								</TableRow>
-							))}
-						</TableBody>
-					</Table>
+											<X className="size-[11px]" aria-hidden />
+										</button>
+									</span>
+								))}
+							</span>
+						}
+						action={
+							<Button
+								variant="secondary"
+								className="h-8 gap-2 px-3.5 text-[13px]"
+								onClick={clearFilters}
+							>
+								<X className="size-3.5" />
+								Clear filters
+							</Button>
+						}
+					/>
+				</div>
+			) : (
+				<div className={CARD}>
+					{imagesQuery.isError ? (
+						<div className={BANNER}>
+							<CloudOff className="size-[13px] shrink-0 text-warning" aria-hidden />
+							<span>
+								Couldn't refresh · showing the list from{" "}
+								{clockFromDate(new Date(imagesQuery.dataUpdatedAt).toISOString())}
+							</span>
+							<span className="flex-1" />
+							<button
+								type="button"
+								className="rounded-sm font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+								onClick={() => void imagesQuery.refetch()}
+							>
+								Retry
+							</button>
+						</div>
+					) : null}
+					{silent.length > 0 ? (
+						<div className={BANNER}>
+							<History className="size-[13px] shrink-0 text-warning" aria-hidden />
+							<span className="min-w-0 wrap-anywhere">
+								{silent.length === 1 && silent[0]
+									? `${silent[0].name} offline since ${clockFromDate(silent[0].last_seen)}`
+									: `${silent.length} servers offline: ${listed(silent.map((server) => server.name))}`}
+							</span>
+						</div>
+					) : null}
+					<ImagesTable
+						rows={rows}
+						serverName={serverName}
+						offline={offline}
+						selected={selected}
+						canManage={canManage}
+						sort={sortKey}
+						dir={dir}
+						onSort={sortBy}
+						onToggle={toggle}
+						onToggleAll={toggleAll}
+						onRemove={setRemovingOne}
+					/>
+					{skipped.length > 0 && canManage ? (
+						<div className="flex min-h-[31.5px] items-center gap-1.5 border-t border-border px-3 text-[11px] text-subtle">
+							<Lock className="size-3 shrink-0" aria-hidden />
+							<span>
+								Pull, remove and prune skip {listed(skipped.map((server) => server.name))}
+							</span>
+						</div>
+					) : null}
+					{imagesQuery.isError ? (
+						<div className="flex min-h-[31.5px] items-center gap-1.5 border-t border-border px-3 text-[11px] text-subtle">
+							<Info className="size-3 shrink-0" aria-hidden />
+							<span>
+								Tried {plural(imagesQuery.failureCount || 1, "time")} · the next live update retries
+								it
+							</span>
+						</div>
+					) : null}
+					<div className="flex min-h-[43.5px] items-center gap-3 border-t border-border px-4 py-1.5">
+						<span className="min-w-0 flex-1 text-xs text-subtle">
+							Showing {rows.length} of {matching.length} images on{" "}
+							{new Set(matching.map((image) => image.server)).size} server
+							{new Set(matching.map((image) => image.server)).size === 1 ? "" : "s"} · sorted by{" "}
+							{IMAGE_SORT_LABELS[sortKey].toLowerCase()} · {unused.length} unused take{" "}
+							{compactBytes(unused.reduce((sum, image) => sum + image.size, 0))}
+						</span>
+						<Button
+							variant="outline"
+							className="size-7 rounded-md p-0"
+							aria-label="Previous page"
+							disabled={page <= 1}
+							onClick={() => setPage(page - 1)}
+						>
+							<ChevronLeft className="size-3.5" />
+						</Button>
+						<Button
+							variant="outline"
+							className="size-7 rounded-md p-0"
+							aria-label="Next page"
+							disabled={page >= totalPages}
+							onClick={() => setPage(page + 1)}
+						>
+							<ChevronRight className="size-3.5" />
+						</Button>
+					</div>
 				</div>
 			)}
 
-			<div className="flex items-center justify-between">
-				<PerPageSelector value={filters.perPage} onChange={setPerPage} />
-				<PaginationControls
-					page={filters.page}
-					totalPages={imagesResult?.totalPages ?? 0}
-					totalItems={totalImages}
-					onPageChange={setPage}
-					label="images"
+			<ImageSelectionBar
+				images={canManage ? chosen : []}
+				onRemove={() => setRemovingMany(true)}
+				onClear={() => setSelected(new Set())}
+			/>
+
+			<PruneDialog open={pruning} serverIDs={targets} onOpenChange={setPruning} />
+			{removingMany && chosen.length > 0 ? (
+				<RemoveImagesDialog
+					images={chosen}
+					serverName={serverName}
+					onClose={() => setRemovingMany(false)}
+					onConfirm={confirmRemoveMany}
 				/>
-			</div>
-
-			{/* Pull Dialog */}
-			{serverFilter !== "all" && (
-				<PullDialog open={pullOpen} onOpenChange={setPullOpen} serverID={serverFilter} />
-			)}
-
-			{/* Remove Confirmation */}
-			<AlertDialog
-				open={!!removeTarget}
-				onOpenChange={(open) => {
-					if (!open) setRemoveTarget(null);
+			) : null}
+			<RemoveImageDialog
+				image={
+					removingOne
+						? {
+								name: imageName(removingOne),
+								serverName: serverName(removingOne.server),
+								size: removingOne.size,
+							}
+						: null
+				}
+				onClose={() => setRemovingOne(null)}
+				onConfirm={() => {
+					if (!removingOne) return;
+					remove.mutate({ id: removingOne.id, force: true });
+					setRemovingOne(null);
 				}}
-			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Remove Image</AlertDialogTitle>
-						<AlertDialogDescription>
-							Are you sure you want to remove{" "}
-							<span className="font-mono font-semibold">{removeTarget?.name}</span>? This action
-							cannot be undone.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel>Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							onClick={() => {
-								if (removeTarget) {
-									removeMut.mutate({ id: removeTarget.id, force: true });
-									setRemoveTarget(null);
-								}
-							}}
-						>
-							Remove
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			/>
+		</div>
+	);
+}
+
+function latestFailure(jobs: Record<string, PullJob>): PullJob[] | null {
+	const grouped = new Map<string, PullJob[]>();
+	for (const job of Object.values(jobs)) {
+		grouped.set(job.ref, [...(grouped.get(job.ref) ?? []), job]);
+	}
+	const ended = (group: PullJob[]) => Math.max(...group.map((job) => job.endedAt ?? 0));
+	const failing = [...grouped.values()]
+		.filter(
+			(group) =>
+				group.every((job) => job.phase !== "pulling") &&
+				group.some((job) => job.phase === "failed"),
+		)
+		.sort((a, b) => ended(b) - ended(a));
+	return failing[0] ?? null;
+}
+
+function PullFailures({ serverName }: { serverName: (id: string) => string }) {
+	const jobs = usePullStore((state) => state.jobs);
+	const start = usePullStore((state) => state.start);
+	const group = latestFailure(jobs);
+	if (!group) return null;
+	const failed = group.filter((job) => job.phase === "failed");
+
+	return (
+		<div
+			role="alert"
+			className="flex flex-col gap-1.5 border-l-2 border-destructive bg-destructive/6 px-3.5 py-2.5"
+		>
+			<div className="flex items-center gap-1.5">
+				<CircleX className="size-[13px] shrink-0 text-destructive" aria-hidden />
+				<span className="flex-1 text-[13px] font-semibold">
+					Pull finished with errors · {group.length - failed.length} of {group.length}
+				</span>
+				<button
+					type="button"
+					className="rounded-sm text-xs font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					onClick={() =>
+						start(
+							failed.map((job) => job.serverID),
+							failed[0]?.ref ?? "",
+						)
+					}
+				>
+					Try again
+				</button>
+			</div>
+			{failed.map((job) => (
+				<p key={job.serverID} className="font-mono text-[11px] wrap-anywhere text-muted-foreground">
+					{serverName(job.serverID)}: {job.error}
+				</p>
+			))}
+		</div>
+	);
+}
+
+function LoadingImages() {
+	return (
+		<div className={CARD}>
+			<QueryState variant="loading" title="Loading images">
+				<div className="flex h-[34px] items-center gap-3 bg-background px-4 text-xs font-medium text-subtle">
+					<span className="flex-1">Image</span>
+					<span className="w-[84px]">Server</span>
+					<span className="w-[52px]">Size</span>
+					<span className="w-[52px]">In use</span>
+				</div>
+				{Array.from({ length: 5 }).map((_, index) => (
+					<div
+						key={index}
+						className="flex h-[43.5px] items-center gap-3 border-t border-border px-4"
+					>
+						<span className="flex-1">
+							<Skeleton className="h-2 w-24" />
+						</span>
+						<Skeleton className="h-2 w-[72px]" />
+						<Skeleton className="h-2 w-10" />
+						<Skeleton className="h-2 w-8" />
+					</div>
+				))}
+			</QueryState>
 		</div>
 	);
 }

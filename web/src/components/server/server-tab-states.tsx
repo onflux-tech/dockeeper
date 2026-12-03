@@ -10,7 +10,6 @@ import {
 	CircleX,
 	CloudOff,
 	Cpu,
-	Download,
 	Globe,
 	HardDrive,
 	History,
@@ -19,16 +18,14 @@ import {
 	RotateCw,
 	Settings,
 	Shield,
-	Trash2,
 	Unplug,
 } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { QueryState } from "@/components/ui/query-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ImageListItem } from "@/hooks/use-images";
-import { formatBytes, relativeTime } from "@/lib/format";
+import { clockFromDate, formatBytes, relativeTime } from "@/lib/format";
 import { formatClock, nextCronOccurrence } from "@/lib/overview";
 import type {
 	BackupPolicyRecord,
@@ -38,11 +35,7 @@ import type {
 	ServerRecord,
 	VolumeRecord,
 } from "@/types/pocketbase";
-
-function isDanglingImage(image: ImageListItem): boolean {
-	if (!Array.isArray(image.tags) || image.tags.length === 0) return true;
-	return image.tags.every((tag) => !tag || tag === "<none>:<none>");
-}
+import { imageState } from "@/lib/image-view";
 
 function containerUsesVolume(container: ContainerRecord, volumeName: string): boolean {
 	if (!Array.isArray(container.volumes)) return false;
@@ -64,16 +57,6 @@ function containerUsesVolume(container: ContainerRecord, volumeName: string): bo
 		}
 		return false;
 	});
-}
-
-function clockFromDate(value: string | undefined): string {
-	if (!value) return "";
-	const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
-	const date = new Date(normalized);
-	if (Number.isNaN(date.getTime())) return "";
-	const hours = String(date.getHours()).padStart(2, "0");
-	const minutes = String(date.getMinutes()).padStart(2, "0");
-	return `${hours}:${minutes}`;
 }
 
 function isLegacyInventoryAgent(version: string | undefined): boolean {
@@ -124,6 +107,7 @@ export function ProcessesTabState({
 	variant,
 	server,
 	failureCount = 1,
+	status,
 	onRetry,
 	onUpdateAgent,
 	children,
@@ -131,6 +115,7 @@ export function ProcessesTabState({
 	variant: "loading" | "empty" | "error" | "offline";
 	server?: ServerRecord;
 	failureCount?: number;
+	status?: number;
 	onRetry?: () => void;
 	onUpdateAgent?: () => void;
 	children?: ReactNode;
@@ -198,7 +183,7 @@ export function ProcessesTabState({
 					variant="error"
 					icon={CircleAlert}
 					title="Couldn't load processes"
-					description="The manager didn't answer (503). The rest of the page keeps working."
+					description={`The manager didn't answer${status ? ` (${status})` : ""}. The rest of the page keeps working.`}
 					onRetry={onRetry}
 					footer={`Tried ${failureCount} time${failureCount === 1 ? "" : "s"} · realtime resumes on its own`}
 				/>
@@ -406,7 +391,6 @@ export function NetworkProxyTabState({
 
 export function StorageTabState({
 	variant,
-	server,
 	images = [],
 	errorTitle = "Prune failed",
 	errorMessage,
@@ -414,8 +398,7 @@ export function StorageTabState({
 	onNewVolume,
 	onRetry,
 }: {
-	variant: "loading" | "empty" | "error" | "offline";
-	server?: ServerRecord;
+	variant: "loading" | "empty" | "error";
 	images?: ImageListItem[];
 	errorTitle?: string;
 	errorMessage?: string;
@@ -479,120 +462,59 @@ export function StorageTabState({
 		);
 	}
 
-	if (variant === "error") {
-		return (
-			<div className="overflow-hidden rounded-[10px] border border-border bg-card">
-				<div className="flex items-center gap-2 px-3.5 py-3">
-					<span className="text-[13px] font-semibold">Images</span>
+	return (
+		<div className="overflow-hidden rounded-[10px] border border-border bg-card">
+			<div className="flex items-center gap-2 px-3.5 py-3">
+				<span className="text-[13px] font-semibold">Images</span>
+				{images.length > 0 ? (
 					<span className="rounded-[8px] bg-secondary px-1.5 py-px font-mono text-[11px] font-semibold text-muted-foreground">
 						{images.length}
 					</span>
-				</div>
-				<div className="flex flex-col gap-1.5 border-l-2 border-destructive bg-destructive/[0.06] px-3.5 py-2.5">
-					<div className="flex items-center gap-1.5">
-						<CircleX className="size-[13px] shrink-0 text-destructive" aria-hidden />
-						<span className="flex-1 text-[13px] font-semibold">{errorTitle}</span>
-						{onRetry ? (
-							<button
-								type="button"
-								onClick={onRetry}
-								className="text-[12px] font-medium text-primary hover:underline"
-							>
-								Try again
-							</button>
-						) : null}
-					</div>
-					<p className="font-mono text-[11px] text-muted-foreground">
-						{errorMessage || "Couldn't load volumes and images."}
-					</p>
-				</div>
-				{images.length > 0 ? (
-					<div className="border-t border-border">
-						{images.slice(0, 3).map((image) => {
-							const tags = Array.isArray(image.tags) ? image.tags : [];
-							const dangling = isDanglingImage(image);
-							const firstTag = typeof tags[0] === "string" ? tags[0] : "";
-							const label = dangling
-								? `<none> ${image.image_id.replace(/^sha256:/, "").slice(0, 8)}`
-								: firstTag;
-							const chip = dangling ? "dangling" : image.in_use ? "in use" : "unused";
-							return (
-								<div
-									key={image.id}
-									className="flex h-[34px] items-center gap-2 border-t border-border px-3.5 first:border-t-0"
-								>
-									<span className="truncate font-mono text-[12px] text-muted-foreground">
-										{label}
-									</span>
-									<span className="shrink-0 rounded-[5px] border border-border px-1.5 py-px text-[11px] text-subtle">
-										{chip}
-									</span>
-									<span className="flex-1" />
-									<span className="shrink-0 font-mono text-[12px] text-muted-foreground">
-										{formatBytes(image.size)}
-									</span>
-								</div>
-							);
-						})}
-					</div>
 				) : null}
 			</div>
-		);
-	}
-
-	const clock = clockFromDate(server?.last_seen);
-	const serverName = server?.name || "Server";
-	const danglingCount = images.filter(isDanglingImage).length;
-	return (
-		<div className="overflow-hidden rounded-[10px] border border-border bg-card">
-			<div className="flex items-center gap-2 border-b border-warning/20 bg-warning/[0.08] px-3 py-2 text-[12px] text-muted-foreground">
-				<History className="size-[13px] shrink-0 text-warning" aria-hidden />
-				<span>Sizes and usage{clock ? ` as of ${clock}` : ""}</span>
-			</div>
-			<div className="flex flex-wrap items-center gap-2 p-3">
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<span className="inline-flex">
-							<Button
-								variant="secondary"
-								size="sm"
-								disabled
-								className="h-[30px] gap-1.5 text-[12px]"
-							>
-								<Trash2 className="size-3" aria-hidden />
-								{danglingCount > 0 ? `Prune ${danglingCount} dangling` : "Prune dangling"}
-							</Button>
-						</span>
-					</TooltipTrigger>
-					<TooltipContent>{serverName} is offline</TooltipContent>
-				</Tooltip>
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<span className="inline-flex">
-							<Button variant="outline" size="sm" disabled className="h-[30px] gap-1.5 text-[12px]">
-								<Download className="size-3" aria-hidden />
-								Pull
-							</Button>
-						</span>
-					</TooltipTrigger>
-					<TooltipContent>{serverName} is offline</TooltipContent>
-				</Tooltip>
+			<div className="flex flex-col gap-1.5 border-l-2 border-destructive bg-destructive/[0.06] px-3.5 py-2.5">
+				<div className="flex items-center gap-1.5">
+					<CircleX className="size-[13px] shrink-0 text-destructive" aria-hidden />
+					<span className="flex-1 text-[13px] font-semibold">{errorTitle}</span>
+					{onRetry ? (
+						<button
+							type="button"
+							onClick={onRetry}
+							className="text-[12px] font-medium text-primary hover:underline"
+						>
+							Try again
+						</button>
+					) : null}
+				</div>
+				<p className="font-mono text-[11px] text-muted-foreground">
+					{errorMessage || "Couldn't load volumes and images."}
+				</p>
 			</div>
 			{images.length > 0 ? (
-				<div className="opacity-55">
-					{images.slice(0, 4).map((image) => {
-						const tag =
-							Array.isArray(image.tags) && typeof image.tags[0] === "string"
-								? image.tags[0]
-								: image.image_id.slice(0, 12);
+				<div className="border-t border-border">
+					{images.slice(0, 3).map((image) => {
+						const tags = Array.isArray(image.tags) ? image.tags : [];
+						const dangling = imageState({ ...image, in_use: false }) === "dangling";
+						const firstTag = typeof tags[0] === "string" ? tags[0] : "";
+						const label = dangling
+							? `<none> ${image.image_id.replace(/^sha256:/, "").slice(0, 8)}`
+							: firstTag;
+						const chip = dangling ? "dangling" : image.in_use ? "in use" : "unused";
 						return (
 							<div
 								key={image.id}
-								className="flex h-[32px] items-center gap-2 border-t border-border px-3 font-mono text-[12px]"
+								className="flex h-[34px] items-center gap-2 border-t border-border px-3.5 first:border-t-0"
 							>
-								<span className="truncate text-foreground">{tag}</span>
+								<span className="truncate font-mono text-[12px] text-muted-foreground">
+									{label}
+								</span>
+								<span className="shrink-0 rounded-[5px] border border-border px-1.5 py-px text-[11px] text-subtle">
+									{chip}
+								</span>
 								<span className="flex-1" />
-								<span className="text-[11px] text-muted-foreground">{formatBytes(image.size)}</span>
+								<span className="shrink-0 font-mono text-[12px] text-muted-foreground">
+									{formatBytes(image.size)}
+								</span>
 							</div>
 						);
 					})}

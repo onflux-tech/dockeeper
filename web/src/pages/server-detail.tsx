@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button";
 import { HostAppsTable } from "@/components/server/host-apps-table";
 import { HostBackupsCard } from "@/components/server/host-backups-card";
 import { HostNotice } from "@/components/server/host-notice";
-import { HostProcessesTable } from "@/components/server/host-processes-table";
+import { ProcessesTab, ProcessTable } from "@/components/server/processes/processes-tab";
+import { sortProcesses } from "@/lib/process-view";
+import type { ApiRequestError } from "@/lib/api";
 import { ServerHeader } from "@/components/server/server-header";
 import { ServerOverview } from "@/components/server/server-overview";
 import { NetworkProxyTab } from "@/components/server/network-proxy-tab";
@@ -36,6 +38,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreateVolumeDialog } from "@/components/volumes/create-volume-dialog";
 import { useAlertRules } from "@/hooks/use-alerts";
+import { useStickyError } from "@/hooks/use-sticky-error";
 import { useBackupPolicies, useBackupRecords, useTriggerBackup } from "@/hooks/use-backups";
 import { useCollection } from "@/hooks/use-collection";
 import { useHealthChecks } from "@/hooks/use-health-checks";
@@ -44,8 +47,15 @@ import { useImagesList } from "@/hooks/use-images";
 import { useHasCapability, useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { useProxyInstances, useProxyRoutes } from "@/hooks/use-proxies";
 import { useRealtime } from "@/hooks/use-realtime";
+import {
+	useServerContainers,
+	useServerDisk,
+	useServerInventory,
+} from "@/hooks/use-server-resources";
+import { StorageTab } from "@/components/server/storage/storage-tab";
 import { useServers } from "@/hooks/use-servers";
 import { useTags } from "@/hooks/use-tags";
+import { useServerVolumes } from "@/hooks/use-volumes";
 import { useServerMetrics, type TimeRange } from "@/hooks/use-server-metrics";
 import {
 	getSettingValue,
@@ -61,24 +71,11 @@ import {
 } from "@/lib/container-constants";
 import { FAILURE_MESSAGES, type SourceFailure } from "@/lib/overview";
 import { andFilters, containsAnyFilter, containsFilter, eqFilter } from "@/lib/pocketbase-filters";
+import { failedEmpty, hasFailed, isFirstLoad } from "@/lib/query-state";
 import { getVisibleServerTabs } from "@/lib/server-tabs";
-import type { ContainerRecord, HostAppRecord, VolumeRecord } from "@/types/pocketbase";
+import type { ContainerRecord, HostAppRecord } from "@/types/pocketbase";
 
 const EMPTY_LIST: never[] = [];
-
-interface QueryProgress {
-	isPending?: boolean;
-	isFetched?: boolean;
-	isError?: boolean;
-}
-
-function isFirstLoad(query: QueryProgress): boolean {
-	return Boolean(query.isPending) && !query.isFetched;
-}
-
-function hasFailed(query: QueryProgress): boolean {
-	return Boolean(query.isError) || (Boolean(query.isPending) && Boolean(query.isFetched));
-}
 
 export default function ServerDetailPage() {
 	const { id } = useParams();
@@ -224,22 +221,33 @@ export default function ServerDetailPage() {
 		enabled: effectiveTab === "network" && canViewProxies && !!id,
 		refetchInterval: 60_000,
 	});
-	const volumesQuery = useCollection("volumes", {
-		perPage: 200,
-		filter: eqFilter("server", id),
-		enabled:
-			(effectiveTab === "storage" || effectiveTab === "backups") &&
-			(canViewVolumes || canViewBackups) &&
-			!!id,
-	});
+	const volumesQuery = useServerVolumes(
+		id,
+		(effectiveTab === "storage" || effectiveTab === "backups") &&
+			(canViewVolumes || canViewBackups),
+	);
+	const serverContainersQuery = useServerContainers(
+		id,
+		(effectiveTab === "network" || effectiveTab === "storage") && showContainers,
+	);
+	const inventoryQuery = useServerInventory(
+		id,
+		(effectiveTab === "network" || effectiveTab === "processes") && showHost,
+	);
 	const imagesQuery = useImagesList(effectiveTab === "storage" && canViewImages);
+	const diskQuery = useServerDisk(id, effectiveTab === "storage");
 	const settingsQuery = useSettings(effectiveTab === "backups" && isSuperuser);
+	const volumesError = useStickyError(volumesQuery, id ?? "");
+	const imagesError = useStickyError(imagesQuery, id ?? "");
+	const inventoryError = useStickyError(inventoryQuery, id ?? "");
 	const agentPlan = useAgentUpdatePlan(id, canManageSettings && !!id);
 	const triggerBackup = useTriggerBackup();
 
 	useRealtime("servers", undefined, canManageServers);
 	useRealtime("server_metrics_raw", 3000, canViewServers);
 	useRealtime("containers", undefined, showContainers);
+	useRealtime("images", undefined, effectiveTab === "storage" && canViewImages);
+	useRealtime("volumes", undefined, effectiveTab === "storage" && canViewVolumes);
 
 	const hostApps = hostAppsQuery.data;
 	const hostProcesses = hostProcessesQuery.data;
@@ -330,7 +338,7 @@ export default function ServerDetailPage() {
 	const backupPolicies = policiesQuery.data ?? EMPTY_LIST;
 	const backupRecords = backupRecordsQuery.data ?? EMPTY_LIST;
 	const blackouts = blackoutsQuery.data ?? EMPTY_LIST;
-	const volumes = (volumesQuery.data?.items ?? EMPTY_LIST) as VolumeRecord[];
+	const volumes = volumesQuery.data ?? EMPTY_LIST;
 	const serverImages = useMemo(
 		() => (imagesQuery.data ?? EMPTY_LIST).filter((image) => image.server === id),
 		[imagesQuery.data, id],
@@ -411,8 +419,10 @@ export default function ServerDetailPage() {
 	const upNextActiveCount = (canViewBackups ? 1 : 0) + (canViewAlerts ? 1 : 0);
 	const upNextError = upNextActiveCount > 0 && upNextFailures.length === upNextActiveCount;
 
-	const processesPending = Boolean(hostProcessesQuery.isPending);
-	const processesError = Boolean(hostProcessesQuery.isError) && hostProcesses.length === 0;
+	const inventoryApps = inventoryQuery.data?.apps ?? EMPTY_LIST;
+	const inventoryProcesses = inventoryQuery.data?.processes ?? EMPTY_LIST;
+	const processesPending = showHost && isFirstLoad(inventoryQuery);
+	const processesError = failedEmpty(inventoryQuery);
 
 	const networkPending =
 		canViewProxies && (isFirstLoad(proxyInstancesQuery) || isFirstLoad(proxyRoutesQuery));
@@ -420,53 +430,75 @@ export default function ServerDetailPage() {
 	const routesFailed = canViewProxies && hasFailed(proxyRoutesQuery);
 	const proxyInstances = proxyInstancesQuery.data?.items ?? EMPTY_LIST;
 	const proxyRoutes = proxyRoutesQuery.data?.items ?? EMPTY_LIST;
+	const serverContainers = serverContainersQuery.data ?? EMPTY_LIST;
 	const networkKnown = useMemo(
 		() => ({
-			containers:
-				showContainers &&
-				overviewContainersQuery.data !== undefined &&
-				(overviewContainersQuery.data.totalItems ?? 0) <= overviewContainers.length,
-			hostApps: showHost && hostAppsQuery.hasData && hostAppsQuery.totalItems <= hostApps.length,
+			containers: showContainers && serverContainersQuery.data !== undefined,
+			hostApps: showHost && inventoryQuery.data !== undefined,
 			checks: canViewHealth && healthQuery.data !== undefined,
 		}),
 		[
 			showContainers,
-			overviewContainersQuery.data,
-			overviewContainers.length,
+			serverContainersQuery.data,
 			showHost,
-			hostAppsQuery.hasData,
-			hostAppsQuery.totalItems,
-			hostApps.length,
+			inventoryQuery.data,
 			canViewHealth,
 			healthQuery.data,
 		],
 	);
 
 	const storagePending =
-		(canViewVolumes && Boolean(volumesQuery.isPending)) ||
-		(canViewImages && Boolean(imagesQuery.isPending));
+		(canViewVolumes && isFirstLoad(volumesQuery)) ||
+		(canViewImages && isFirstLoad(imagesQuery)) ||
+		(showContainers && isFirstLoad(serverContainersQuery));
 	const storageActiveCount = (canViewVolumes ? 1 : 0) + (canViewImages ? 1 : 0);
-	const volumesFailed =
-		canViewVolumes && Boolean(volumesQuery.isError) && volumesQuery.data === undefined;
-	const imagesFailed =
-		canViewImages && Boolean(imagesQuery.isError) && imagesQuery.data === undefined;
+	const volumesFailed = canViewVolumes && failedEmpty(volumesQuery);
+	const imagesFailed = canViewImages && failedEmpty(imagesQuery);
+	const backupsNote = !canViewBackups
+		? "Missing backups.view"
+		: policiesQuery.data !== undefined
+			? undefined
+			: hasFailed(policiesQuery)
+				? "Couldn't load backups"
+				: "Loading backups";
+	const storageRecords =
+		canViewBackups && backupRecordsQuery.data !== undefined ? backupRecords : null;
+	const unloaded = [
+		showContainers && failedEmpty(serverContainersQuery) ? "containers" : "",
+		canViewBackups && failedEmpty(policiesQuery) ? "backup policies" : "",
+		canViewBackups && failedEmpty(backupRecordsQuery) ? "backup history" : "",
+	].filter(Boolean);
+	const storageNotice = unloaded.length > 0 ? `Couldn't load ${unloaded.join(" and ")}` : undefined;
+	const diskFailed = failedEmpty(diskQuery);
 	const storageError =
 		storageActiveCount > 0 &&
 		(!canViewVolumes || volumesFailed) &&
 		(!canViewImages || imagesFailed);
+	const storageEmpty =
+		canViewVolumes &&
+		!volumesFailed &&
+		volumes.length === 0 &&
+		(!canViewImages || (!imagesFailed && serverImages.length === 0));
+	const errorMessage = (error: Error | null) => error?.message || "Request failed";
+	const retryStorage = () => {
+		void volumesQuery.refetch();
+		void imagesQuery.refetch();
+		if (showContainers) void serverContainersQuery.refetch();
+		if (canViewBackups) {
+			void policiesQuery.refetch();
+			void backupRecordsQuery.refetch();
+		}
+		void diskQuery.refetch();
+	};
 
 	const backupsPending =
 		canViewBackups &&
-		(Boolean(policiesQuery.isPending) ||
-			Boolean(backupRecordsQuery.isPending) ||
-			Boolean(volumesQuery.isPending) ||
-			(isSuperuser && Boolean(settingsQuery.isPending)));
+		(isFirstLoad(policiesQuery) ||
+			isFirstLoad(backupRecordsQuery) ||
+			isFirstLoad(volumesQuery) ||
+			(isSuperuser && isFirstLoad(settingsQuery)));
 	const backupsError =
-		canViewBackups &&
-		Boolean(policiesQuery.isError) &&
-		policiesQuery.data === undefined &&
-		Boolean(backupRecordsQuery.isError) &&
-		backupRecordsQuery.data === undefined;
+		canViewBackups && failedEmpty(policiesQuery) && failedEmpty(backupRecordsQuery);
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -571,27 +603,6 @@ export default function ServerDetailPage() {
 							setSheetAppIds(filteredList.map((a) => a.id));
 							setSelectedApp(app);
 						}}
-					/>
-					<AppSheet
-						open={selectedApp !== null}
-						onOpenChange={(nextOpen) => {
-							if (!nextOpen) {
-								setSelectedApp(null);
-								setSheetAppIds(null);
-							}
-						}}
-						apps={liveSheetApps}
-						selectedApp={selectedApp}
-						onSelectApp={setSelectedApp}
-						serverNameMap={
-							new Map([[id ?? "", server ? server.name || server.hostname : (id ?? "")]])
-						}
-						serverOnlineMap={new Map([[id ?? "", !isOffline]])}
-						processes={hostProcesses}
-						healthChecks={healthChecks}
-						backupPolicies={backupPolicies}
-						backupRecords={backupRecords}
-						volumes={volumes}
 					/>
 				</div>
 			) : null}
@@ -783,37 +794,69 @@ export default function ServerDetailPage() {
 			) : null}
 
 			{effectiveTab === "processes" && showHost ? (
-				<div className="flex flex-col gap-4">
-					{processesPending ? (
-						<ProcessesTabState variant="loading" />
-					) : processesError ? (
-						<ProcessesTabState
-							variant="error"
-							failureCount={hostProcessesQuery.failureCount || 1}
-							onRetry={() => void hostProcessesQuery.refetch?.()}
+				processesPending ? (
+					<ProcessesTabState variant="loading" />
+				) : processesError ? (
+					<ProcessesTabState
+						variant="error"
+						failureCount={inventoryQuery.failureCount || 1}
+						status={(inventoryError as ApiRequestError | null)?.status}
+						onRetry={() => void inventoryQuery.refetch()}
+					/>
+				) : inventoryProcesses.length === 0 ? (
+					<ProcessesTabState
+						variant="empty"
+						server={server}
+						onUpdateAgent={
+							canManageSettings && agentTargetVersion ? () => setAgentDialogOpen(true) : undefined
+						}
+					/>
+				) : isOffline && server ? (
+					<ProcessesTabState variant="offline" server={server}>
+						<ProcessTable
+							processes={sortProcesses(inventoryProcesses, "cpu").slice(0, 15)}
+							apps={inventoryApps}
+							hostMemory={server.mem_total}
+							sort="cpu"
 						/>
-					) : isOffline ? (
-						<ProcessesTabState variant="offline" server={server}>
-							<HostProcessesTable processes={hostProcesses} isLoading={false} limit={5} />
-						</ProcessesTabState>
-					) : hostProcesses.length === 0 ? (
-						<ProcessesTabState
-							variant="empty"
-							server={server}
-							onUpdateAgent={
-								canManageSettings && agentTargetVersion ? () => setAgentDialogOpen(true) : undefined
-							}
-						/>
-					) : (
-						<>
-							<div>
-								<h2 className="text-base font-semibold">Top processes</h2>
-								<p className="text-sm text-muted-foreground">{hostProcesses.length} processes</p>
-							</div>
-							<HostProcessesTable processes={hostProcesses} isLoading={false} limit={5} />
-						</>
-					)}
-				</div>
+					</ProcessesTabState>
+				) : server ? (
+					<ProcessesTab
+						key={server.id}
+						server={server}
+						processes={inventoryProcesses}
+						apps={inventoryApps}
+						isOffline={isOffline}
+						onOpenApp={(app) => {
+							setSheetAppIds(null);
+							setSelectedApp(app);
+						}}
+					/>
+				) : null
+			) : null}
+
+			{showHost && (effectiveTab === "apps" || effectiveTab === "processes") ? (
+				<AppSheet
+					open={selectedApp !== null}
+					onOpenChange={(nextOpen) => {
+						if (!nextOpen) {
+							setSelectedApp(null);
+							setSheetAppIds(null);
+						}
+					}}
+					apps={effectiveTab === "processes" ? inventoryApps : liveSheetApps}
+					selectedApp={selectedApp}
+					onSelectApp={setSelectedApp}
+					serverNameMap={
+						new Map([[id ?? "", server ? server.name || server.hostname : (id ?? "")]])
+					}
+					serverOnlineMap={new Map([[id ?? "", !isOffline]])}
+					processes={effectiveTab === "processes" ? inventoryProcesses : hostProcesses}
+					healthChecks={healthChecks}
+					backupPolicies={backupPolicies}
+					backupRecords={backupRecords}
+					volumes={volumes}
+				/>
 			) : null}
 
 			{effectiveTab === "network" && id ? (
@@ -828,10 +871,23 @@ export default function ServerDetailPage() {
 					routes={proxyRoutes}
 					totalRoutes={proxyRoutesQuery.data?.totalItems ?? 0}
 					routesFailed={routesFailed}
-					containers={overviewContainers}
-					hostApps={hostApps}
+					containers={serverContainers}
+					hostApps={inventoryApps}
 					checks={healthChecks}
 					known={networkKnown}
+					portsState={{
+						pending:
+							(showContainers && isFirstLoad(serverContainersQuery)) ||
+							(showHost && isFirstLoad(inventoryQuery)),
+						failed:
+							(showContainers && hasFailed(serverContainersQuery)) ||
+							(showHost && hasFailed(inventoryQuery)),
+						containersFailed: showContainers && failedEmpty(serverContainersQuery),
+						retry: () => {
+							if (showContainers) void serverContainersQuery.refetch();
+							if (showHost) void inventoryQuery.refetch();
+						},
+					}}
 					onRetry={() => {
 						void proxyInstancesQuery.refetch();
 						void proxyRoutesQuery.refetch();
@@ -847,24 +903,35 @@ export default function ServerDetailPage() {
 						variant="error"
 						errorTitle="Couldn't load storage"
 						images={serverImages}
-						errorMessage={
-							(volumesQuery.error as Error | null)?.message ||
-							(imagesQuery.error as Error | null)?.message
-						}
-						onRetry={() => {
-							void volumesQuery.refetch();
-							void imagesQuery.refetch();
-						}}
+						errorMessage={volumesError?.message || imagesError?.message}
+						onRetry={retryStorage}
 					/>
-				) : isOffline ? (
-					<StorageTabState variant="offline" server={server} images={serverImages} />
-				) : (
+				) : storageEmpty ? (
 					<StorageTabState
 						variant="empty"
-						canManageVolumes={canManageVolumes}
+						canManageVolumes={canManageVolumes && !isOffline}
 						onNewVolume={() => setVolumeDialogOpen(true)}
 					/>
-				)
+				) : server ? (
+					<StorageTab
+						server={server}
+						volumes={volumes}
+						images={serverImages}
+						containers={showContainers ? (serverContainersQuery.data ?? null) : null}
+						policies={backupPolicies}
+						records={storageRecords}
+						backupsNote={backupsNote}
+						notice={storageNotice}
+						diskFailed={diskFailed}
+						disk={diskQuery.data}
+						hostApps={hostApps ?? EMPTY_LIST}
+						isOffline={isOffline}
+						volumesError={volumesFailed ? errorMessage(volumesError) : null}
+						imagesError={imagesFailed ? errorMessage(imagesError) : null}
+						onRetry={retryStorage}
+						onNewVolume={() => setVolumeDialogOpen(true)}
+					/>
+				) : null
 			) : null}
 
 			{effectiveTab === "backups" ? (

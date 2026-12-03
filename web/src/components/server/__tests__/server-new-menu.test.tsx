@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRecord } from "@/types/pocketbase";
+import { usePullStore } from "@/stores/pull-store";
 import { ServerNewMenu } from "../server-new-menu";
 
 const mocks = vi.hoisted(() => ({
@@ -11,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 	navigate: vi.fn(),
 	volumeDialog: vi.fn(),
 	networkDialog: vi.fn(),
-	pullDialog: vi.fn(),
 	policyDialog: vi.fn(),
 	healthDialog: vi.fn(),
 	ruleDialog: vi.fn(),
@@ -46,13 +46,6 @@ vi.mock("@/components/networks/create-network-dialog", () => ({
 	CreateNetworkDialog: (props: Record<string, unknown>) => {
 		mocks.networkDialog(props);
 		return props.open ? <div data-testid="network-dialog" /> : null;
-	},
-}));
-
-vi.mock("@/components/images/pull-dialog", () => ({
-	PullDialog: (props: Record<string, unknown>) => {
-		mocks.pullDialog(props);
-		return props.open ? <div data-testid="pull-dialog" /> : null;
 	},
 }));
 
@@ -110,7 +103,7 @@ describe("ServerNewMenu", () => {
 		mocks.navigate.mockClear();
 		mocks.volumeDialog.mockClear();
 		mocks.networkDialog.mockClear();
-		mocks.pullDialog.mockClear();
+		usePullStore.getState().reset();
 		mocks.policyDialog.mockClear();
 		mocks.healthDialog.mockClear();
 		mocks.ruleDialog.mockClear();
@@ -225,11 +218,7 @@ describe("ServerNewMenu", () => {
 
 		await user.click(screen.getByRole("button", { name: /New/ }));
 		await user.click(screen.getByText("Pull image"));
-		expect(screen.getByTestId("pull-dialog")).toBeInTheDocument();
-		expect(mocks.pullDialog.mock.calls.at(-1)?.[0]).toMatchObject({
-			open: true,
-			serverID: "srv1",
-		});
+		expect(usePullStore.getState().view).toEqual({ ref: "", serverIDs: ["srv1"] });
 
 		await user.click(screen.getByRole("button", { name: /New/ }));
 		await user.click(screen.getByText("Health check"));

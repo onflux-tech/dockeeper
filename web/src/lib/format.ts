@@ -13,6 +13,10 @@ export function formatBytes(bytes: number, decimals = 1): string {
 	return `${val.toFixed(decimals)} ${units[i]}`;
 }
 
+export function compactBytes(bytes: number): string {
+	return formatBytes(bytes, bytes >= 1024 ** 3 ? 1 : 0);
+}
+
 export function formatCpuMem(cpuPercent: number, memBytes: number): string {
 	const cpu = cpuPercent > 0 ? `${cpuPercent.toFixed(1)}%` : "";
 	const mem = memBytes > 0 ? formatBytes(memBytes) : "";
@@ -67,6 +71,33 @@ export function relativeTime(dateStr: string | undefined): string {
 	return `${d}d ago`;
 }
 
+export function agoLabel(dateStr: string | undefined): string {
+	if (!dateStr) return "never";
+	const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+	if (diff < MINUTE) return "just now";
+	if (diff < HOUR) return `${Math.floor(diff / MINUTE)} min ago`;
+	if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`;
+	return `${Math.floor(diff / DAY)} d ago`;
+}
+
+const AGE_UNITS: [string, number][] = [
+	["year", 365 * DAY],
+	["month", 30 * DAY],
+	["week", 7 * DAY],
+	["day", DAY],
+	["hour", HOUR],
+	["minute", MINUTE],
+];
+
+export function ageInWords(dateStr: string | undefined): string {
+	if (!dateStr) return "—";
+	const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+	const unit = AGE_UNITS.find(([, seconds]) => diff >= seconds);
+	if (!unit) return "just now";
+	const count = Math.floor(diff / unit[1]);
+	return `${count} ${unit[0]}${count === 1 ? "" : "s"} ago`;
+}
+
 function formatFuture(secs: number): string {
 	if (secs < MINUTE) return "in <1m";
 	if (secs < HOUR) return `in ${Math.floor(secs / MINUTE)}m`;
@@ -78,6 +109,16 @@ function formatFuture(secs: number): string {
  * Returns a Tailwind text color class based on a percentage value threshold.
  * Green (<50%), Yellow (50-80%), Red (>80%).
  */
+export function clockFromDate(value: string | undefined): string {
+	if (!value) return "";
+	const normalized = value.includes(" ") ? value.replace(" ", "T") : value;
+	const date = new Date(normalized);
+	if (Number.isNaN(date.getTime())) return "";
+	const hours = String(date.getHours()).padStart(2, "0");
+	const minutes = String(date.getMinutes()).padStart(2, "0");
+	return `${hours}:${minutes}`;
+}
+
 export function formatPercentClass(value: number): string {
 	if (value >= 80) return "text-destructive";
 	if (value >= 50) return "text-yellow-500";
@@ -113,4 +154,8 @@ export function describeCron(expr: string): string {
 		return `Daily at ${hour.padStart(2, "0")}:${min.padStart(2, "0")}`;
 	}
 	return expr;
+}
+
+export function plural(count: number, noun: string): string {
+	return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }

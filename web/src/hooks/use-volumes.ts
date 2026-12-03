@@ -1,6 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { getAccessToken } from "@/lib/api";
+import { failToast } from "@/lib/toast";
+import { dkRequest } from "@/lib/dk-request";
+import { findRecordByName } from "@/lib/find-record";
+import pb from "@/lib/pb";
+import { eqFilter } from "@/lib/pocketbase-filters";
+import type { VolumeRecord } from "@/types/pocketbase";
 import type { VolumeCascadeOptions } from "@/components/cascade-delete-dialog";
 
 interface VolumeResponse {
@@ -9,7 +14,7 @@ interface VolumeResponse {
 	error?: string;
 }
 
-interface InspectResponse {
+export interface InspectResponse {
 	name: string;
 	driver: string;
 	mountpoint: string;
@@ -24,34 +29,47 @@ interface CreateVolumeInput {
 	server_id: string;
 	name: string;
 	driver: string;
+	driver_opts?: Record<string, string>;
+}
+
+function inspectVolume(id: string) {
+	return dkRequest<InspectResponse>(`/api/dk/volumes/${id}/inspect`);
+}
+
+export function useServerVolumes(serverID: string | undefined, enabled = true) {
+	return useQuery({
+		queryKey: ["collection", "volumes", { server: serverID, full: true }],
+		queryFn: () =>
+			pb
+				.collection("volumes")
+				.getFullList<VolumeRecord>({ filter: eqFilter("server", serverID), sort: "name" }),
+		enabled: enabled && !!serverID,
+		refetchInterval: 30_000,
+	});
 }
 
 export function useCreateVolume() {
 	const queryClient = useQueryClient();
 
 	return useMutation<VolumeResponse, Error, CreateVolumeInput>({
-		mutationFn: async (input) => {
-			const token = getAccessToken();
-			const res = await fetch("/api/dk/volumes", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					...(token ? { Authorization: token } : {}),
-				},
-				body: JSON.stringify(input),
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({ error: res.statusText }));
-				throw new Error(body.error || "Create failed");
-			}
-			return res.json();
-		},
+		mutationFn: (input) => dkRequest("/api/dk/volumes", { method: "POST", body: input }),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: ["collection", "volumes"] });
-			toast.success("Volume created");
 		},
-		onError: (err) => {
-			toast.error(`Create failed: ${err.message}`);
+	});
+}
+
+export function useRemoveVolumeByName() {
+	const queryClient = useQueryClient();
+
+	return useMutation<VolumeResponse, Error, { serverID: string; name: string }>({
+		mutationFn: async ({ serverID, name }) =>
+			dkRequest(`/api/dk/volumes/${await findRecordByName("volumes", serverID, name)}`, {
+				method: "DELETE",
+				body: { force: false },
+			}),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: ["collection", "volumes"] });
 		},
 	});
 }
@@ -64,47 +82,30 @@ export function useRemoveVolume() {
 		Error,
 		{ id: string; force?: boolean; cascade_options?: VolumeCascadeOptions }
 	>({
-		mutationFn: async ({ id, force, cascade_options }) => {
-			const token = getAccessToken();
-			const res = await fetch(`/api/dk/volumes/${id}`, {
+		mutationFn: ({ id, force, cascade_options }) =>
+			dkRequest(`/api/dk/volumes/${id}`, {
 				method: "DELETE",
-				headers: {
-					"Content-Type": "application/json",
-					...(token ? { Authorization: token } : {}),
-				},
-				body: JSON.stringify({
-					force: force ?? false,
-					...(cascade_options ? { cascade_options } : {}),
-				}),
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({ error: res.statusText }));
-				throw new Error(body.error || "Remove failed");
-			}
-			return res.json();
-		},
+				body: { force: force ?? false, ...(cascade_options ? { cascade_options } : {}) },
+			}),
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: ["collection", "volumes"] });
 			toast.success("Volume removed");
 		},
 		onError: (err) => {
-			toast.error(`Remove failed: ${err.message}`);
+			failToast(`Remove failed: ${err.message}`);
 		},
 	});
 }
 
 export function useInspectVolume() {
-	return useMutation<InspectResponse, Error, string>({
-		mutationFn: async (id) => {
-			const token = getAccessToken();
-			const res = await fetch(`/api/dk/volumes/${id}/inspect`, {
-				headers: token ? { Authorization: token } : {},
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({ error: res.statusText }));
-				throw new Error(body.error || "Inspect failed");
-			}
-			return res.json();
-		},
+	return useMutation<InspectResponse, Error, string>({ mutationFn: inspectVolume });
+}
+
+export function useVolumeInspect(id: string) {
+	return useQuery({
+		queryKey: ["volume-inspect", id],
+		queryFn: () => inspectVolume(id),
+		retry: false,
+		gcTime: 0,
 	});
 }

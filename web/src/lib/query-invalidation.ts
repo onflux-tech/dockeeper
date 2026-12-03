@@ -17,6 +17,10 @@ const collectionKeyMap: Partial<Record<CollectionName, readonly unknown[][]>> = 
 	container_metrics_raw: [["container-metrics"]],
 	container_metrics_hourly: [["container-metrics"]],
 	container_metrics_daily: [["container-metrics"]],
+	containers: [["server-containers"]],
+	host_apps: [["server-inventory"]],
+	host_processes: [["server-inventory"]],
+	images: [["images-list"]],
 };
 
 export function invalidateCollectionQueries(queryClient: QueryClient, name: CollectionName) {

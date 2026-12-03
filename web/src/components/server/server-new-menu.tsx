@@ -14,7 +14,6 @@ import {
 import { useNavigate } from "react-router";
 import { RuleDialog } from "@/components/alerts/rule-dialog";
 import { PolicyDialog } from "@/components/backups/policy-dialog";
-import { PullDialog } from "@/components/images/pull-dialog";
 import { CreateNetworkDialog } from "@/components/networks/create-network-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +29,7 @@ import { useCollection } from "@/hooks/use-collection";
 import { useNotificationChannels } from "@/hooks/use-notifications";
 import { useCapabilities, useIsSuperuser } from "@/hooks/use-permissions";
 import { eqFilter } from "@/lib/pocketbase-filters";
+import { usePullStore } from "@/stores/pull-store";
 import { HealthCheckDialog } from "@/components/health-checks/health-check-dialog";
 import type {
 	ContainerRecord,
@@ -39,7 +39,7 @@ import type {
 	VolumeRecord,
 } from "@/types/pocketbase";
 
-type DialogKey = "volume" | "network" | "pull" | "policy" | "health" | "rule";
+type DialogKey = "volume" | "network" | "policy" | "health" | "rule";
 
 interface MenuItem {
 	key: string;
@@ -57,6 +57,7 @@ interface ServerNewMenuProps {
 export function ServerNewMenu({ server }: ServerNewMenuProps) {
 	const navigate = useNavigate();
 	const [dialog, setDialog] = useState<DialogKey | null>(null);
+	const openPull = usePullStore((state) => state.open);
 	const capabilities = useCapabilities();
 	const isSuperuser = useIsSuperuser();
 
@@ -138,7 +139,7 @@ export function ServerNewMenu({ server }: ServerNewMenuProps) {
 					sub: "Docker Hub or a registry saved in Settings",
 					icon: Download,
 					capability: "images.manage",
-					action: () => setDialog("pull"),
+					action: () => openPull({ ref: "", serverIDs: [server.id] }),
 				},
 			],
 		},
@@ -230,13 +231,6 @@ export function ServerNewMenu({ server }: ServerNewMenuProps) {
 				<CreateNetworkDialog
 					open
 					onOpenChange={(open) => setDialog(open ? "network" : null)}
-					serverID={server.id}
-				/>
-			) : null}
-			{dialog === "pull" ? (
-				<PullDialog
-					open
-					onOpenChange={(open) => setDialog(open ? "pull" : null)}
 					serverID={server.id}
 				/>
 			) : null}

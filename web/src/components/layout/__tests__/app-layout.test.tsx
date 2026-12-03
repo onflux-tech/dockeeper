@@ -33,6 +33,9 @@ vi.mock("../sidebar", async () => {
 
 vi.mock("../header", () => ({ Header: () => null }));
 vi.mock("../command-menu", () => ({ CommandMenu: () => null }));
+vi.mock("../resource-jobs-host", () => ({
+	ResourceJobsHost: () => <div data-testid="resource-jobs" />,
+}));
 
 function ServerRoute() {
 	const { id } = useParams();
@@ -58,6 +61,22 @@ describe("app layout", () => {
 		mocks.servers = [];
 		mocks.canViewServers = true;
 		mocks.useServersCalls = [];
+	});
+
+	it("keeps background pulls and cleanups mounted on every page", () => {
+		renderLayout();
+
+		expect(screen.getByTestId("resource-jobs")).toBeInTheDocument();
+	});
+
+	it("leaves the main area focusable for dialogs that lose their opener", () => {
+		renderLayout();
+		const main = screen.getByRole("main");
+
+		main.focus();
+
+		expect(main).toHaveAttribute("tabindex", "-1");
+		expect(main).toHaveFocus();
 	});
 
 	it("toggles the sidebar with the bracket shortcut", () => {

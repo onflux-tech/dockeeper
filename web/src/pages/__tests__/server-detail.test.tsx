@@ -68,6 +68,68 @@ const mocks = vi.hoisted(() => ({
 	proxyCalls: [] as Array<Record<string, unknown>>,
 	proxyRefetch: vi.fn(),
 	healthChecks: [] as unknown[] | undefined,
+	serverContainers: [] as unknown[] | undefined,
+	containersPolling: false,
+	inventoryPolling: false,
+	inventoryFailure: null as (Error & { status?: number }) | null,
+	volumesList: [] as unknown[],
+	volumesPolling: false,
+	volumesFailure: null as Error | null,
+}));
+
+vi.mock("@/hooks/use-server-resources", () => ({
+	useServerContainers: () => ({
+		data: mocks.containersPolling ? undefined : mocks.serverContainers,
+		isPending: mocks.containersPolling,
+		isFetched: mocks.containersPolling,
+		isError: false,
+		refetch: vi.fn(),
+	}),
+	useServerInventory: () => ({
+		data:
+			mocks.hostAppsHasData && !mocks.inventoryPolling && !mocks.inventoryFailure
+				? { apps: mocks.hostApps, processes: mocks.hostProcesses }
+				: undefined,
+		isPending: mocks.inventoryPolling,
+		isFetched: mocks.inventoryPolling,
+		isError: mocks.inventoryFailure !== null,
+		error: mocks.inventoryFailure,
+		failureCount: 0,
+		dataUpdatedAt: 0,
+		refetch: vi.fn(),
+	}),
+	useServerDisk: () => ({ data: undefined, isPending: false, isError: false, refetch: vi.fn() }),
+}));
+
+vi.mock("@/components/server/network-rail", () => ({ NetworkRail: () => null }));
+
+vi.mock("@/components/server/storage/storage-tab", () => ({
+	StorageTab: (props: {
+		volumesError?: string | null;
+		containers: unknown[] | null;
+		records: unknown[] | null;
+		backupsNote?: string;
+		notice?: string;
+	}) => (
+		<div data-testid="storage-tab">
+			{props.volumesError ?? "ready"} · {props.containers ? "containers" : "no containers"}
+			<p data-testid="storage-backups">
+				{props.backupsNote ?? "policies known"} · {props.records ? "history" : "no history"}
+			</p>
+			<p data-testid="storage-notice">{props.notice ?? ""}</p>
+		</div>
+	),
+}));
+
+vi.mock("@/hooks/use-volumes", () => ({
+	useServerVolumes: () => ({
+		data: mocks.volumesUndefined ? undefined : mocks.volumesList,
+		isPending: mocks.volumesPolling,
+		isFetched: mocks.volumesPolling,
+		isError: mocks.volumesError,
+		error: mocks.volumesFailure,
+		refetch: vi.fn(),
+	}),
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
@@ -286,8 +348,11 @@ vi.mock("@/components/server/container-table", () => ({
 vi.mock("@/components/server/host-apps-table", () => ({
 	HostAppsTable: () => <div data-testid="host-apps-table" />,
 }));
-vi.mock("@/components/server/host-processes-table", () => ({
-	HostProcessesTable: () => <div data-testid="host-processes-table" />,
+vi.mock("@/components/server/processes/processes-tab", () => ({
+	ProcessesTab: (props: { processes: unknown[] }) => (
+		<div data-testid="processes-tab">{props.processes.length} processes</div>
+	),
+	ProcessTable: () => <div data-testid="process-table" />,
 }));
 vi.mock("@/components/server/host-backups-card", () => ({
 	HostBackupsCard: () => <div data-testid="host-backups-card" />,
@@ -309,7 +374,7 @@ function renderPage(initialEntry = "/servers/abc", jumpTo?: string) {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
-	return render(
+	const element = () => (
 		<QueryClientProvider client={queryClient}>
 			<TooltipProvider>
 				<MemoryRouter initialEntries={[initialEntry]}>
@@ -319,8 +384,10 @@ function renderPage(initialEntry = "/servers/abc", jumpTo?: string) {
 					</Routes>
 				</MemoryRouter>
 			</TooltipProvider>
-		</QueryClientProvider>,
+		</QueryClientProvider>
 	);
+	const view = render(element());
+	return { ...view, element: element() };
 }
 
 describe("ServerDetailPage", () => {
@@ -333,6 +400,15 @@ describe("ServerDetailPage", () => {
 		mocks.settingsPending = false;
 		mocks.realtimeCalls = [];
 		mocks.metricsEnabledCalls = [];
+		mocks.serverContainers = [];
+		mocks.containersPolling = false;
+		mocks.inventoryPolling = false;
+		mocks.inventoryFailure = null;
+		mocks.volumesList = [];
+		mocks.volumesPolling = false;
+		mocks.volumesFailure = null;
+		mocks.volumesUndefined = false;
+		mocks.volumesError = false;
 		mocks.capabilities = [
 			"servers.view",
 			"containers.view",
@@ -381,6 +457,11 @@ describe("ServerDetailPage", () => {
 	});
 
 	it("shows the seven tabs of the prototype with their counters", () => {
+		mocks.hostProcesses = Array.from({ length: 50 }, (_, pid) => ({
+			id: String(pid),
+			pid,
+			name: "node",
+		}));
 		renderPage();
 
 		expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
@@ -450,7 +531,7 @@ describe("ServerDetailPage", () => {
 		expect(screen.getByTestId("container-table")).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: /^Processes/ }));
-		expect(screen.getByTestId("host-processes-table")).toBeInTheDocument();
+		expect(screen.getByTestId("processes-tab")).toHaveTextContent("1 processes");
 
 		await user.click(screen.getByRole("button", { name: /^Network & proxy/ }));
 		expect(screen.getByText("No proxy detected")).toBeInTheDocument();
@@ -460,6 +541,85 @@ describe("ServerDetailPage", () => {
 
 		await user.click(screen.getByRole("button", { name: /^Backups/ }));
 		expect(screen.getByTestId("host-backups-card")).toBeInTheDocument();
+	});
+
+	it("keeps storage up while a failed containers poll retries", () => {
+		mocks.containersPolling = true;
+		mocks.volumesList = [{ id: "v1", name: "data" }];
+		renderPage("/servers/abc?tab=storage");
+
+		expect(screen.getByTestId("storage-tab")).toHaveTextContent("ready · no containers");
+		expect(screen.getByTestId("storage-notice")).toHaveTextContent("Couldn't load containers");
+	});
+
+	it("keeps the backups tab up while a failed volumes poll retries", () => {
+		mocks.volumesUndefined = true;
+		mocks.volumesPolling = true;
+		renderPage("/servers/abc?tab=backups");
+
+		expect(screen.getByTestId("host-backups-card")).toBeInTheDocument();
+	});
+
+	it("keeps the cause of a storage failure on screen while it is polled again", () => {
+		mocks.volumesUndefined = true;
+		mocks.volumesError = true;
+		mocks.volumesFailure = new Error("volumes unavailable");
+		const view = renderPage("/servers/abc?tab=storage");
+		expect(screen.getByText("volumes unavailable")).toBeInTheDocument();
+
+		mocks.volumesError = false;
+		mocks.volumesFailure = null;
+		mocks.volumesPolling = true;
+		view.rerender(view.element);
+
+		expect(screen.getByText("volumes unavailable")).toBeInTheDocument();
+	});
+
+	it("keeps the processes error up while the inventory is polled again", () => {
+		mocks.inventoryPolling = true;
+		renderPage("/servers/abc?tab=processes");
+
+		expect(screen.getByText("Couldn't load processes")).toBeInTheDocument();
+	});
+
+	it("tells storage when the backup state is unknown", () => {
+		mocks.backupPoliciesUndefined = true;
+		mocks.backupPoliciesError = true;
+		mocks.backupRecordsError = true;
+		mocks.volumesList = [{ id: "v1", name: "data" }];
+		const first = renderPage("/servers/abc?tab=storage");
+		expect(screen.getByTestId("storage-backups")).toHaveTextContent(
+			"Couldn't load backups · no history",
+		);
+		expect(screen.getByTestId("storage-notice")).toHaveTextContent(
+			"Couldn't load backup policies and backup history",
+		);
+		first.unmount();
+
+		mocks.capabilities = mocks.capabilities.filter((cap) => cap !== "backups.view");
+		renderPage("/servers/abc?tab=storage");
+		expect(screen.getByTestId("storage-backups")).toHaveTextContent(
+			"Missing backups.view · no history",
+		);
+	});
+
+	it("says which status the inventory failed with", () => {
+		mocks.inventoryFailure = Object.assign(new Error("boom"), { status: 500 });
+
+		renderPage("/servers/abc?tab=processes");
+
+		expect(screen.getByText(/The manager didn't answer \(500\)\./)).toBeInTheDocument();
+	});
+
+	it("tells an empty inventory apart from a legacy agent", () => {
+		mocks.hostProcesses = [];
+		const legacy = renderPage("/servers/abc?tab=processes");
+		expect(screen.getByText("Processes need agent 0.10.0")).toBeInTheDocument();
+		legacy.unmount();
+
+		mocks.agentVersion = "v0.11.0";
+		renderPage("/servers/abc?tab=processes");
+		expect(screen.getByText("No processes reported yet")).toBeInTheDocument();
 	});
 
 	it("falls back to overview when the active tab becomes hidden by viewScope", async () => {
@@ -527,7 +687,7 @@ describe("ServerDetailPage", () => {
 		expect(screen.getByText("Couldn't load backups")).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Storage" }));
-		expect(screen.getByText("No volumes yet")).toBeInTheDocument();
+		expect(screen.getByTestId("storage-tab")).toHaveTextContent("Request failed · containers");
 		expect(screen.queryByText("Prune failed")).toBeNull();
 
 		mocks.imagesError = true;
@@ -631,9 +791,17 @@ describe("ServerDetailPage", () => {
 		function withRoutes() {
 			mocks.proxyInstances = { items: [instance], totalItems: 1 };
 			mocks.proxyRoutes = { items: [route], totalItems: 1 };
-			mocks.containersItems = [container];
-			mocks.containersTotal = 1;
+			mocks.serverContainers = [container];
 		}
+
+		it("resolves upstreams for users who cannot read the containers collection", () => {
+			withRoutes();
+			mocks.containersItems = [];
+			mocks.containersTotal = 0;
+			renderPage("/servers/abc?tab=network");
+
+			expect(within(screen.getByRole("table")).getByText("web-1")).not.toHaveClass("font-mono");
+		});
 
 		it("renders the strip, the panel and the resolved upstream for a server with routes", () => {
 			withRoutes();
@@ -727,9 +895,9 @@ describe("ServerDetailPage", () => {
 			expect(screen.getByText("Active")).toBeInTheDocument();
 		});
 
-		it("does not resolve upstreams against a truncated list of containers", () => {
+		it("does not resolve upstreams without the container list", () => {
 			withRoutes();
-			mocks.containersTotal = 600;
+			mocks.serverContainers = undefined;
 			renderPage("/servers/abc?tab=network");
 
 			expect(within(screen.getByRole("table")).getByText("web-1:80")).toHaveClass("font-mono");
@@ -745,23 +913,6 @@ describe("ServerDetailPage", () => {
 				{ id: "h1", name: "api.service", source: "systemd", status: "running", ports: [8081] },
 			];
 			mocks.hostAppsHasData = false;
-			renderPage("/servers/abc?tab=network");
-
-			expect(within(screen.getByRole("table")).getByText("127.0.0.1:8081")).toHaveClass(
-				"font-mono",
-			);
-		});
-
-		it("does not resolve host apps from a truncated inventory", () => {
-			mocks.proxyInstances = { items: [instance], totalItems: 1 };
-			mocks.proxyRoutes = {
-				items: [{ ...route, upstreams: ["127.0.0.1:8081"] }],
-				totalItems: 1,
-			};
-			mocks.hostApps = [
-				{ id: "h1", name: "api.service", source: "systemd", status: "running", ports: [8081] },
-			];
-			mocks.hostAppsTotal = 300;
 			renderPage("/servers/abc?tab=network");
 
 			expect(within(screen.getByRole("table")).getByText("127.0.0.1:8081")).toHaveClass(

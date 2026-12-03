@@ -8,6 +8,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import { useReturnFocus } from "@/hooks/use-return-focus";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +31,7 @@ interface PolicyDialogProps {
 	hostApps: HostAppRecord[];
 	editPolicy?: BackupPolicyRecord | null;
 	initialTargetType?: "volume" | "host_app";
+	initialVolume?: string;
 	initialAppSource?: AppSource;
 	initialAppName?: string;
 }
@@ -44,15 +46,17 @@ export function PolicyDialog({
 	hostApps,
 	editPolicy,
 	initialTargetType,
+	initialVolume,
 	initialAppSource,
 	initialAppName,
 }: PolicyDialogProps) {
 	const isEdit = !!editPolicy;
+	const returnFocus = useReturnFocus();
 
 	const [targetType, setTargetType] = useState<"volume" | "host_app">(
 		editPolicy?.target_type ?? initialTargetType ?? "volume",
 	);
-	const [volume, setVolume] = useState(editPolicy?.volume ?? "");
+	const [volume, setVolume] = useState(editPolicy?.volume ?? initialVolume ?? "");
 	const [appSource, setAppSource] = useState<AppSource>(
 		(editPolicy?.app_source as AppSource) || initialAppSource || "systemd",
 	);
@@ -124,7 +128,11 @@ export function PolicyDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleClose}>
-			<DialogContent className="max-h-[85vh] overflow-y-auto">
+			<DialogContent
+				className="max-h-[85vh] overflow-y-auto"
+				onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+			>
+				{returnFocus.probe}
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2">
 						<Archive className="h-5 w-5" />

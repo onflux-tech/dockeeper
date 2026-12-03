@@ -20,31 +20,27 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useCollection } from "@/hooks/use-collection";
+import { useHasCapability } from "@/hooks/use-permissions";
+import { useServerContainers } from "@/hooks/use-server-resources";
+import { useServers } from "@/hooks/use-servers";
 import { useListFilters } from "@/hooks/use-list-filters";
 import { useRealtime } from "@/hooks/use-realtime";
-import { useRemoveNetwork } from "@/hooks/use-networks";
 import { CreateNetworkDialog } from "@/components/networks/create-network-dialog";
 import { ConnectDialog } from "@/components/networks/connect-dialog";
+import { DisconnectDialog } from "@/components/networks/disconnect-dialog";
+import { RemoveNetworkDialog } from "@/components/networks/remove-network-dialog";
+import { containersOnNetwork, isOnNetwork } from "@/lib/docker-networks";
+import { failedEmpty } from "@/lib/query-state";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { PerPageSelector } from "@/components/ui/per-page-selector";
 import { isProtectedDockerNetwork } from "@/lib/docker-networks";
-import type { NetworkRecord, ServerRecord, ContainerRecord } from "@/types/pocketbase";
+import type { NetworkRecord, ContainerRecord, ServerContainer } from "@/types/pocketbase";
 
 export default function NetworksPage({ serverId }: { serverId?: string }) {
 	const { filters, setSearch, setPage, setPerPage, setCustom, pbOptions } = useListFilters({
@@ -62,31 +58,40 @@ export default function NetworksPage({ serverId }: { serverId?: string }) {
 
 	const serverFilter = filters.custom.server ?? "all";
 
-	const { data: serversResult } = useCollection("servers", { perPage: 100 });
+	const canViewContainers = useHasCapability("containers.view");
+	const { data: serversData } = useServers();
 	const { data: networksResult, isLoading } = useCollection("networks", pbOptions);
-	const { data: containersResult } = useCollection("containers", {
-		perPage: 500,
-		...(serverFilter !== "all" ? { filter: `server = '${serverFilter}'` } : {}),
-	});
+	const scoped = serverFilter !== "all";
+	const scopedContainers = useServerContainers(
+		scoped ? serverFilter : undefined,
+		scoped && canViewContainers,
+	);
+	const fleetContainers = useCollection("containers", { perPage: 500, enabled: !scoped });
 
 	useRealtime("networks");
 
-	const servers = (serversResult?.items ?? []) as ServerRecord[];
+	const servers = serversData ?? [];
 	const networks = useMemo(
 		() => (networksResult?.items ?? []) as NetworkRecord[],
 		[networksResult?.items],
 	);
-	const containers = useMemo(
-		() => (containersResult?.items ?? []) as ContainerRecord[],
-		[containersResult?.items],
-	);
+	const loadedContainers: ServerContainer[] | undefined = scoped
+		? scopedContainers.data
+		: (fleetContainers.data?.items as ContainerRecord[] | undefined);
+	const containers = loadedContainers ?? [];
+	const containersFailed = failedEmpty(scoped ? scopedContainers : fleetContainers);
+	const containersReason = !canViewContainers
+		? "Missing containers.view"
+		: loadedContainers
+			? ""
+			: containersFailed
+				? "Couldn't load containers"
+				: "Loading containers";
 	const totalNetworks = networksResult?.totalItems ?? 0;
-
-	const removeMut = useRemoveNetwork();
 
 	const serverName = (serverId: string) => {
 		const s = servers.find((sv) => sv.id === serverId);
-		return s?.hostname ?? "—";
+		return s?.name || s?.hostname || "—";
 	};
 
 	const serverContainers = (serverId: string) => containers.filter((c) => c.server === serverId);
@@ -201,6 +206,9 @@ export default function NetworksPage({ serverId }: { serverId?: string }) {
 											</DropdownMenuTrigger>
 											<DropdownMenuContent align="end">
 												<DropdownMenuItem
+													className="data-[disabled]:pointer-events-auto"
+													disabled={!!containersReason}
+													title={containersReason || undefined}
 													onClick={() =>
 														setConnectTarget({
 															network: net,
@@ -212,6 +220,9 @@ export default function NetworksPage({ serverId }: { serverId?: string }) {
 													Connect Container
 												</DropdownMenuItem>
 												<DropdownMenuItem
+													className="data-[disabled]:pointer-events-auto"
+													disabled={!!containersReason}
+													title={containersReason || undefined}
 													onClick={() =>
 														setConnectTarget({
 															network: net,
@@ -264,52 +275,44 @@ export default function NetworksPage({ serverId }: { serverId?: string }) {
 				/>
 			)}
 
-			{/* Connect/Disconnect Dialog */}
-			{connectTarget && (
+			{connectTarget?.mode === "connect" ? (
 				<ConnectDialog
-					open
-					onOpenChange={(open) => {
-						if (!open) setConnectTarget(null);
-					}}
-					networkId={connectTarget.network.id}
-					networkName={connectTarget.network.name}
-					mode={connectTarget.mode}
-					containers={serverContainers(connectTarget.network.server)}
+					network={connectTarget.network}
+					serverName={serverName(connectTarget.network.server)}
+					containers={serverContainers(connectTarget.network.server).filter(
+						(c) => !isOnNetwork(c, connectTarget.network.name),
+					)}
+					onClose={() => setConnectTarget(null)}
 				/>
-			)}
-
-			{/* Remove Confirmation */}
-			<AlertDialog
-				open={!!removeTarget}
-				onOpenChange={(open) => {
-					if (!open) setRemoveTarget(null);
-				}}
-			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Remove Network</AlertDialogTitle>
-						<AlertDialogDescription>
-							Are you sure you want to remove the network{" "}
-							<span className="font-mono font-semibold">{removeTarget?.name}</span>? This action
-							cannot be undone. Networks with active containers cannot be removed. Docker built-in
-							networks like bridge, host, and none are protected and cannot be deleted.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel>Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							onClick={() => {
-								if (removeTarget) {
-									removeMut.mutate(removeTarget.id);
-									setRemoveTarget(null);
-								}
-							}}
-						>
-							Remove
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			) : null}
+			{connectTarget?.mode === "disconnect" ? (
+				<DisconnectDialog
+					network={connectTarget.network}
+					serverName={serverName(connectTarget.network.server)}
+					containers={containersOnNetwork(
+						serverContainers(connectTarget.network.server),
+						connectTarget.network.name,
+					)}
+					onClose={() => setConnectTarget(null)}
+				/>
+			) : null}
+			{removeTarget ? (
+				<RemoveNetworkDialog
+					network={removeTarget}
+					serverName={serverName(removeTarget.server)}
+					connected={
+						containersReason
+							? null
+							: containersOnNetwork(serverContainers(removeTarget.server), removeTarget.name).length
+					}
+					unknownReason={
+						containersReason === "Missing containers.view"
+							? "Unknown without containers.view"
+							: containersReason
+					}
+					onClose={() => setRemoveTarget(null)}
+				/>
+			) : null}
 		</div>
 	);
 }

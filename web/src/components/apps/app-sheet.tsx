@@ -31,6 +31,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useReturnFocus } from "@/hooks/use-return-focus";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTriggerBackup } from "@/hooks/use-backups";
 import { useHostAction } from "@/hooks/use-host-actions";
@@ -105,6 +106,7 @@ export function AppSheet({
 		policy?: BackupPolicyRecord;
 	} | null>(null);
 
+	const returnFocus = useReturnFocus();
 	const canManageApps = useHasCapability("host.apps.manage");
 	const canViewHealth = useHasCapability("health.view");
 	const canManageHealth = useHasCapability("health.manage");
@@ -190,7 +192,9 @@ export function AppSheet({
 					side="right"
 					showCloseButton={false}
 					className="flex w-full flex-col gap-0 border-l border-border bg-[#111413] p-0 sm:max-w-[840px]"
+					onCloseAutoFocus={returnFocus.onCloseAutoFocus}
 				>
+					{returnFocus.probe}
 					<SheetTitle className="sr-only">{activeApp.name}</SheetTitle>
 					<SheetDescription className="sr-only">Application details and actions</SheetDescription>
 
