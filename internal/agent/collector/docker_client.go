@@ -154,7 +154,10 @@ func (d *DockerClient) InspectContainer(ctx context.Context, containerID string)
 
 func (d *DockerClient) WatchContainerEvents(ctx context.Context) (<-chan ContainerEvent, <-chan error) {
 	messages, errs := d.cli.Events(ctx, events.ListOptions{
-		Filters: filters.NewArgs(filters.Arg("type", "container")),
+		Filters: filters.NewArgs(
+			filters.Arg("type", string(events.ContainerEventType)),
+			filters.Arg("type", string(events.NetworkEventType)),
+		),
 	})
 
 	out := make(chan ContainerEvent, 16)
@@ -170,8 +173,12 @@ func (d *DockerClient) WatchContainerEvents(ctx context.Context) (<-chan Contain
 				if !ok {
 					return
 				}
+				event, relevant := containerEventFrom(msg)
+				if !relevant {
+					continue
+				}
 				select {
-				case out <- ContainerEvent{ContainerID: msg.Actor.ID, Action: string(msg.Action)}:
+				case out <- event:
 				case <-ctx.Done():
 					return
 				}
@@ -187,6 +194,20 @@ func (d *DockerClient) WatchContainerEvents(ctx context.Context) (<-chan Contain
 		}
 	}()
 	return out, outErr
+}
+
+func containerEventFrom(msg events.Message) (ContainerEvent, bool) {
+	if msg.Type != events.NetworkEventType {
+		return ContainerEvent{ContainerID: msg.Actor.ID, Action: string(msg.Action)}, true
+	}
+	if msg.Action != events.ActionConnect && msg.Action != events.ActionDisconnect {
+		return ContainerEvent{}, false
+	}
+	containerID := msg.Actor.Attributes["container"]
+	if containerID == "" {
+		return ContainerEvent{}, false
+	}
+	return ContainerEvent{ContainerID: containerID, Action: "network_" + string(msg.Action)}, true
 }
 
 func (d *DockerClient) inspectContainer(ctx context.Context, id string) (*agentpb.ContainerInfo, error) {
@@ -292,7 +313,7 @@ func normalizeImageRepo(repo string) string {
 }
 
 func (d *DockerClient) ListImages(ctx context.Context) ([]*agentpb.ImageInfo, error) {
-	images, err := d.cli.ImageList(ctx, image.ListOptions{All: true})
+	images, err := d.cli.ImageList(ctx, image.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("docker image list: %w", err)
 	}

@@ -198,6 +198,10 @@ func (d *DiscoveryCollector) handleContainerEvent(ev ContainerEvent) {
 	case "create", "start", "die", "update", "rename", "health_status", "stop", "kill", "pause", "unpause":
 		delete(d.removed, id)
 		d.dirty[id] = struct{}{}
+	case "network_connect", "network_disconnect":
+		if _, removed := d.removed[id]; !removed {
+			d.dirty[id] = struct{}{}
+		}
 	}
 }
 
