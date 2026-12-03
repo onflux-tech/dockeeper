@@ -3,10 +3,64 @@ import type { ChangelogEntry } from "@/types/docs";
 export const changelog: ChangelogEntry[] = [
 	{
 		version: "Unreleased",
-		date: "2026-11-29",
+		date: "2026-12-02",
 		title: "Next release",
 		summary: "Work in progress.",
 		changes: [
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Redesigned the Storage tab with disk and disk I/O strip, a volumes table with backup status, inspect, add backup and retry, and an images panel with prune, pull and a step by step cleanup review that keeps running when closed.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Redesigned the Processes tab with filter, segments, sort, host memory share, restart and open app actions, and a by process name breakdown.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Redesigned the fleet Images page with search, in use and unused filters, sortable columns, bulk removal with progress, prune and pull on several servers, and offline, partial and pull error states.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"The Network and proxy tab now lists Docker networks, with create, connect, disconnect and remove, and the listening ports of containers and host apps.",
+			},
+			{
+				type: "feat",
+				area: "web",
+				description:
+					"Image pulls and prunes keep running in the background with a toast that brings the progress back, and prune always asks first.",
+			},
+			{
+				type: "feat",
+				area: "manager",
+				description:
+					"Server detail reads containers, host apps, processes and disk through permission checked routes, so dashboard users without superuser access see them.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Failed image, volume and network commands now return an error instead of reporting success, in use images are refused, creating an existing volume name is refused, and closing the page no longer cancels a running command.",
+			},
+			{
+				type: "fix",
+				area: "manager",
+				description:
+					"Volume removal previews now find backup policies and records, and cleanup runs only after Docker confirms the removal. Kept backup records stay restorable after their policy is deleted.",
+			},
+			{
+				type: "fix",
+				area: "agent",
+				description:
+					"Connecting or disconnecting a network now updates the container right away and intermediate image layers are no longer listed. Update the agent on each server to get them.",
+			},
 			{
 				type: "feat",
 				area: "web",
