@@ -43,8 +43,10 @@ vi.mock("@/hooks/use-desired-state", () => ({
 	useDesiredState: () => ({ mutate: vi.fn() }),
 }));
 
+const mockCan = vi.fn<(capability: string) => boolean>();
+
 vi.mock("@/hooks/use-permissions", () => ({
-	useHasCapability: () => true,
+	useHasCapability: (capability: string) => mockCan(capability),
 }));
 
 vi.mock("@/components/tag-selector", () => ({
@@ -89,6 +91,7 @@ const containers: ContainerRecord[] = [
 describe("ContainerSheet", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mockCan.mockImplementation(() => true);
 		mockUseRecord.mockImplementation((_col: string, id?: string) => ({
 			data: id ? containers.find((c) => c.id === id) : undefined,
 			isLoading: false,
@@ -119,6 +122,29 @@ describe("ContainerSheet", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Next container" }));
 		expect(onSelectContainer).toHaveBeenCalledWith(containers[1]);
+	});
+
+	it.each([
+		{ capability: true, tabs: 1 },
+		{ capability: false, tabs: 0 },
+	])("offers the Terminal tab only with containers.manage: $capability", ({ capability, tabs }) => {
+		mockCan.mockImplementation((name) => name !== "containers.manage" || capability);
+		render(
+			<MemoryRouter>
+				<ContainerSheet
+					open={true}
+					onOpenChange={vi.fn()}
+					containers={containers}
+					selectedContainer={containers[0]}
+					onSelectContainer={vi.fn()}
+					serverNameMap={new Map([["s1", "TakeFlow PROD"]])}
+					serverOnlineMap={new Map([["s1", true]])}
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(screen.queryAllByText("Terminal")).toHaveLength(tabs);
+		expect(screen.getByText("Logs")).toBeInTheDocument();
 	});
 
 	it("shows offline banner and disables runtime actions when server is offline", () => {

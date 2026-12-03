@@ -8,8 +8,10 @@ const collectionCalls = vi.hoisted(() => [] as Array<{ name: string; options: un
 const serversCalls = vi.hoisted(() => [] as boolean[]);
 const healthChecks = vi.hoisted(() => ({ data: [] as unknown[], isLoading: false }));
 
+const mockCan = vi.hoisted(() => vi.fn<(capability: string) => boolean>());
+
 vi.mock("@/hooks/use-permissions", () => ({
-	useHasCapability: () => true,
+	useHasCapability: (capability: string) => mockCan(capability),
 }));
 
 vi.mock("@/hooks/use-servers", () => ({
@@ -47,6 +49,49 @@ describe("HealthChecksPage", () => {
 		healthChecks.data = [];
 		collectionCalls.length = 0;
 		serversCalls.length = 0;
+		mockCan.mockImplementation(() => true);
+	});
+
+	it.each([
+		{ capability: true, count: 1 },
+		{ capability: false, count: 0 },
+	])("offers the write controls only with health.manage: $capability", ({ capability, count }) => {
+		mockCan.mockImplementation((name) => name !== "health.manage" || capability);
+		healthChecks.data = [
+			{ id: "1", name: "api http", status: "healthy", enabled: true, target_type: "container" },
+		];
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter>
+					<HealthChecksPage />
+				</MemoryRouter>
+			</QueryClientProvider>,
+		);
+
+		expect(screen.queryAllByRole("button", { name: /new check/i })).toHaveLength(count);
+		for (const title of ["Trigger now", "Edit", "Delete"]) {
+			expect(screen.queryAllByTitle(title)).toHaveLength(count);
+		}
+		expect(screen.getByTitle("View logs")).toBeInTheDocument();
+	});
+
+	it.each([
+		{ capability: true, count: 1 },
+		{ capability: false, count: 0 },
+	])("offers the first check only with health.manage: $capability", ({ capability, count }) => {
+		mockCan.mockImplementation((name) => name !== "health.manage" || capability);
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter>
+					<HealthChecksPage />
+				</MemoryRouter>
+			</QueryClientProvider>,
+		);
+
+		expect(screen.getByText("No health checks configured.")).toBeInTheDocument();
+		expect(
+			screen.queryAllByRole("button", { name: "Create your first health check" }),
+		).toHaveLength(count);
 	});
 
 	it("offers the host app target and reads servers from /api/dk/servers instead of PocketBase servers collection", async () => {

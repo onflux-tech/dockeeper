@@ -210,6 +210,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 					</div>
 					<div className="flex items-center gap-3">
 						<Slider
+							disabled={readOnly}
 							value={[cpu]}
 							onValueChange={([v]) => {
 								setCpu(v);
@@ -221,6 +222,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 							className="flex-1"
 						/>
 						<Input
+							disabled={readOnly}
 							type="number"
 							value={cpu}
 							onChange={(e) => {
@@ -246,6 +248,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 					</div>
 					<div className="flex items-center gap-3">
 						<Slider
+							disabled={readOnly}
 							value={[memMb]}
 							onValueChange={([v]) => {
 								setMemMb(v);
@@ -257,6 +260,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 							className="flex-1"
 						/>
 						<Input
+							disabled={readOnly}
 							type="number"
 							value={memMb}
 							onChange={(e) => {
@@ -282,6 +286,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 					</div>
 					<div className="flex items-center gap-3">
 						<Slider
+							disabled={readOnly}
 							value={[pids]}
 							onValueChange={([v]) => {
 								setPids(v);
@@ -293,6 +298,7 @@ export function ResourceEditor({ container, isLoading, readOnly = false }: Resou
 							className="flex-1"
 						/>
 						<Input
+							disabled={readOnly}
 							type="number"
 							value={pids}
 							onChange={(e) => {
